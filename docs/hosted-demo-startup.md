@@ -28,7 +28,7 @@ Configure these values on the host:
 
 Allow `${DASHFRAME_PUBLIC_ORIGIN}/auth/callback` in the WorkOS application.
 Configure Convex for hosted mode with the corresponding runtime public JWKS
-and separate operator trust, as described in `hosted-admission-slice.md`.
+and separate operator trust.
 Grant demo users admission through the operator interface. Keep operator
 private keys off the public host.
 
