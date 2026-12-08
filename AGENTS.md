@@ -17,7 +17,7 @@ Task-relevant source, diffs, and synthetic QA evidence may be sent to third-part
 
 ## Commits, checks, and PRs
 
-- Commit subjects and PR titles follow `type(scope): lowercase imperative subject` with no trailing period and no agent labels like `[codex]`/`[claude]` (enforced by `.husky/commit-msg`).
+- Commit subjects (enforced locally by `.husky/commit-msg`) and PR titles follow `type(scope): lowercase imperative subject` with no trailing period and no agent labels like `[codex]`/`[claude]`.
 - Run `bun run check` (`scripts/run-checks.mjs`) and `bun run format:check` after code changes; certify pushed `HEAD` from a clean tree with `bun run check:local`. Never run unfiltered `turbo lint` (`@wystack/*` uses `oxlint`, not installed here).
 - Follow `.github/pull_request_template.md`. Every UI-changing PR needs running-app screenshots (relevant states, hover/focus, light/dark) saved outside the repo (e.g. `/tmp`) and uploaded via `gh pr edit <n> --attach '/tmp/shot.png#Alt text'` (exact path match in body). Backend-only PRs state `No UI change`.
 - Behavioral QA: exercise the changed surface through its real runtime path (not just unit tests).

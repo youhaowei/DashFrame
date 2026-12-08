@@ -16,6 +16,7 @@ export function exec(command, args, { inherit = false } = {}) {
   });
   return {
     status: result.error ? 127 : (result.status ?? 1),
+    signal: result.signal ?? null,
     stdout: (result.stdout || "").trim(),
     stderr: (result.stderr || result.error?.message || "").trim(),
   };
@@ -23,9 +24,12 @@ export function exec(command, args, { inherit = false } = {}) {
 
 export function duration(ms) {
   const seconds = Math.round(ms / 1000);
-  return seconds < 60
-    ? `${seconds}s`
-    : `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, "0")}s`;
+  if (seconds < 60) {
+    return `${seconds}s`;
+  }
+  const mins = Math.floor(seconds / 60);
+  const rem = String(seconds % 60).padStart(2, "0");
+  return `${mins}m${rem}s`;
 }
 
 export function describe(state, ms, behind) {
@@ -34,14 +38,21 @@ export function describe(state, ms, behind) {
     failure: "bun run check or format:check failed locally",
     pending: "bun run check running locally",
   }[state];
-  const parts = [base + (ms === null ? "" : ` in ${duration(ms)}`)];
+  const suffix = ms === null ? "" : ` in ${duration(ms)}`;
+  const parts = [`${base}${suffix}`];
   if (behind > 0) parts.push(`${behind} behind main`);
   return parts.join(", ").slice(0, 140);
 }
 
 export function main(
   argv = process.argv.slice(2),
-  { run = exec, now = Date.now, log = console.log, warn = console.error } = {},
+  {
+    run = exec,
+    now = Date.now,
+    log = console.log,
+    warn = console.error,
+    proc = process,
+  } = {},
 ) {
   if (argv.some((arg) => arg !== "--no-post")) {
     warn(USAGE);
@@ -50,7 +61,7 @@ export function main(
   const post = !argv.includes("--no-post");
   const git = (...args) => run("git", args);
 
-  const dirty = git("status", "--porcelain");
+  const dirty = git("status", "--porcelain", "--ignore-submodules=none");
   if (dirty.status !== 0) {
     warn(dirty.stderr || "git status failed");
     return 2;
@@ -105,48 +116,94 @@ export function main(
   if (repo) {
     const error = setStatus("pending", describe("pending", null, behind));
     if (error) {
-      warn(
-        /No commit found|422/.test(error)
-          ? `${sha.slice(0, 9)} is not on GitHub yet; push it and rerun.`
-          : `Not recording on GitHub: ${error}`,
-      );
+      const msg = /No commit found|422/.test(error)
+        ? `${sha.slice(0, 9)} is not on GitHub yet; push it and rerun.`
+        : `Not recording on GitHub: ${error}`;
+      warn(msg);
       repo = null;
     }
   }
 
-  const started = now();
-  const check = run("bun", ["run", "check"], { inherit: true });
-  const fmt =
-    check.status === 0
-      ? run("bun", ["run", "format:check"], { inherit: true })
-      : { status: check.status };
-  const elapsed = now() - started;
-  const code = check.status !== 0 ? check.status : fmt.status;
-
-  const after = git("rev-parse", "HEAD");
-  const afterDirty = git("status", "--porcelain");
-  const moved = after.stdout !== sha || afterDirty.stdout !== "";
-  if (moved) {
-    warn(
-      "HEAD or the working tree changed during the check; refusing to record a pass.",
-    );
+  let finalized = false;
+  let interruptedSignal = null;
+  const onSignal = (sig) => {
+    interruptedSignal = sig;
+  };
+  if (repo && proc?.on) {
+    proc.on("SIGINT", onSignal);
+    proc.on("SIGTERM", onSignal);
   }
 
-  if (repo) {
-    let state = code === 0 ? "success" : "failure";
-    if (moved) state = "error";
-    const description = moved
-      ? "tree changed while local check ran"
-      : describe(state, elapsed, behind);
-    const error = setStatus(state, description);
-    if (error) warn(`Could not record ${state} on GitHub: ${error}`);
-    else log(`${CONTEXT}: ${state} on ${sha.slice(0, 9)} (${description})`);
-  } else {
-    log(
-      `local check ${code === 0 ? "passed" : "failed"} on ${sha.slice(0, 9)} in ${duration(elapsed)}; not recorded on GitHub.`,
-    );
+  try {
+    const started = now();
+    const check = run("bun", ["run", "check"], { inherit: true });
+    let signal = interruptedSignal || check.signal || null;
+    let fmt = { status: check.status, signal: null };
+    if (!signal && check.status === 0) {
+      fmt = run("bun", ["run", "format:check"], { inherit: true });
+      signal = interruptedSignal || fmt.signal || null;
+    }
+    const elapsed = now() - started;
+
+    if (signal) {
+      if (repo) {
+        const error = setStatus("error", `local check interrupted (${signal})`);
+        finalized = true;
+        if (error) warn(`Could not record error on GitHub: ${error}`);
+      }
+      warn(`local check interrupted by ${signal}.`);
+      return signal === "SIGINT" ? 130 : 143;
+    }
+
+    const code = check.status === 0 ? fmt.status : check.status;
+    const after = git("rev-parse", "HEAD");
+    const afterDirty = git("status", "--porcelain", "--ignore-submodules=none");
+    const moved =
+      after.status !== 0 ||
+      afterDirty.status !== 0 ||
+      after.stdout !== sha ||
+      afterDirty.stdout !== "";
+    if (moved) {
+      warn(
+        "HEAD or the working tree changed (or git check failed) during the check; refusing to record a pass.",
+      );
+    }
+
+    let postFailed = false;
+    if (repo) {
+      let state = code === 0 ? "success" : "failure";
+      if (moved) state = "error";
+      const description = moved
+        ? "tree changed while local check ran"
+        : describe(state, elapsed, behind);
+      const error = setStatus(state, description);
+      finalized = true;
+      if (error) {
+        postFailed = true;
+        warn(`Could not record ${state} on GitHub: ${error}`);
+      } else {
+        log(`${CONTEXT}: ${state} on ${sha.slice(0, 9)} (${description})`);
+      }
+    } else {
+      const outcome = code === 0 ? "passed" : "failed";
+      log(
+        `local check ${outcome} on ${sha.slice(0, 9)} in ${duration(elapsed)}; not recorded on GitHub.`,
+      );
+    }
+    return (moved || postFailed) && code === 0 ? 1 : code;
+  } catch (err) {
+    if (repo && !finalized) {
+      const error = setStatus("error", "local check interrupted");
+      finalized = true;
+      if (error) warn(`Could not record error on GitHub: ${error}`);
+    }
+    throw err;
+  } finally {
+    if (repo && proc?.off) {
+      proc.off("SIGINT", onSignal);
+      proc.off("SIGTERM", onSignal);
+    }
   }
-  return moved && code === 0 ? 1 : code;
 }
 
 const invoked =
