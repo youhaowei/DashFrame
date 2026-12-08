@@ -59,7 +59,7 @@ export default defineConfig({
         specifier: "eslint-plugin-react-hooks",
       },
     ],
-    // Lint policy (see docs/audits/lint-guardrails-evaluation-2026-09-07.md):
+    // Lint policy:
     // oxlint's `correctness` category is on for every enabled plugin, and the
     // explicit rules below are the measured, near-zero-cost additions that
     // target sloppy generated code. Every rule here is `error` — warnings do
@@ -477,16 +477,14 @@ export default defineConfig({
     },
     overrides: [
       {
-        // --- Design-system guardrails (@shadcn/lint, measured 2026-09-14) ----
+        // --- Design-system guardrails (@shadcn/lint) ----
         // Scoped to the packages that render JSX so the other twenty lint
         // processes do not load the plugin or compile the Tailwind theme.
-        // See docs/audits/shadcn-lint-evaluation-2026-09-14.md for the counts
-        // behind each decision. The plugin resolves the theme per package
-        // through that package's components.json (packages/ui owns the
-        // canonical one; the others point at its stylesheet), so token
-        // classes are known to it. Rules not listed here (no-restyle,
-        // no-arbitrary-values, require-static-classes) are deferred with
-        // their measurements in the audit; jsPlugin rules are off unless named.
+        // The plugin resolves the theme per package through that package's
+        // components.json (packages/ui owns the canonical one; the others point
+        // at its stylesheet), so token classes are known to it. Rules not
+        // listed here (no-restyle, no-arbitrary-values, require-static-classes)
+        // stay deferred; jsPlugin rules are off unless named.
         files: [
           "packages/app/**/*.tsx",
           "packages/ui/**/*.tsx",
