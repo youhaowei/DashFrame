@@ -39,7 +39,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { ChangeInspector } from "./ChangeInspector";
-import { DiscardDraftDialog } from "./DiscardDraftDialog";
+import { DiscardDraftDialog, type DraftSteps } from "./DiscardDraftDialog";
 import { useClosedDraftTabs } from "./closed-draft-tabs";
 import { DraftChangeList } from "./DraftChangeList";
 import { DraftConfigPane } from "./DraftConfigPane";
@@ -73,34 +73,19 @@ interface DraftsPageContentProps {
 const DRAFTS_TRAIL = [{ label: "Drafts" }];
 
 /** The draft as the reviewer saw it when they asked to discard it. */
-interface DiscardSnapshot {
+interface DiscardSnapshot extends DraftSteps {
   draftId: string;
-  commandCount: number;
-  logSignature?: string;
 }
 
-function discardSnapshot(
-  draft: DraftSummary,
-  review: DraftReview | undefined,
-): DiscardSnapshot {
-  const { draftId, commandCount } = draft;
-  // The review's signature pins the exact steps shown, when it describes the
-  // same steps the dialog counts.
-  const sameSteps =
-    review?.draftId === draftId && review.commandCount === commandCount;
-  return {
-    draftId,
-    commandCount,
-    ...(sameSteps ? { logSignature: review.logSignature } : {}),
-  };
-}
-
-/** The guards that make the server refuse a discard of steps not yet seen. */
+/**
+ * The guards that make the server refuse a discard of steps not yet seen:
+ * the count catches appended steps, the signature a step replaced by another.
+ */
 function discardArgs({ draftId, commandCount, logSignature }: DiscardSnapshot) {
   return {
     draftId,
     expectedCommandCount: commandCount,
-    ...(logSignature ? { expectedLogSignature: logSignature } : {}),
+    expectedLogSignature: logSignature,
   };
 }
 
@@ -336,9 +321,12 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
     }
   };
 
+  // Discard is offered once the review shows the steps it would erase; the
+  // dialog pins them by signature, not only by count.
+  const discardTarget = shownSteps(review, selectedDraft);
   const handleDiscard = () => {
-    if (!selectedDraft || lifecycleInFlight.current) return;
-    setDiscarding(discardSnapshot(selectedDraft, review));
+    if (!discardTarget || lifecycleInFlight.current) return;
+    setDiscarding(discardTarget);
   };
 
   const confirmDiscard = async () => {
@@ -364,12 +352,8 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
 
   const discardDialog = (
     <DiscardDraftDialog
-      seenCount={discarding?.commandCount ?? null}
-      // The live draft behind the open dialog; null once it stops waiting.
-      liveCount={
-        drafts.find((draft) => draft.draftId === discarding?.draftId)
-          ?.commandCount ?? null
-      }
+      seen={discarding}
+      live={liveDiscardTarget(discarding, drafts, review)}
       onCancel={() => setDiscarding(null)}
       onConfirm={() => void confirmDiscard()}
     />
@@ -483,7 +467,7 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
             />
             <DropdownMenuContent align="end">
               <DropdownMenuItem
-                disabled={busy !== null}
+                disabled={busy !== null || !discardTarget}
                 onClick={handleDiscard}
                 className="text-palette-danger focus:text-palette-danger"
               >
@@ -514,6 +498,41 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
       {discardDialog}
     </AppLayout>
   );
+}
+
+/**
+ * The steps the review shows for the selected draft, when they are the
+ * steps the draft holds now; null while the review is loading or catching up.
+ */
+function shownSteps(
+  review: DraftReview | undefined,
+  draft: DraftSummary | null,
+): DiscardSnapshot | null {
+  if (!review || !draft || review.commandCount !== draft.commandCount)
+    return null;
+  const { draftId, commandCount, logSignature } = review;
+  return { draftId, commandCount, logSignature };
+}
+
+/**
+ * The draft behind the open Discard dialog as it is now: its count from the
+ * list, its signature from the review while that describes the same steps.
+ * Null once the draft stops waiting.
+ */
+function liveDiscardTarget(
+  discarding: DiscardSnapshot | null,
+  drafts: DraftSummary[],
+  review: DraftReview | undefined,
+): { commandCount: number; logSignature?: string } | null {
+  const draft = drafts.find((d) => d.draftId === discarding?.draftId);
+  if (!draft) return null;
+  const current =
+    review?.draftId === draft.draftId &&
+    review.commandCount === draft.commandCount;
+  return {
+    commandCount: draft.commandCount,
+    ...(current ? { logSignature: review.logSignature } : {}),
+  };
 }
 
 type DraftsStatus = "loading" | "error" | "ready";

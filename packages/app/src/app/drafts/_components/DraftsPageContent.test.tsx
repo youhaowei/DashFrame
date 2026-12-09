@@ -599,6 +599,46 @@ describe("DraftsPageContent — centre and lifecycle", () => {
     expect(mockDiscard).not.toHaveBeenCalled();
   });
 
+  it("will not discard a draft whose steps were replaced while the dialog was open", async () => {
+    const user = userEvent.setup();
+    givenDrafts([OLDER]);
+    const { rerender } = render(<Page />);
+
+    await user.click(
+      screen.getByRole("button", { name: "More draft actions" }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", { name: /Discard draft/ }),
+    );
+
+    // The step is swapped for a different one: same count, new signature.
+    mockReview.mockReturnValue({
+      data: { ...olderReview(), logSignature: "sig-replaced" },
+    });
+    rerender(<Page />);
+
+    within(screen.getByRole("dialog")).getByRole("alert");
+    const confirm = screen.getByRole("button", { name: "Discard draft" });
+    expect(confirm.hasAttribute("disabled")).toBe(true);
+    await user.click(confirm);
+    expect(mockDiscard).not.toHaveBeenCalled();
+  });
+
+  it("offers Discard only once the review shows the steps", async () => {
+    const user = userEvent.setup();
+    givenDrafts([OLDER]);
+    mockReview.mockReturnValue({ data: undefined, isLoading: true });
+    render(<Page />);
+
+    await user.click(
+      screen.getByRole("button", { name: "More draft actions" }),
+    );
+    const item = await screen.findByRole("menuitem", { name: /Discard draft/ });
+    expect(item.getAttribute("aria-disabled")).toBe("true");
+    await user.click(item);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("publishes once when Publish is activated twice in a row", async () => {
     givenDrafts([OLDER]);
     mockPublish.mockReturnValue(new Promise(() => {}));

@@ -8,29 +8,65 @@ import {
   DialogTitle,
 } from "@wystack/ui-react";
 
+/** The steps of a draft, pinned by count and log signature. */
+export interface DraftSteps {
+  commandCount: number;
+  logSignature: string;
+}
+
+/** The draft's steps now; null once it is no longer waiting. */
+type LiveSteps = { commandCount: number; logSignature?: string } | null;
+
+/**
+ * How the live draft differs from the one the dialog asked about: gone, moved
+ * on, or not yet confirmed (its review is reloading); null when unchanged.
+ */
+function drift(
+  seen: DraftSteps,
+  live: LiveSteps,
+): "gone" | "moved" | "unconfirmed" | null {
+  if (live === null) return "gone";
+  if (live.commandCount !== seen.commandCount) return "moved";
+  if (live.logSignature === undefined) return "unconfirmed";
+  return live.logSignature === seen.logSignature ? null : "moved";
+}
+
+function movedMessage(seenCount: number, liveCount: number): string {
+  if (liveCount === seenCount)
+    return "The changes in this draft were revised while this dialog was open. Review them before discarding.";
+  const changes = `${liveCount} ${liveCount === 1 ? "change" : "changes"}`;
+  return `New changes arrived while this dialog was open (now ${changes}). Review them before discarding.`;
+}
+
 /**
  * Confirms discarding a draft. The steps the reviewer was asked about are
- * fixed when the dialog opens; if the live draft moves on (an agent appends a
- * step) or disappears, the dialog says so and will not discard what the
- * reviewer has not seen.
+ * fixed when the dialog opens; if the live draft moves on (an agent appends,
+ * removes or replaces a step) or disappears, the dialog says so and will not
+ * discard what the reviewer has not seen.
  */
 export function DiscardDraftDialog({
-  seenCount,
-  liveCount,
+  seen,
+  live,
   onCancel,
   onConfirm,
 }: {
-  /** The draft's step count when the dialog opened; null when closed. */
-  seenCount: number | null;
-  /** The draft's step count now; null once it is no longer waiting. */
-  liveCount: number | null;
+  /** The draft's steps when the dialog opened; null when closed. */
+  seen: DraftSteps | null;
+  /**
+   * The draft's steps now; null once it is no longer waiting. A missing
+   * signature means the live review is reloading: confirming waits for it.
+   */
+  live: LiveSteps;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
-  const open = seenCount !== null;
-  const gone = open && liveCount === null;
-  const moved = open && !gone && liveCount !== seenCount;
-  const liveChanges = `${liveCount} ${liveCount === 1 ? "change" : "changes"}`;
+  const open = seen !== null;
+  const state = seen === null ? null : drift(seen, live);
+  const seenCount = seen?.commandCount ?? 0;
+  let warning: string | null = null;
+  if (state === "gone") warning = "This draft is no longer waiting for review.";
+  if (state === "moved")
+    warning = movedMessage(seenCount, live?.commandCount ?? 0);
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onCancel()}>
       <DialogContent>
@@ -39,17 +75,15 @@ export function DiscardDraftDialog({
           <DialogDescription>
             {seenCount === 1
               ? "Discard this change? Nothing in the draft has been published."
-              : `Discard all ${seenCount ?? 0} changes? Nothing in the draft has been published.`}
+              : `Discard all ${seenCount} changes? Nothing in the draft has been published.`}
           </DialogDescription>
         </DialogHeader>
-        {(gone || moved) && (
+        {warning && (
           <p
             role="alert"
             className="rounded-md bg-palette-warning/10 p-3 text-sm text-neutral-fg"
           >
-            {gone
-              ? "This draft is no longer waiting for review."
-              : `New changes arrived while this dialog was open (now ${liveChanges}). Review them before discarding.`}
+            {warning}
           </p>
         )}
         <DialogFooter>
@@ -57,7 +91,7 @@ export function DiscardDraftDialog({
           <Button
             label="Discard draft"
             color="danger"
-            disabled={gone || moved}
+            disabled={state !== null}
             onClick={onConfirm}
           />
         </DialogFooter>
