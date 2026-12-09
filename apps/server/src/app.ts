@@ -56,6 +56,13 @@ export interface DashframeServerOptions {
   port?: number;
   authToken?: string;
   authRef?: SecretRef;
+  /**
+   * Supplies the host token once this server owns the project — after local
+   * Convex holds `.convex/runtime.lock` and before any route exists. A launch
+   * that loses the lock never calls it, so provisioning here cannot disturb the
+   * live owner's credentials. Exclusive with `authToken` and `authRef`.
+   */
+  provisionAuth?: () => Promise<HostAuth>;
   vault?: SecretVault;
   accessCredentials?: ApiAccessCredentials;
   corsOrigin?: CorsOrigin;
@@ -93,6 +100,11 @@ function normalizePublicOrigin(value: string | undefined): string | undefined {
   return parsed.origin;
 }
 
+/** Exactly one host credential: a vault ref, or a process-memory token. */
+export type HostAuth =
+  | { authRef: SecretRef; authToken?: undefined }
+  | { authToken: string; authRef?: undefined };
+
 export interface DashframeServer {
   url: string;
   port: number;
@@ -106,12 +118,15 @@ export async function createDashframeServer(
   // Validate before anything starts: a bad origin must not surface as a
   // client that cannot reach Convex after the server is already up.
   const publicOrigin = normalizePublicOrigin(options.publicOrigin);
+  if (options.provisionAuth && (options.authToken || options.authRef))
+    throw new Error(
+      "provisionAuth cannot be combined with authToken or authRef",
+    );
   // Fails closed on a non-loopback bind without a token before any child
-  // process starts.
-  const authenticate = createHostAuthenticator({
-    ...options,
-    hostname,
-  });
+  // process starts. A provisioned token is checked once it exists, below.
+  const staticAuthenticator = options.provisionAuth
+    ? undefined
+    : createHostAuthenticator({ ...options, hostname });
   const identity = await createConvexIdentity(
     path.join(options.project.dir, ".convex"),
     options.project.workspaceId,
@@ -139,6 +154,20 @@ export async function createDashframeServer(
     ? new NativeTableLifecycle(options.arrowEngine)
     : undefined;
   try {
+    // startLocalConvex returned, so this launch holds the project's runtime
+    // lock: only now may it provision credentials in the project's vault.
+    const auth: { authToken?: string; authRef?: SecretRef } =
+      options.provisionAuth
+        ? await options.provisionAuth()
+        : { authToken: options.authToken, authRef: options.authRef };
+    if (options.provisionAuth && !auth.authRef && !auth.authToken) {
+      throw new Error(
+        "provisionAuth must return a non-empty authRef or authToken",
+      );
+    }
+    const authenticate =
+      staticAuthenticator ??
+      createHostAuthenticator({ ...options, ...auth, hostname });
     await initializeProject(() =>
       convex.internalClient.mutation(internal.host.initializeProject, {
         workspaceId: options.project.workspaceId,
@@ -227,8 +256,8 @@ export async function createDashframeServer(
       // Reject DNS rebinding on tokenless loopback hosts before any public route.
       if (
         isLoopbackHost(hostname) &&
-        !options.authToken &&
-        !options.authRef &&
+        !auth.authToken &&
+        !auth.authRef &&
         !isLoopbackHost(new URL(c.req.url).hostname.replace(/^\[|\]$/g, ""))
       )
         return c.json({ error: "Invalid host" }, 403);
@@ -342,9 +371,9 @@ export async function createDashframeServer(
               | undefined;
             return location?.type === "file" && location.key === id;
           },
-          ...(options.authRef && options.vault
-            ? { authRef: options.authRef, vault: options.vault }
-            : { authToken: options.authToken }),
+          ...(auth.authRef && options.vault
+            ? { authRef: auth.authRef, vault: options.vault }
+            : { authToken: auth.authToken }),
         }),
       );
     const mcp = createMcpRoute({

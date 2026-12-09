@@ -1,0 +1,26 @@
+/* oxlint-disable sonarjs/code-eval -- Security test file: rejected URLs are test fixtures */
+import { describe, expect, it } from "vite-plus/test";
+
+import { parseExternalLinkUrl } from "./external-url";
+
+describe("parseExternalLinkUrl", () => {
+  it("allows an https link", () => {
+    expect(parseExternalLinkUrl("https://github.com/youhaowei/dashframe")).toBe(
+      "https://github.com/youhaowei/dashframe",
+    );
+  });
+
+  it.each([
+    "http://example.com/",
+    "file:///etc/passwd",
+    "javascript:alert(1)",
+    "data:text/html,<script>alert(1)</script>",
+    "vscode://file/etc/passwd",
+    "https://user:secret@example.com/",
+    "https://user@example.com/",
+    "not a url",
+    "",
+  ])("refuses %s", (url) => {
+    expect(parseExternalLinkUrl(url)).toBeNull();
+  });
+});
