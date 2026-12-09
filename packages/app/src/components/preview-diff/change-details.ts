@@ -207,13 +207,15 @@ function fallbackUpdateDetails(
 
 type IdentifiedItem = Record<string, unknown> & { id: string };
 
+/** The list's items when each has an id no other item shares, else null. */
 function identifiedItems(value: unknown): IdentifiedItem[] | null {
   if (!Array.isArray(value)) return null;
   const items = value.filter(
     (item): item is IdentifiedItem =>
       isRecord(item) && typeof item.id === "string",
   );
-  return items.length === value.length ? items : null;
+  const unique = new Set(items.map((item) => item.id)).size === items.length;
+  return unique && items.length === value.length ? items : null;
 }
 
 function shortId(id: unknown): string {
@@ -222,12 +224,30 @@ function shortId(id: unknown): string {
     : String(id);
 }
 
+const TEXT_PREVIEW_LENGTH = 40;
+
+/** The start of a text block's content on one line, e.g. "Weekly summary…". */
+function textPreview(content: unknown): string | null {
+  if (typeof content !== "string") return null;
+  const line = content
+    .replace(/^[\s#>*-]+/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!line) return null;
+  return line.length > TEXT_PREVIEW_LENGTH
+    ? `${line.slice(0, TEXT_PREVIEW_LENGTH).trimEnd()}…`
+    : line;
+}
+
 /** One list item as a reviewer recognises it: its name, else what it is. */
 function itemLabel(item: IdentifiedItem): string {
   if (typeof item.name === "string" && item.name) return `“${item.name}”`;
   if (item.type === "visualization")
     return `chart ${shortId(item.visualizationId)}`;
-  if (item.type === "markdown") return "text block";
+  if (item.type === "markdown") {
+    const preview = textPreview(item.content);
+    return preview ? `text block “${preview}”` : "text block";
+  }
   return shortId(item.id);
 }
 
@@ -251,8 +271,9 @@ function itemSummary(item: IdentifiedItem): string {
 /**
  * A list of identified items (report items, metrics, fields) as added,
  * removed, and per-field changed rows, instead of two near-identical JSON
- * blobs. Null when the lists are not both keyed by id or only their order
- * changed, so the caller shows the whole value.
+ * blobs; a move of the items both lists keep is one more row. Null when the
+ * lists are not both keyed by unique ids or only their order changed, so the
+ * caller shows the whole value.
  */
 function listItemDetails(
   key: string,
@@ -296,7 +317,32 @@ function listItemDetails(
         after: undefined,
         note: `Removed ${itemSummary(item)}`,
       });
-  return details.length > 0 ? details : null;
+  if (details.length === 0) return null;
+  const moved = orderDetail(noun, beforeItems, afterItems);
+  return moved ? [...details, moved] : details;
+}
+
+/** A row for the items both lists keep, when their order changed. */
+function orderDetail(
+  noun: string,
+  beforeItems: IdentifiedItem[],
+  afterItems: IdentifiedItem[],
+): ChangeDetail | null {
+  const kept = (items: IdentifiedItem[], others: IdentifiedItem[]) => {
+    const ids = new Set(others.map((item) => item.id));
+    return items.filter((item) => ids.has(item.id));
+  };
+  const keptBefore = kept(beforeItems, afterItems);
+  const keptAfter = kept(afterItems, beforeItems);
+  if (keptBefore.every((item, index) => item.id === keptAfter[index]?.id))
+    return null;
+  const order = (items: IdentifiedItem[]) => items.map(itemLabel).join(", ");
+  return {
+    key: `${noun} order`,
+    before: keptBefore.map((item) => item.id),
+    after: keptAfter.map((item) => item.id),
+    note: `Order changed: ${order(keptBefore)} → ${order(keptAfter)}`,
+  };
 }
 
 export function getChangeDetails(node: PreviewDirectNode): ChangeDetail[] {

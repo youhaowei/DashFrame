@@ -81,12 +81,17 @@ interface FrameProvenance {
   definition: string;
 }
 
-/** Metrics, then how many filters, e.g. "Revenue, Orders · 2 filters". */
+/**
+ * Metrics, then how many filters, e.g. "Revenue, Orders · 2 filters". Legacy
+ * insights can lack metrics or filters (stored as null), so neither is assumed.
+ */
 function summarizeInsightDefinition(insight: Insight): string {
   const parts: string[] = [];
-  const metrics = insight.metrics.map((metric) => metric.name).filter(Boolean);
+  const metrics = Array.isArray(insight.metrics)
+    ? insight.metrics.map((metric) => metric?.name).filter(Boolean)
+    : [];
   parts.push(metrics.length > 0 ? metrics.join(", ") : "No metrics");
-  const filters = insight.filters?.length ?? 0;
+  const filters = Array.isArray(insight.filters) ? insight.filters.length : 0;
   if (filters > 0)
     parts.push(`${filters} ${filters === 1 ? "filter" : "filters"}`);
   return parts.join(" · ");
@@ -112,15 +117,34 @@ function insightFrameProvenance(
       source: "Deleted insight",
       definition: "—",
     };
-  const upstream =
-    insight.source.sourceType === "dataTable"
-      ? `table “${tableName(insight.source.sourceId) ?? "deleted table"}”`
-      : `insight “${insightName(insight.source.sourceId) ?? "deleted insight"}”`;
+  // Only the insight's current result was computed from what the insight
+  // reads and computes now; an earlier one may predate an edit.
+  if (entry.currentInsightResult !== true)
+    return {
+      name: generated ? `${insight.name} (previous result)` : entry.name,
+      source: `Previous result of insight “${insight.name}”`,
+      definition: "—",
+    };
   return {
     name: generated ? insight.name : entry.name,
-    source: `Insight “${insight.name}” on ${upstream}`,
+    source: describeInsightSource(insight, tableName, insightName),
     definition: summarizeInsightDefinition(insight),
   };
+}
+
+/** "Insight “X” on table “Orders”"; legacy insights may have no source. */
+function describeInsightSource(
+  insight: Insight,
+  tableName: (id: string) => string | undefined,
+  insightName: (id: string) => string | undefined,
+): string {
+  const source = insight.source as Insight["source"] | null | undefined;
+  if (!source?.sourceId) return `Insight “${insight.name}”`;
+  const upstream =
+    source.sourceType === "dataTable"
+      ? `table “${tableName(source.sourceId) ?? "deleted table"}”`
+      : `insight “${insightName(source.sourceId) ?? "deleted insight"}”`;
+  return `Insight “${insight.name}” on ${upstream}`;
 }
 
 export default function DataFramesPage() {

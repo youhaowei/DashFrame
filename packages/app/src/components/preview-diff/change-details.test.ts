@@ -236,6 +236,66 @@ describe("getChangeDetails", () => {
     expect(detailRows(reordered)[0]).toMatch(/^metrics: /);
   });
 
+  it("previews a text block's content when it is added or removed", () => {
+    const text = (id: string, content: string) => ({
+      id,
+      type: "markdown",
+      content,
+      x: 0,
+      y: 8,
+      width: 6,
+      height: 3,
+    });
+    const dashboard: PreviewDirectNode = {
+      ...dataTableNode("dash-text"),
+      kind: "dashboard",
+      before: { items: [text("old", "Short note")] },
+      proposedDefinition: {
+        items: [
+          text(
+            "new",
+            "## Weekly summary\n\nRevenue grew in every region except the north",
+          ),
+        ],
+      },
+    };
+
+    expect(detailRows(dashboard)).toEqual([
+      "item added: Added text block “Weekly summary Revenue grew in every reg…”, at (0, 8), 6×3",
+      "item removed: Removed text block “Short note”, at (0, 8), 6×3",
+    ]);
+  });
+
+  it("keeps a reorder visible next to item edits, and shows lists with repeated ids whole", () => {
+    const metric = (id: string, name: string) => ({
+      id,
+      name,
+      aggregation: "sum",
+      columnName: "x",
+    });
+    const movedAndAdded: PreviewDirectNode = {
+      ...insightNode("ins-moved", "update"),
+      before: { metrics: [metric("a", "A"), metric("b", "B")] },
+      proposedDefinition: {
+        metrics: [metric("b", "B"), metric("a", "A"), metric("c", "C")],
+      },
+    };
+    const duplicated: PreviewDirectNode = {
+      ...insightNode("ins-dup", "update"),
+      before: { metrics: [metric("a", "A")] },
+      proposedDefinition: { metrics: [metric("a", "A"), metric("a", "A2")] },
+    };
+
+    expect(detailRows(movedAndAdded)).toEqual([
+      "metric added: Added “C”, sum of x",
+      "metric order: Order changed: “A”, “B” → “B”, “A”",
+    ]);
+    const rows = detailRows(duplicated);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatch(/^metrics: /);
+    expect(rows[0]).toContain("A2");
+  });
+
   it("redacts secret references in detail rows", () => {
     const oldSecretRef = "secret:3c4708a7-a85d-457e-b69d-3226b0a1cfd5";
     const newSecretRef = "secret:fdd13f3e-b880-4524-a829-6515aeb7ccc7";

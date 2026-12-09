@@ -162,6 +162,7 @@ describe("DataFramesPage", () => {
           id: "frame-insight",
           name: `Insight ${insightId}`,
           insightId,
+          currentInsightResult: true,
           sourceId: undefined,
           definitionId: undefined,
         }),
@@ -169,6 +170,7 @@ describe("DataFramesPage", () => {
           id: "frame-renamed",
           name: "Kept name",
           insightId,
+          currentInsightResult: true,
           sourceId: undefined,
           definitionId: undefined,
         }),
@@ -211,6 +213,68 @@ describe("DataFramesPage", () => {
       screen.getAllByText("Definition: Revenue, Orders · 1 filter"),
     ).toHaveLength(2);
     screen.getByText("Source: Deleted insight");
+  });
+
+  it("labels an insight's earlier result as such, not with its current definition", () => {
+    const insightId = "9ee70e6d-9d21-4837-8718-ba422f5752a5";
+    configureQueries({
+      dataFrames: [
+        makeFrame({
+          id: "frame-earlier",
+          name: `Insight ${insightId}`,
+          insightId,
+          currentInsightResult: false,
+          sourceId: undefined,
+          definitionId: undefined,
+        }),
+      ],
+      insights: [
+        {
+          id: insightId,
+          name: "Revenue by region",
+          source: { sourceType: "dataTable", sourceId: "table-1" },
+          selectedFields: [],
+          metrics: [{ id: "m1", name: "Revenue" }],
+          createdAt: 1,
+        },
+      ],
+    });
+    render(<DataFramesPage />);
+
+    screen.getByText("Revenue by region (previous result)");
+    screen.getByText("Source: Previous result of insight “Revenue by region”");
+    screen.getByText("Definition: —");
+    expect(document.body.textContent).not.toContain("Revenue ·");
+    expect(document.body.textContent).not.toContain("table “Orders”");
+  });
+
+  it("describes a legacy insight's result without metrics or a source", () => {
+    const insightId = "9ee70e6d-9d21-4837-8718-ba422f5752a5";
+    configureQueries({
+      dataFrames: [
+        makeFrame({
+          id: "frame-legacy",
+          name: `Insight ${insightId}`,
+          insightId,
+          currentInsightResult: true,
+          sourceId: undefined,
+          definitionId: undefined,
+        }),
+      ],
+      insights: [
+        {
+          id: insightId,
+          name: "Old question",
+          metrics: null,
+          filters: null,
+          createdAt: 1,
+        },
+      ],
+    });
+    render(<DataFramesPage />);
+
+    screen.getByText("Source: Insight “Old question”");
+    screen.getByText("Definition: No metrics");
   });
 
   it("renames a data frame from its card menu", async () => {
