@@ -8,10 +8,10 @@ import {
   DialogTitle,
 } from "@wystack/ui-react";
 
-/** The steps of a draft, pinned by count and log signature. */
+/** The steps of a draft, pinned by count and (when preview loaded) log signature. */
 export interface DraftSteps {
   commandCount: number;
-  logSignature: string;
+  logSignature?: string;
 }
 
 /** The draft's steps now; null once it is no longer waiting. */
@@ -27,6 +27,7 @@ function drift(
 ): "gone" | "moved" | "unconfirmed" | null {
   if (live === null) return "gone";
   if (live.commandCount !== seen.commandCount) return "moved";
+  if (seen.logSignature === undefined) return null;
   if (live.logSignature === undefined) return "unconfirmed";
   return live.logSignature === seen.logSignature ? null : "moved";
 }

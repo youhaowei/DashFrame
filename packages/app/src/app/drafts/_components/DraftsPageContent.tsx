@@ -85,7 +85,9 @@ function discardArgs({ draftId, commandCount, logSignature }: DiscardSnapshot) {
   return {
     draftId,
     expectedCommandCount: commandCount,
-    expectedLogSignature: logSignature,
+    ...(logSignature !== undefined
+      ? { expectedLogSignature: logSignature }
+      : {}),
   };
 }
 
@@ -321,9 +323,9 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
     }
   };
 
-  // Discard is offered once the review shows the steps it would erase; the
-  // dialog pins them by signature, not only by count.
-  const discardTarget = shownSteps(review, selectedDraft);
+  // Discard is offered once the review shows the steps it would erase (or if
+  // the preview query failed, guarded by step count so the user is not trapped).
+  const discardTarget = shownSteps(review, selectedDraft, isReviewError);
   const handleDiscard = () => {
     if (!discardTarget || lifecycleInFlight.current) return;
     setDiscarding(discardTarget);
@@ -502,16 +504,23 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
 
 /**
  * The steps the review shows for the selected draft, when they are the
- * steps the draft holds now; null while the review is loading or catching up.
+ * steps the draft holds now; falls back to count-only when the preview failed
+ * so a broken or over-cap draft can still be discarded; null while loading.
  */
 function shownSteps(
   review: DraftReview | undefined,
   draft: DraftSummary | null,
+  reviewFailed: boolean,
 ): DiscardSnapshot | null {
-  if (!review || !draft || review.commandCount !== draft.commandCount)
-    return null;
-  const { draftId, commandCount, logSignature } = review;
-  return { draftId, commandCount, logSignature };
+  if (!draft) return null;
+  if (review && review.commandCount === draft.commandCount) {
+    const { draftId, commandCount, logSignature } = review;
+    return { draftId, commandCount, logSignature };
+  }
+  if (reviewFailed) {
+    return { draftId: draft.draftId, commandCount: draft.commandCount };
+  }
+  return null;
 }
 
 /**

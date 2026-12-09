@@ -229,14 +229,40 @@ const TEXT_PREVIEW_LENGTH = 40;
 /** The start of a text block's content on one line, e.g. "Weekly summary…". */
 function textPreview(content: unknown): string | null {
   if (typeof content !== "string") return null;
-  const line = content
-    .replace(/^[\s#>*-]+/, "")
-    .replace(/\s+/g, " ")
-    .trim();
+  // Strip leading Markdown block markers (headings, quotes, list bullets) only
+  // when followed by whitespace, so negative numbers like "-5% revenue" stay intact.
+  let line = content.replace(/\s+/g, " ").trim();
+  while (/^(?:#{1,6}|>|[-*+]) /.test(line)) {
+    line = line.replace(/^(?:#{1,6}|>|[-*+]) /, "");
+  }
   if (!line) return null;
   return line.length > TEXT_PREVIEW_LENGTH
     ? `${line.slice(0, TEXT_PREVIEW_LENGTH).trimEnd()}…`
     : line;
+}
+
+const BINARY_OPERATOR_SYMBOLS: Record<string, string> = {
+  add: "+",
+  subtract: "−",
+  multiply: "×",
+  divide: "/",
+};
+
+function formatMeasureExpression(value: unknown, depth = 0): string | null {
+  if (depth > 8 || value === null || value === undefined) return null;
+  if (typeof value === "string") return value.trim() || null;
+  if (!isRecord(value) || typeof value.kind !== "string") return null;
+  if (value.kind === "constant" && typeof value.value === "number")
+    return String(value.value);
+  if (value.kind === "measure" && typeof value.measureId === "string")
+    return shortId(value.measureId);
+  if (value.kind === "binary" && typeof value.operator === "string") {
+    const left = formatMeasureExpression(value.left, depth + 1);
+    const right = formatMeasureExpression(value.right, depth + 1);
+    const symbol = BINARY_OPERATOR_SYMBOLS[value.operator] ?? value.operator;
+    if (left && right) return `${left} ${symbol} ${right}`;
+  }
+  return null;
 }
 
 /** One list item as a reviewer recognises it: its name, else what it is. */
@@ -254,8 +280,8 @@ function itemLabel(item: IdentifiedItem): string {
 /** The label plus what the item is, e.g. a metric's aggregation or a tile's place. */
 function itemSummary(item: IdentifiedItem): string {
   const parts = [itemLabel(item)];
-  if (typeof item.expression === "string" && item.expression.trim())
-    parts.push(`formula: ${item.expression.trim()}`);
+  const expression = formatMeasureExpression(item.expression);
+  if (expression) parts.push(`formula: ${expression}`);
   else if (typeof item.aggregation === "string")
     parts.push(
       typeof item.columnName === "string"

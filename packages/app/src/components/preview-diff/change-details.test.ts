@@ -249,7 +249,7 @@ describe("getChangeDetails", () => {
     const dashboard: PreviewDirectNode = {
       ...dataTableNode("dash-text"),
       kind: "dashboard",
-      before: { items: [text("old", "Short note")] },
+      before: { items: [text("old", "-5% revenue in north")] },
       proposedDefinition: {
         items: [
           text(
@@ -262,7 +262,7 @@ describe("getChangeDetails", () => {
 
     expect(detailRows(dashboard)).toEqual([
       "item added: Added text block “Weekly summary Revenue grew in every reg…”, at (0, 8), 6×3",
-      "item removed: Removed text block “Short note”, at (0, 8), 6×3",
+      "item removed: Removed text block “-5% revenue in north”, at (0, 8), 6×3",
     ]);
   });
 
@@ -330,14 +330,22 @@ describe("getChangeDetails", () => {
             name: "AOV",
             aggregation: "sum",
             columnName: "revenue",
-            expression: "revenue / orders",
+            expression: {
+              kind: "binary",
+              operator: "divide",
+              left: {
+                kind: "measure",
+                measureId: "11111111-1111-1111-1111-111111111111",
+              },
+              right: { kind: "constant", value: 100 },
+            },
           },
         ],
       },
     };
 
     expect(detailRows(calculated)).toEqual([
-      "metric added: Added “AOV”, formula: revenue / orders",
+      "metric added: Added “AOV”, formula: 11111111… / 100",
     ]);
   });
 

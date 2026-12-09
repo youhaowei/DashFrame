@@ -639,6 +639,30 @@ describe("DraftsPageContent — centre and lifecycle", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("keeps count-guarded Discard available when preview fails", async () => {
+    const user = userEvent.setup();
+    givenDrafts([OLDER]);
+    mockReview.mockReturnValue({ data: undefined, isError: true });
+    render(<Page />);
+
+    await user.click(
+      screen.getByRole("button", { name: "More draft actions" }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", { name: /Discard draft/ }),
+    );
+    await act(async () => {
+      await user.click(screen.getByRole("button", { name: "Discard draft" }));
+    });
+
+    await waitFor(() =>
+      expect(mockDiscard).toHaveBeenCalledWith({
+        draftId: OLDER.draftId,
+        expectedCommandCount: 1,
+      }),
+    );
+  });
+
   it("publishes once when Publish is activated twice in a row", async () => {
     givenDrafts([OLDER]);
     mockPublish.mockReturnValue(new Promise(() => {}));

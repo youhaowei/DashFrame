@@ -194,6 +194,7 @@ export default function DataFramesPage() {
 
   const [editingFrame, setEditingFrame] = useState<DataFrameEntry | null>(null);
   const [editedName, setEditedName] = useState("");
+  const [initialEditedName, setInitialEditedName] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [sortValue, setSortValue] = useState<SortValue>("name-asc");
 
@@ -258,12 +259,14 @@ export default function DataFramesPage() {
   })();
 
   const handleEdit = (entry: DataFrameEntry) => {
+    const current = displayName(entry);
     setEditingFrame(entry);
-    setEditedName(displayName(entry));
+    setEditedName(current);
+    setInitialEditedName(current);
   };
 
   const handleSaveEdit = async () => {
-    if (editingFrame && editedName !== displayName(editingFrame)) {
+    if (editingFrame && editedName !== initialEditedName) {
       await updateDataFrameEntry({
         id: editingFrame.id,
         updates: { name: editedName },
