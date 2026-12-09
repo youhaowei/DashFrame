@@ -2,12 +2,12 @@ import type { DataTable, Field, Metric, UUID } from "@dashframe/types";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const {
-  mockDeleteUnusedDataTable,
+  mockDeleteEmptyDataTable,
   mockGetDataTable,
   mockGetOrCreateDataSourceByType,
   mockIngestLocalDataFrame,
 } = vi.hoisted(() => ({
-  mockDeleteUnusedDataTable: vi.fn(),
+  mockDeleteEmptyDataTable: vi.fn(),
   mockGetDataTable: vi.fn(),
   mockGetOrCreateDataSourceByType: vi.fn(),
   mockIngestLocalDataFrame: vi.fn(),
@@ -21,7 +21,7 @@ vi.mock("@/lib/data-access/data-sources", () => ({
 }));
 vi.mock("@/lib/data-access/data-tables", () => ({
   createDataTable: vi.fn(),
-  deleteUnusedDataTable: mockDeleteUnusedDataTable,
+  deleteEmptyDataTable: mockDeleteEmptyDataTable,
   getDataTable: mockGetDataTable,
   makeDefaultCountMetric: (tableId: UUID) => ({
     id: "count-metric-id" as UUID,
@@ -334,21 +334,24 @@ describe("new file table upload failure", () => {
     mockIngestLocalDataFrame.mockRejectedValue(new Error("connection dropped"));
   });
 
-  it.each([
-    ["removes the empty table it created", undefined, 1],
-    ["keeps the table when the upload landed anyway", "frame-id", 0],
-  ])("%s", async (_, dataFrameId, deletes) => {
-    mockGetDataTable
-      // No table to replace: this upload creates one.
-      .mockResolvedValueOnce(undefined)
-      // What the upload left behind.
-      .mockResolvedValueOnce({ ...existingTable, dataFrameId });
+  it("asks to remove the table it created, without waiting on the removal", async () => {
+    // DashFrame is down: the removal never settles, yet the upload error
+    // still reaches the caller.
+    mockDeleteEmptyDataTable.mockReturnValue(new Promise(() => {}));
 
     await expect(
-      handleFileConnectorResult("orders.csv", parsedResult as never, {
-        overrideTableId: TABLE_ID,
-      }),
+      handleFileConnectorResult("orders.csv", parsedResult as never),
     ).rejects.toThrow("connection dropped");
-    expect(mockDeleteUnusedDataTable).toHaveBeenCalledTimes(deletes);
+    expect(mockDeleteEmptyDataTable).toHaveBeenCalledWith(
+      expect.stringMatching(/./),
+    );
+  });
+
+  it("reports the upload error when the removal fails too", async () => {
+    mockDeleteEmptyDataTable.mockRejectedValue(new Error("still down"));
+
+    await expect(
+      handleFileConnectorResult("orders.csv", parsedResult as never),
+    ).rejects.toThrow("connection dropped");
   });
 });

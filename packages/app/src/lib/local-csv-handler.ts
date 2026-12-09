@@ -2,7 +2,7 @@ import { ingestLocalDataFrame } from "@/lib/data-access/data-frames";
 import { getOrCreateDataSourceByType } from "@/lib/data-access/data-sources";
 import {
   createDataTable,
-  deleteUnusedDataTable,
+  deleteEmptyDataTable,
   getDataTable,
   makeDefaultCountMetric,
 } from "@/lib/data-access/data-tables";
@@ -28,17 +28,19 @@ const ensureCountMetric = (
 
 /**
  * The table is created before its data is uploaded, so a failed upload would
- * leave an empty table listed under the source. Remove it unless the upload
- * landed after all (a lost response is not a failed write). Best effort: if
- * DashFrame is unreachable the table stays, and the caller's error stands.
+ * leave an empty table listed under the source. Remove it, unless the upload
+ * landed after all (a lost response is not a failed write): the delete keeps
+ * a table that holds data, judged when it commits.
+ *
+ * Not awaited. The upload usually fails because DashFrame stopped answering,
+ * and the delete goes through the same connection, so waiting on it would
+ * hold back the error until DashFrame is back. The client sends it on
+ * reconnect; a failure leaves the empty table, and the upload error stands.
  */
-async function discardUnfilledTable(dataTableId: string): Promise<void> {
-  try {
-    const table = await getDataTable(dataTableId);
-    if (table && !table.dataFrameId) await deleteUnusedDataTable(dataTableId);
-  } catch {
+function discardUnfilledTable(dataTableId: string): void {
+  deleteEmptyDataTable(dataTableId).catch(() => {
     // The original upload error is the one worth reporting.
-  }
+  });
 }
 
 /**
@@ -127,7 +129,7 @@ export async function handleFileConnectorResult(
       primaryKey,
     ));
   } catch (error) {
-    await discardUnfilledTable(dataTableId);
+    discardUnfilledTable(dataTableId);
     throw error;
   }
 
