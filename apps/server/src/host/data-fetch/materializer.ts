@@ -31,6 +31,11 @@ export type EffectiveInsightDefinition = InsightFetchDefinition & {
   runtimeDimensionsChanged?: true;
   /** Internal provenance: runtime controls explicitly replaced the saved sort. */
   runtimeSortOverride?: true;
+  /**
+   * Internal: a caller-supplied preview definition. Unknown `selectedFields`
+   * or `sorts` fail compilation by name instead of being silently dropped.
+   */
+  validateReferences?: true;
   /** Transient chart grouping for this invocation only. Never persisted. */
   presentation?: InsightPresentation;
 };

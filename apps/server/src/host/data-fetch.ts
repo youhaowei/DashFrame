@@ -28,7 +28,11 @@ import type {
   EffectiveInsightDefinition,
   MaterializationTarget,
 } from "./data-fetch/materializer";
-import { trustedPublishedSourceGenerations } from "./data-fetch/published-source-error";
+import {
+  PublishedSourceMaterializationError,
+  trustedPublishedSourceGenerations,
+} from "./data-fetch/published-source-error";
+import { InvalidInsightReferenceError } from "./data-fetch/references";
 import { staleFrameMetadata } from "./data-fetch/publisher";
 import { decodeInsight, type InsightRow, type InsightSource } from "./insights";
 
@@ -574,7 +578,19 @@ const NAMED_FETCH_FAILURES: Record<
     message:
       "This insight couldn't be compiled. Its source table may not have data yet.",
   },
+  INSIGHT_NOT_FOUND: {
+    message: "This Insight does not exist or has not been published yet.",
+  },
 };
+
+/** The branded reference failure, also when the materializer wrapped it. */
+function invalidReference(
+  error: unknown,
+): InvalidInsightReferenceError | undefined {
+  const cause =
+    error instanceof PublishedSourceMaterializationError ? error.cause : error;
+  return cause instanceof InvalidInsightReferenceError ? cause : undefined;
+}
 
 export function toFetchFailure(
   error: unknown,
@@ -586,8 +602,11 @@ export function toFetchFailure(
     : undefined;
   const code =
     RUNTIME_FAILURE_CODES.has(sourceCode) || named ? sourceCode : fallback;
+  const reference = invalidReference(error);
   let result: InsightFetchResult;
-  if (named) {
+  if (reference) {
+    result = failed("FETCH_INVALID_REFERENCE", reference.detail());
+  } else if (named) {
     result = failed(code, named.message, named.retryable === true);
   } else {
     const message = code.startsWith("RUNTIME_")
@@ -658,6 +677,7 @@ export function createDataFetchFunctions(execute: LiveFetchExecutor) {
         const effective: EffectiveInsightDefinition = {
           ...parsed.data,
           source,
+          validateReferences: true,
         };
         applyInsightPresentation(effective, parsedPresentation.data);
         return materialize(

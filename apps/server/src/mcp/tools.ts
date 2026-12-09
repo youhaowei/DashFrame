@@ -200,10 +200,14 @@ function publicMaterializationResult(
       fetchedAt: value.fetchedAt,
     };
   }
+  const message =
+    value.code === "INSIGHT_NOT_FOUND"
+      ? "No saved Insight has this id. It may not exist, or it may still be an unpublished draft: publish the draft before running it, or use fetch_data for an unsaved definition."
+      : value.message;
   return {
     status: "failed",
     code: value.code,
-    message: value.message,
+    message,
     retryable: value.retryable,
     ...(typeof value.lastSuccessful === "object" &&
     value.lastSuccessful !== null
@@ -400,9 +404,10 @@ function dataTool(
         content: [
           {
             type: "text",
-            text: failed
-              ? "The requested data operation failed."
-              : `${name} completed.`,
+            // Clients that read only text still get the host-authored code
+            // and message, which are the same safe fields structuredContent
+            // carries.
+            text: failed ? failureText(name, result) : `${name} completed.`,
           },
         ],
         ...(failed ? { isError: true } : {}),
@@ -410,6 +415,15 @@ function dataTool(
       };
     },
   };
+}
+
+function failureText(name: string, result: Record<string, unknown>): string {
+  const code = typeof result.code === "string" ? result.code : undefined;
+  const message =
+    typeof result.message === "string" ? result.message : undefined;
+  if (!code) return "The requested data operation failed.";
+  const detail = message ? `: ${message}` : ".";
+  return `${name} failed with ${code}${detail}`;
 }
 
 function frameFailure(page: Record<string, unknown>) {
@@ -736,7 +750,10 @@ function createDataTools(
   const insight = Type.Object(
     {
       baseTableId: Type.String({ minLength: 1 }),
-      selectedFields: Type.Array(Type.String({ minLength: 1 })),
+      selectedFields: Type.Array(Type.String({ minLength: 1 }), {
+        description:
+          "Field ids of the base table, a joined table, or the base Insight's outputs (not column names). Unknown ids fail with FETCH_INVALID_REFERENCE.",
+      }),
       metrics: Type.Array(
         Type.Object(
           {
@@ -756,7 +773,10 @@ function createDataTools(
         Type.Array(
           Type.Object(
             {
-              field: Type.String(),
+              field: Type.String({
+                description:
+                  "A result column: field_<field id> or the column name of a selected field, or metric_<metric id> (not the bare metric id), with - written as _. Unknown columns fail with FETCH_INVALID_REFERENCE.",
+              }),
               direction: Type.Union([
                 Type.Literal("asc"),
                 Type.Literal("desc"),

@@ -4,6 +4,7 @@ import {
   CallToolRequestSchema,
   isInitializeRequest,
   ListResourcesRequestSchema,
+  ListResourceTemplatesRequestSchema,
   ListToolsRequestSchema,
   ReadResourceRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
@@ -199,6 +200,11 @@ function createServer(tools: McpTool[]): Server {
         mimeType: REPORT_APP_MIME_TYPE,
       },
     ],
+  }));
+  // Declaring `resources` invites clients to list templates too; answer with
+  // none rather than -32601.
+  server.setRequestHandler(ListResourceTemplatesRequestSchema, () => ({
+    resourceTemplates: [],
   }));
   server.setRequestHandler(ReadResourceRequestSchema, (request) => {
     if (request.params.uri !== REPORT_APP_URI) {
