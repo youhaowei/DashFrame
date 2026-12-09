@@ -50,7 +50,8 @@ export function assertTrustedRendererUrl(
  * Origins the loopback host accepts from the renderer. A packaged renderer is
  * loaded from file://, which Chromium sends as `Origin: null` on fetch but as
  * `Origin: file://` on WebSocket upgrades; both must pass or the Convex sync
- * socket is refused. The per-launch bearer token remains the authority.
+ * socket is refused. The per-launch bearer token gates host routes and Convex
+ * JWT issuance, while Convex functions enforce that JWT on `/api/convex/*`.
  */
 export function rendererCorsOrigins(options: {
   dev: boolean;

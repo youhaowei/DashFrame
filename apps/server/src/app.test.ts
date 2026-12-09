@@ -195,7 +195,11 @@ describe.runIf(live)("native host and local Convex integration", () => {
         method: "POST",
         headers: { authorization: `Bearer ${token}`, origin },
       });
-    expect((await tokenWith("null")).status).toBe(200);
+    const allowedFetch = await tokenWith("null");
+    expect(allowedFetch.status).toBe(200);
+    expect(allowedFetch.headers.get("access-control-allow-origin")).toBe(
+      "null",
+    );
     expect((await tokenWith("https://attacker.example")).status).toBe(403);
     // Chromium sends Origin: file:// (not null) on a file:// page's upgrade.
     const upgrade = (origin: string) =>
