@@ -65,10 +65,12 @@ function configureQueries({
   dataFrames = [makeFrame()],
   dataSources = [{ id: "source-1", name: "Warehouse" }],
   dataTables = [{ id: "table-1", name: "Orders" }],
+  insights = [],
 }: {
   dataFrames?: FrameOverrides[];
   dataSources?: Array<{ id: string; name: string }>;
   dataTables?: Array<{ id: string; name: string }>;
+  insights?: Array<Record<string, unknown>>;
 } = {}) {
   mockUseQuery.mockImplementation((ref: { _path: string }) => {
     if (ref._path === "listDataFrames") {
@@ -79,6 +81,9 @@ function configureQueries({
     }
     if (ref._path === "listDataTables") {
       return { data: dataTables, isLoading: false };
+    }
+    if (ref._path === "listInsights") {
+      return { data: insights, isLoading: false };
     }
     throw new Error(`Unexpected query: ${ref._path}`);
   });
@@ -146,6 +151,66 @@ describe("DataFramesPage", () => {
       await screen.findByRole("option", { name: "Created (newest)" }),
     );
     expect(frameNamesInDocument(names)).toEqual(["Beta", "Alpha", "Gamma"]);
+  });
+
+  it("names an insight's saved result after the insight and what it computes", () => {
+    const insightId = "9ee70e6d-9d21-4837-8718-ba422f5752a5";
+    const goneId = "0b1c2d3e-0000-4000-8000-000000000000";
+    configureQueries({
+      dataFrames: [
+        makeFrame({
+          id: "frame-insight",
+          name: `Insight ${insightId}`,
+          insightId,
+          sourceId: undefined,
+          definitionId: undefined,
+        }),
+        makeFrame({
+          id: "frame-renamed",
+          name: "Kept name",
+          insightId,
+          sourceId: undefined,
+          definitionId: undefined,
+        }),
+        makeFrame({
+          id: "frame-orphan",
+          name: `Insight ${goneId}`,
+          insightId: goneId,
+          sourceId: undefined,
+          definitionId: undefined,
+        }),
+      ],
+      insights: [
+        {
+          id: insightId,
+          name: "Revenue by region",
+          source: { sourceType: "dataTable", sourceId: "table-1" },
+          selectedFields: [],
+          metrics: [
+            { id: "m1", name: "Revenue" },
+            { id: "m2", name: "Orders" },
+          ],
+          filters: [{ field: "region", operator: "eq" }],
+          createdAt: 1,
+        },
+      ],
+    });
+    render(<DataFramesPage />);
+
+    const text = document.body.textContent ?? "";
+    expect(text).not.toContain(`Insight ${insightId}`);
+    screen.getByText("Revenue by region");
+    screen.getByText("Kept name");
+    screen.getByText("Result of a deleted insight");
+    expect(
+      screen.getAllByText(
+        "Source: Insight “Revenue by region” on table “Orders”",
+      ),
+    ).toHaveLength(2);
+    expect(
+      screen.getAllByText("Definition: Revenue, Orders · 1 filter"),
+    ).toHaveLength(2);
+    screen.getByText("Source: Deleted insight");
   });
 
   it("renames a data frame from its card menu", async () => {
