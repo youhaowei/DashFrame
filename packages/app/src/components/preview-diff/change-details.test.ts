@@ -334,8 +334,16 @@ describe("getChangeDetails", () => {
               kind: "binary",
               operator: "divide",
               left: {
-                kind: "measure",
-                measureId: "11111111-1111-1111-1111-111111111111",
+                kind: "binary",
+                operator: "add",
+                left: {
+                  kind: "measure",
+                  measureId: "11111111-1111-1111-1111-111111111111",
+                },
+                right: {
+                  kind: "measure",
+                  measureId: "22222222-2222-2222-2222-222222222222",
+                },
               },
               right: { kind: "constant", value: 100 },
             },
@@ -345,7 +353,7 @@ describe("getChangeDetails", () => {
     };
 
     expect(detailRows(calculated)).toEqual([
-      "metric added: Added “AOV”, formula: 11111111… / 100",
+      "metric added: Added “AOV”, formula: (11111111… + 22222222…) / 100",
     ]);
   });
 

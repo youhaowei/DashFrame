@@ -260,7 +260,10 @@ function formatMeasureExpression(value: unknown, depth = 0): string | null {
     const left = formatMeasureExpression(value.left, depth + 1);
     const right = formatMeasureExpression(value.right, depth + 1);
     const symbol = BINARY_OPERATOR_SYMBOLS[value.operator] ?? value.operator;
-    if (left && right) return `${left} ${symbol} ${right}`;
+    if (left && right) {
+      const formatted = `${left} ${symbol} ${right}`;
+      return depth > 0 ? `(${formatted})` : formatted;
+    }
   }
   return null;
 }
