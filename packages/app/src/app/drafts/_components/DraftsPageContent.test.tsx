@@ -565,7 +565,51 @@ describe("DraftsPageContent — centre and lifecycle", () => {
     });
 
     await waitFor(() =>
-      expect(mockDiscard).toHaveBeenCalledWith({ draftId: NEWER.draftId }),
+      expect(mockDiscard).toHaveBeenCalledWith({
+        draftId: NEWER.draftId,
+        expectedCommandCount: 2,
+        expectedLogSignature: "sig-newer",
+      }),
     );
+  });
+
+  it("will not discard steps that arrived while the dialog was open", async () => {
+    const user = userEvent.setup();
+    givenDrafts([OLDER]);
+    const { rerender } = render(<Page />);
+
+    await user.click(
+      screen.getByRole("button", { name: "More draft actions" }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", { name: /Discard draft/ }),
+    );
+    expect(screen.getByRole("dialog").textContent).toContain(
+      "Discard this change?",
+    );
+
+    // An agent appends a second step before the reviewer confirms.
+    mockListDrafts.mockReturnValue({ data: [{ ...OLDER, commandCount: 2 }] });
+    rerender(<Page />);
+
+    within(screen.getByRole("dialog")).getByRole("alert");
+    const confirm = screen.getByRole("button", { name: "Discard draft" });
+    expect(confirm.hasAttribute("disabled")).toBe(true);
+    await user.click(confirm);
+    expect(mockDiscard).not.toHaveBeenCalled();
+  });
+
+  it("publishes once when Publish is activated twice in a row", async () => {
+    givenDrafts([OLDER]);
+    mockPublish.mockReturnValue(new Promise(() => {}));
+    render(<Page />);
+
+    const publish = screen.getByRole("button", { name: "Publish" });
+    act(() => {
+      publish.click();
+      publish.click();
+    });
+
+    expect(mockPublish).toHaveBeenCalledTimes(1);
   });
 });
