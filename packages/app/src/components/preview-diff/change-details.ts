@@ -268,12 +268,15 @@ function itemSummary(item: IdentifiedItem): string {
   return parts.join(", ");
 }
 
+const SUMMARIZED_LIST_KEYS = new Set(["items", "metrics", "fields"]);
+
 /**
  * A list of identified items (report items, metrics, fields) as added,
  * removed, and per-field changed rows, instead of two near-identical JSON
  * blobs; a move of the items both lists keep is one more row. Null when the
- * lists are not both keyed by unique ids or only their order changed, so the
- * caller shows the whole value.
+ * list is not one of the supported collections, is not keyed by unique ids,
+ * or only its order changed, so the caller shows the whole value (preserving
+ * full predicates for collections like filters).
  */
 function listItemDetails(
   key: string,
@@ -419,8 +422,9 @@ export function getChangeDetails(node: PreviewDirectNode): ChangeDetail[] {
     .filter(
       ({ before: beforeValue, after }) => !valuesMatch(beforeValue, after),
     )
-    .flatMap(
-      (detail) =>
-        listItemDetails(detail.key, detail.before, detail.after) ?? [detail],
+    .flatMap((detail) =>
+      SUMMARIZED_LIST_KEYS.has(detail.key)
+        ? (listItemDetails(detail.key, detail.before, detail.after) ?? [detail])
+        : [detail],
     );
 }

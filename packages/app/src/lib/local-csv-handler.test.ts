@@ -354,4 +354,16 @@ describe("new file table upload failure", () => {
       handleFileConnectorResult("orders.csv", parsedResult as never),
     ).rejects.toThrow("connection dropped");
   });
+
+  it("skips table deletion when the upload outcome is unknown (HOST_UNREACHABLE)", async () => {
+    const { HostOperationError } = await import("@/data/host");
+    mockIngestLocalDataFrame.mockRejectedValueOnce(
+      new HostOperationError("interrupted", undefined, "HOST_UNREACHABLE"),
+    );
+
+    await expect(
+      handleFileConnectorResult("orders.csv", parsedResult as never),
+    ).rejects.toThrow("interrupted");
+    expect(mockDeleteEmptyDataTable).not.toHaveBeenCalled();
+  });
 });

@@ -277,6 +277,76 @@ describe("DataFramesPage", () => {
     screen.getByText("Definition: No metrics");
   });
 
+  it("does not attribute a newly edited insight definition to an older refreshed frame", () => {
+    const insightId = "9ee70e6d-9d21-4837-8718-ba422f5752a5";
+    configureQueries({
+      dataFrames: [
+        makeFrame({
+          id: "frame-stale",
+          name: `Insight ${insightId}`,
+          insightId,
+          currentInsightResult: true,
+          createdAt: 100,
+          lastRefreshedAt: 200,
+          sourceId: undefined,
+          definitionId: undefined,
+        }),
+      ],
+      insights: [
+        {
+          id: insightId,
+          name: "Revenue by region",
+          source: { sourceType: "dataTable", sourceId: "table-1" },
+          selectedFields: [],
+          metrics: [{ id: "m1", name: "Revenue" }],
+          createdAt: 50,
+          updatedAt: 300,
+        },
+      ],
+    });
+    render(<DataFramesPage />);
+
+    screen.getByText(
+      "Source: Result of insight “Revenue by region” (edited since refresh)",
+    );
+    screen.getByText("Definition: —");
+    expect(document.body.textContent).not.toContain("table “Orders”");
+  });
+
+  it("does not overwrite a derived display name when Save is clicked without changes", async () => {
+    const insightId = "9ee70e6d-9d21-4837-8718-ba422f5752a5";
+    configureQueries({
+      dataFrames: [
+        makeFrame({
+          id: "frame-earlier",
+          name: `Insight ${insightId}`,
+          insightId,
+          currentInsightResult: false,
+          sourceId: undefined,
+          definitionId: undefined,
+        }),
+      ],
+      insights: [
+        {
+          id: insightId,
+          name: "Revenue by region",
+          source: { sourceType: "dataTable", sourceId: "table-1" },
+          selectedFields: [],
+          metrics: [{ id: "m1", name: "Revenue" }],
+          createdAt: 1,
+        },
+      ],
+    });
+    const user = userEvent.setup();
+    render(<DataFramesPage />);
+
+    await openFrameMenu(user);
+    await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(mockUpdateDataFrameEntry).not.toHaveBeenCalled();
+  });
+
   it("renames a data frame from its card menu", async () => {
     const user = userEvent.setup();
     render(<DataFramesPage />);

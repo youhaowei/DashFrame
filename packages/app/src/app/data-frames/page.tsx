@@ -117,12 +117,19 @@ function insightFrameProvenance(
       source: "Deleted insight",
       definition: "—",
     };
-  // Only the insight's current result was computed from what the insight
-  // reads and computes now; an earlier one may predate an edit.
+  // Only the insight's current result — refreshed at or after the insight's
+  // last edit — was computed from what the insight reads and computes now.
   if (entry.currentInsightResult !== true)
     return {
       name: generated ? `${insight.name} (previous result)` : entry.name,
       source: `Previous result of insight “${insight.name}”`,
+      definition: "—",
+    };
+  const refreshedAt = entry.lastRefreshedAt ?? entry.createdAt;
+  if (typeof insight.updatedAt === "number" && insight.updatedAt > refreshedAt)
+    return {
+      name: generated ? insight.name : entry.name,
+      source: `Result of insight “${insight.name}” (edited since refresh)`,
       definition: "—",
     };
   return {
@@ -232,7 +239,7 @@ export default function DataFramesPage() {
   };
 
   const handleSaveEdit = async () => {
-    if (editingFrame) {
+    if (editingFrame && editedName !== displayName(editingFrame)) {
       await updateDataFrameEntry({
         id: editingFrame.id,
         updates: { name: editedName },

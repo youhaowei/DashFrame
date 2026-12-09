@@ -296,6 +296,29 @@ describe("getChangeDetails", () => {
     expect(rows[0]).toContain("A2");
   });
 
+  it("preserves filter predicates instead of collapsing filters to bare ids", () => {
+    const addedFilter: PreviewDirectNode = {
+      ...insightNode("ins-filter", "update"),
+      before: { filters: [] },
+      proposedDefinition: {
+        filters: [
+          {
+            id: "11111111-1111-1111-1111-111111111111",
+            fieldId: "channel",
+            operator: "equals",
+            value: "Organic",
+          },
+        ],
+      },
+    };
+
+    const rows = detailRows(addedFilter);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toContain("channel");
+    expect(rows[0]).toContain("equals");
+    expect(rows[0]).toContain("Organic");
+  });
+
   it("redacts secret references in detail rows", () => {
     const oldSecretRef = "secret:3c4708a7-a85d-457e-b69d-3226b0a1cfd5";
     const newSecretRef = "secret:fdd13f3e-b880-4524-a829-6515aeb7ccc7";

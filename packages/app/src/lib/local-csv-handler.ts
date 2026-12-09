@@ -1,3 +1,4 @@
+import { HostOperationError } from "@/data/host";
 import { ingestLocalDataFrame } from "@/lib/data-access/data-frames";
 import { getOrCreateDataSourceByType } from "@/lib/data-access/data-sources";
 import {
@@ -26,16 +27,22 @@ const ensureCountMetric = (
   return [makeDefaultCountMetric(tableId), ...existing];
 };
 
+function isUnknownUploadOutcome(error: unknown): boolean {
+  return (
+    error instanceof HostOperationError &&
+    (error.code === "HOST_UNREACHABLE" ||
+      error.code === "HOST_BATCH_OUTCOME_UNKNOWN")
+  );
+}
+
 /**
- * The table is created before its data is uploaded, so a failed upload would
- * leave an empty table listed under the source. Remove it, unless the upload
- * landed after all (a lost response is not a failed write): the delete keeps
- * a table that holds data, judged when it commits.
+ * The table is created before its data is uploaded, so a definite host
+ * rejection would leave an empty table listed under the source. Remove it
+ * atomically via `ifEmpty` when the upload failed definitively, but skip
+ * rollback when the outcome is unknown (e.g. a proxy timeout where the host
+ * may still be ingesting before setting `dataFrameId`).
  *
- * Not awaited. The upload usually fails because DashFrame stopped answering,
- * and the delete goes through the same connection, so waiting on it would
- * hold back the error until DashFrame is back. The client sends it on
- * reconnect; a failure leaves the empty table, and the upload error stands.
+ * Not awaited so the upload error always surfaces immediately.
  */
 function discardUnfilledTable(dataTableId: string): void {
   deleteEmptyDataTable(dataTableId).catch(() => {
@@ -129,7 +136,7 @@ export async function handleFileConnectorResult(
       primaryKey,
     ));
   } catch (error) {
-    discardUnfilledTable(dataTableId);
+    if (!isUnknownUploadOutcome(error)) discardUnfilledTable(dataTableId);
     throw error;
   }
 
