@@ -101,19 +101,28 @@ function insightFrameProvenance(
   entry: DataFrameEntry & { insightId: string },
   insight: Insight | undefined,
   loading: boolean,
+  insightsUnavailable: boolean,
+  tablesUnavailable: boolean,
   tableName: (id: string) => string | undefined,
   insightName: (id: string) => string | undefined,
 ): FrameProvenance {
-  const generated = isGeneratedInsightFrameName(entry);
+  const frameName = (fallback: string) =>
+    isGeneratedInsightFrameName(entry) ? fallback : entry.name;
   if (loading)
     return {
-      name: generated ? "Insight result" : entry.name,
+      name: frameName("Insight result"),
       source: "…",
       definition: "…",
     };
+  if (insightsUnavailable)
+    return {
+      name: frameName("Insight result"),
+      source: "From Insight",
+      definition: "—",
+    };
   if (!insight)
     return {
-      name: generated ? "Result of a deleted insight" : entry.name,
+      name: frameName("Result of a deleted insight"),
       source: "Deleted insight",
       definition: "—",
     };
@@ -121,20 +130,25 @@ function insightFrameProvenance(
   // last edit — was computed from what the insight reads and computes now.
   if (entry.currentInsightResult !== true)
     return {
-      name: generated ? `${insight.name} (previous result)` : entry.name,
+      name: frameName(`${insight.name} (previous result)`),
       source: `Previous result of insight “${insight.name}”`,
       definition: "—",
     };
   const refreshedAt = entry.lastRefreshedAt ?? entry.createdAt;
   if (typeof insight.updatedAt === "number" && insight.updatedAt > refreshedAt)
     return {
-      name: generated ? insight.name : entry.name,
+      name: frameName(insight.name),
       source: `Result of insight “${insight.name}” (edited since refresh)`,
       definition: "—",
     };
   return {
-    name: generated ? insight.name : entry.name,
-    source: describeInsightSource(insight, tableName, insightName),
+    name: frameName(insight.name),
+    source: describeInsightSource(
+      insight,
+      tablesUnavailable,
+      tableName,
+      insightName,
+    ),
     definition: summarizeInsightDefinition(insight),
   };
 }
@@ -142,14 +156,18 @@ function insightFrameProvenance(
 /** "Insight “X” on table “Orders”"; legacy insights may have no source. */
 function describeInsightSource(
   insight: Insight,
+  tablesUnavailable: boolean,
   tableName: (id: string) => string | undefined,
   insightName: (id: string) => string | undefined,
 ): string {
   const source = insight.source as Insight["source"] | null | undefined;
   if (!source?.sourceId) return `Insight “${insight.name}”`;
+  const missingTable = tablesUnavailable
+    ? "unavailable table"
+    : "deleted table";
   const upstream =
     source.sourceType === "dataTable"
-      ? `table “${tableName(source.sourceId) ?? "deleted table"}”`
+      ? `table “${tableName(source.sourceId) ?? missingTable}”`
       : `insight “${insightName(source.sourceId) ?? "deleted insight"}”`;
   return `Insight “${insight.name}” on ${upstream}`;
 }
@@ -161,12 +179,16 @@ export default function DataFramesPage() {
   const { data: dataSources, isLoading: isLoadingDataSources } = queryStatus(
     useArtifactList({ query: api.app.listDataSources, args: {} }),
   );
-  const { data: dataTables, isLoading: isLoadingDataTables } = queryStatus(
-    useArtifactList({ query: api.app.listDataTables, args: {} }),
-  );
-  const { data: insights, isLoading: isLoadingInsights } = queryStatus(
-    useArtifactList({ query: api.app.listInsights, args: {} }),
-  );
+  const {
+    data: dataTables,
+    isLoading: isLoadingDataTables,
+    isError: isDataTablesError,
+  } = queryStatus(useArtifactList({ query: api.app.listDataTables, args: {} }));
+  const {
+    data: insights,
+    isLoading: isLoadingInsights,
+    isError: isInsightsError,
+  } = queryStatus(useArtifactList({ query: api.app.listInsights, args: {} }));
   const updateDataFrameEntry = useMutation(api.app.updateDataFrameEntry);
   const { confirm } = useConfirmDialogStore();
 
@@ -206,6 +228,8 @@ export default function DataFramesPage() {
       { ...entry, insightId },
       insightById.get(insightId),
       isLoadingInsights || isLoadingDataTables,
+      isInsightsError,
+      isDataTablesError,
       (id) => dataTableNameById.get(id),
       (id) => insightById.get(id)?.name,
     );

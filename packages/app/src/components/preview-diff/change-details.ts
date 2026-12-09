@@ -254,7 +254,9 @@ function itemLabel(item: IdentifiedItem): string {
 /** The label plus what the item is, e.g. a metric's aggregation or a tile's place. */
 function itemSummary(item: IdentifiedItem): string {
   const parts = [itemLabel(item)];
-  if (typeof item.aggregation === "string")
+  if (typeof item.expression === "string" && item.expression.trim())
+    parts.push(`formula: ${item.expression.trim()}`);
+  else if (typeof item.aggregation === "string")
     parts.push(
       typeof item.columnName === "string"
         ? `${item.aggregation} of ${item.columnName}`

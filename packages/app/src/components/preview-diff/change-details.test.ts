@@ -319,6 +319,28 @@ describe("getChangeDetails", () => {
     expect(rows[0]).toContain("Organic");
   });
 
+  it("shows formula expressions for added calculated metrics", () => {
+    const calculated: PreviewDirectNode = {
+      ...insightNode("ins-calc", "update"),
+      before: { metrics: [] },
+      proposedDefinition: {
+        metrics: [
+          {
+            id: "calc-1",
+            name: "AOV",
+            aggregation: "sum",
+            columnName: "revenue",
+            expression: "revenue / orders",
+          },
+        ],
+      },
+    };
+
+    expect(detailRows(calculated)).toEqual([
+      "metric added: Added “AOV”, formula: revenue / orders",
+    ]);
+  });
+
   it("redacts secret references in detail rows", () => {
     const oldSecretRef = "secret:3c4708a7-a85d-457e-b69d-3226b0a1cfd5";
     const newSecretRef = "secret:fdd13f3e-b880-4524-a829-6515aeb7ccc7";
