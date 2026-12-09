@@ -37,8 +37,8 @@ function dataTableNode(nodeId: string): PreviewDirectNode {
 /** The rows as the drafts surface prints them: `key: before → after`. */
 function detailRows(node: PreviewDirectNode): string[] {
   return getChangeDetails(node).map(
-    ({ key, before, after }) =>
-      `${key}: ${formatValue(before)} → ${formatValue(after)}`,
+    ({ key, before, after, note }) =>
+      `${key}: ${note ?? formatValue(before) + " → " + formatValue(after)}`,
   );
 }
 
@@ -179,6 +179,61 @@ describe("getChangeDetails", () => {
     expect(rows).toContain("width: 3 → 4");
     expect(rows).not.toContain("height: 2 → 2");
     expect(rows.some((row) => /updates:/.test(row))).toBe(false);
+  });
+
+  it("describes list changes item by item instead of as whole JSON blobs", () => {
+    const tile = (id: string, x: number) => ({
+      id,
+      type: "visualization",
+      visualizationId: `${id}-viz-0000-0000`,
+      x,
+      y: 0,
+      width: 6,
+      height: 4,
+    });
+    const metric = (id: string, name: string, columnName: string) => ({
+      id,
+      name,
+      aggregation: "sum",
+      columnName,
+    });
+    const dashboard: PreviewDirectNode = {
+      ...dataTableNode("dash"),
+      kind: "dashboard",
+      before: { items: [tile("kept0000", 0), tile("gone0000", 6)] },
+      proposedDefinition: {
+        items: [tile("kept0000", 0), tile("new00000", 6)],
+      },
+    };
+    const insight: PreviewDirectNode = {
+      ...insightNode("ins", "update"),
+      before: { metrics: [metric("m1", "Total revenue", "revenue")] },
+      proposedDefinition: {
+        metrics: [
+          metric("m1", "Highest order revenue", "revenue"),
+          metric("m2", "Order count", "order_id"),
+        ],
+      },
+    };
+    const reordered: PreviewDirectNode = {
+      ...insightNode("ins-order", "update"),
+      before: { metrics: [metric("a", "A", "x"), metric("b", "B", "y")] },
+      proposedDefinition: {
+        metrics: [metric("b", "B", "y"), metric("a", "A", "x")],
+      },
+    };
+
+    expect(detailRows(dashboard)).toEqual([
+      "item added: Added chart new00000…, at (6, 0), 6×4",
+      "item removed: Removed chart gone0000…, at (6, 0), 6×4",
+    ]);
+    expect(detailRows(insight)).toEqual([
+      "metric “Total revenue” · name: Total revenue → Highest order revenue",
+      "metric added: Added “Order count”, sum of order_id",
+    ]);
+    // Only the order moved: the whole list is still shown, not hidden.
+    expect(detailRows(reordered)).toHaveLength(1);
+    expect(detailRows(reordered)[0]).toMatch(/^metrics: /);
   });
 
   it("redacts secret references in detail rows", () => {

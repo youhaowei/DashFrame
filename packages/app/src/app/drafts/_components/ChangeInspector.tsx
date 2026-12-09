@@ -97,12 +97,16 @@ export function ChangeInspector({
             <Row label="Before → after">
               <ul className="space-y-1.5">
                 {details.map((detail, index) => (
-                  <li key={`${detail.key}-${index}`} className="break-all">
+                  <li
+                    key={`${detail.key}-${index}`}
+                    className="[overflow-wrap:anywhere]"
+                  >
                     <span className="block text-neutral-fg-subtle">
                       {detail.key}
                     </span>
                     <span>
-                      {`${formatValue(detail.before)} → ${formatValue(detail.after)}`}
+                      {detail.note ??
+                        `${formatValue(detail.before)} → ${formatValue(detail.after)}`}
                     </span>
                   </li>
                 ))}

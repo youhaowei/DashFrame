@@ -56,6 +56,11 @@ export type ChangeDetail = {
   key: string;
   before: unknown;
   after: unknown;
+  /**
+   * A readable line that replaces `before → after`, for an item added to or
+   * removed from a list, where one side is empty.
+   */
+  note?: string;
 };
 
 type NestedCollectionKey = "fields" | "metrics" | "joins";
@@ -200,6 +205,100 @@ function fallbackUpdateDetails(
   }));
 }
 
+type IdentifiedItem = Record<string, unknown> & { id: string };
+
+function identifiedItems(value: unknown): IdentifiedItem[] | null {
+  if (!Array.isArray(value)) return null;
+  const items = value.filter(
+    (item): item is IdentifiedItem =>
+      isRecord(item) && typeof item.id === "string",
+  );
+  return items.length === value.length ? items : null;
+}
+
+function shortId(id: unknown): string {
+  return typeof id === "string" && id.length > 8
+    ? `${id.slice(0, 8)}…`
+    : String(id);
+}
+
+/** One list item as a reviewer recognises it: its name, else what it is. */
+function itemLabel(item: IdentifiedItem): string {
+  if (typeof item.name === "string" && item.name) return `“${item.name}”`;
+  if (item.type === "visualization")
+    return `chart ${shortId(item.visualizationId)}`;
+  if (item.type === "markdown") return "text block";
+  return shortId(item.id);
+}
+
+/** The label plus what the item is, e.g. a metric's aggregation or a tile's place. */
+function itemSummary(item: IdentifiedItem): string {
+  const parts = [itemLabel(item)];
+  if (typeof item.aggregation === "string")
+    parts.push(
+      typeof item.columnName === "string"
+        ? `${item.aggregation} of ${item.columnName}`
+        : item.aggregation,
+    );
+  const { x, y, width, height } = item;
+  if ([x, y, width, height].every((n) => typeof n === "number"))
+    parts.push(
+      `at (${String(x)}, ${String(y)}), ${String(width)}×${String(height)}`,
+    );
+  return parts.join(", ");
+}
+
+/**
+ * A list of identified items (report items, metrics, fields) as added,
+ * removed, and per-field changed rows, instead of two near-identical JSON
+ * blobs. Null when the lists are not both keyed by id or only their order
+ * changed, so the caller shows the whole value.
+ */
+function listItemDetails(
+  key: string,
+  before: unknown,
+  after: unknown,
+): ChangeDetail[] | null {
+  const beforeItems = identifiedItems(before ?? []);
+  const afterItems = identifiedItems(after);
+  if (!beforeItems || !afterItems) return null;
+  const noun = key.endsWith("s") ? key.slice(0, -1) : key;
+  const beforeById = new Map(beforeItems.map((item) => [item.id, item]));
+  const afterIds = new Set(afterItems.map((item) => item.id));
+  const details: ChangeDetail[] = [];
+  for (const item of afterItems) {
+    const previous = beforeById.get(item.id);
+    if (!previous) {
+      details.push({
+        key: `${noun} added`,
+        before: undefined,
+        after: item,
+        note: `Added ${itemSummary(item)}`,
+      });
+      continue;
+    }
+    for (const field of new Set([
+      ...Object.keys(previous),
+      ...Object.keys(item),
+    ]))
+      if (!valuesMatch(previous[field], item[field]))
+        details.push({
+          key: `${noun} ${itemLabel(previous)} · ${field}`,
+          before: previous[field],
+          after: item[field],
+        });
+  }
+  for (const item of beforeItems)
+    if (!afterIds.has(item.id))
+      details.push({
+        key: `${noun} removed`,
+        before: item,
+        after: undefined,
+        note: `Removed ${itemSummary(item)}`,
+      });
+  return details.length > 0 ? details : null;
+}
+
 export function getChangeDetails(node: PreviewDirectNode): ChangeDetail[] {
   if (node.before === null || node.change === "noop") return [];
 
@@ -273,5 +372,9 @@ export function getChangeDetails(node: PreviewDirectNode): ChangeDetail[] {
     })
     .filter(
       ({ before: beforeValue, after }) => !valuesMatch(beforeValue, after),
+    )
+    .flatMap(
+      (detail) =>
+        listItemDetails(detail.key, detail.before, detail.after) ?? [detail],
     );
 }
