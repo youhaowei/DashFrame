@@ -60,6 +60,25 @@ describe("host resource transport", () => {
     );
     expect(onAccessInvalidated).toHaveBeenCalledWith("denied");
   });
+  it.each([
+    ["network", () => Promise.reject(new TypeError("Failed to fetch"))],
+    [
+      "cut-off",
+      () => Promise.resolve(new Response('{"dataFr', { status: 200 })),
+    ],
+    ["proxy error", () => Promise.resolve(new Response("", { status: 502 }))],
+  ])(
+    "reports a %s response as an interrupted connection, not a parse error",
+    async (_, respond) => {
+      vi.stubGlobal("fetch", vi.fn().mockImplementation(respond));
+      await expect(
+        requestHost("getConnectorSetupSession", { sessionId: "setup-1" }),
+      ).rejects.toMatchObject({
+        code: "HOST_UNREACHABLE",
+        message: expect.stringContaining("Check that DashFrame is running"),
+      });
+    },
+  );
   it.each(["network", "unconfirmed", "malformed"])(
     "preserves the batch retry identity after a %s response",
     async (failure) => {

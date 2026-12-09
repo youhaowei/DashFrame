@@ -105,6 +105,14 @@ interface RemoteResourceState {
  *
  * Shared by several flows; find the consumers by its call sites.
  */
+
+/** What a failed file import tells the user; a dropped host gets plain copy. */
+function importErrorMessage(err: unknown): string {
+  if ((err as { code?: unknown } | null)?.code === "HOST_UNREACHABLE")
+    return "Connection to DashFrame was interrupted during import. Check that DashFrame is running and try again.";
+  return err instanceof Error ? err.message : "Failed to process file";
+}
+
 export function DataPickerContent({
   onTableSelect,
   excludeTableIds = [],
@@ -334,7 +342,7 @@ export function DataPickerContent({
           throw new Error("Couldn't open the imported table. Try again.");
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to process file");
+        setError(importErrorMessage(err));
       }
     },
     [

@@ -2,10 +2,12 @@ import type { DataTable, Field, Metric, UUID } from "@dashframe/types";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const {
+  mockDeleteUnusedDataTable,
   mockGetDataTable,
   mockGetOrCreateDataSourceByType,
   mockIngestLocalDataFrame,
 } = vi.hoisted(() => ({
+  mockDeleteUnusedDataTable: vi.fn(),
   mockGetDataTable: vi.fn(),
   mockGetOrCreateDataSourceByType: vi.fn(),
   mockIngestLocalDataFrame: vi.fn(),
@@ -19,6 +21,7 @@ vi.mock("@/lib/data-access/data-sources", () => ({
 }));
 vi.mock("@/lib/data-access/data-tables", () => ({
   createDataTable: vi.fn(),
+  deleteUnusedDataTable: mockDeleteUnusedDataTable,
   getDataTable: mockGetDataTable,
   makeDefaultCountMetric: (tableId: UUID) => ({
     id: "count-metric-id" as UUID,
@@ -322,4 +325,30 @@ describe("file table replacement", () => {
       expect(mockIngestLocalDataFrame).toHaveBeenCalledOnce();
     },
   );
+});
+
+describe("new file table upload failure", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetOrCreateDataSourceByType.mockResolvedValue({ id: DATA_SOURCE_ID });
+    mockIngestLocalDataFrame.mockRejectedValue(new Error("connection dropped"));
+  });
+
+  it.each([
+    ["removes the empty table it created", undefined, 1],
+    ["keeps the table when the upload landed anyway", "frame-id", 0],
+  ])("%s", async (_, dataFrameId, deletes) => {
+    mockGetDataTable
+      // No table to replace: this upload creates one.
+      .mockResolvedValueOnce(undefined)
+      // What the upload left behind.
+      .mockResolvedValueOnce({ ...existingTable, dataFrameId });
+
+    await expect(
+      handleFileConnectorResult("orders.csv", parsedResult as never, {
+        overrideTableId: TABLE_ID,
+      }),
+    ).rejects.toThrow("connection dropped");
+    expect(mockDeleteUnusedDataTable).toHaveBeenCalledTimes(deletes);
+  });
 });

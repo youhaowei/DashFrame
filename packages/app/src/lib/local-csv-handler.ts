@@ -2,6 +2,7 @@ import { ingestLocalDataFrame } from "@/lib/data-access/data-frames";
 import { getOrCreateDataSourceByType } from "@/lib/data-access/data-sources";
 import {
   createDataTable,
+  deleteUnusedDataTable,
   getDataTable,
   makeDefaultCountMetric,
 } from "@/lib/data-access/data-tables";
@@ -24,6 +25,21 @@ const ensureCountMetric = (
 
   return [makeDefaultCountMetric(tableId), ...existing];
 };
+
+/**
+ * The table is created before its data is uploaded, so a failed upload would
+ * leave an empty table listed under the source. Remove it unless the upload
+ * landed after all (a lost response is not a failed write). Best effort: if
+ * DashFrame is unreachable the table stays, and the caller's error stands.
+ */
+async function discardUnfilledTable(dataTableId: string): Promise<void> {
+  try {
+    const table = await getDataTable(dataTableId);
+    if (table && !table.dataFrameId) await deleteUnusedDataTable(dataTableId);
+  } catch {
+    // The original upload error is the one worth reporting.
+  }
+}
 
 /**
  * Local CSV Upload Result
@@ -103,11 +119,17 @@ export async function handleFileConnectorResult(
     });
   }
 
-  const { dataFrameId } = await ingestLocalDataFrame(
-    dataTableId,
-    arrowBuffer,
-    primaryKey,
-  );
+  let dataFrameId: string;
+  try {
+    ({ dataFrameId } = await ingestLocalDataFrame(
+      dataTableId,
+      arrowBuffer,
+      primaryKey,
+    ));
+  } catch (error) {
+    await discardUnfilledTable(dataTableId);
+    throw error;
+  }
 
   // Note: Column analysis is run lazily in InsightView when first needed
   // This keeps upload fast and defers expensive DuckDB queries

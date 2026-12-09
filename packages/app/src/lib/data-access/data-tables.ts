@@ -45,6 +45,16 @@ export async function createDataTable(args: {
   return args.id;
 }
 
+/**
+ * Removes a table this client just created, when nothing uses it yet. For
+ * undoing a creation whose follow-up (such as the data upload) failed.
+ */
+export async function deleteUnusedDataTable(id: UUID): Promise<void> {
+  await getConvexClient().mutation(api.app.commitBatch, {
+    commands: [cmd("DeleteNode", { id, ifUnused: true })],
+  });
+}
+
 export async function getDataTable(id: UUID): Promise<DataTable | undefined> {
   const result = await getConvexClient().query(api.app.getDataTable, { id });
   return (result as DataTable | null) ?? undefined;
