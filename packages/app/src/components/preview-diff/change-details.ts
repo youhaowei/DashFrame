@@ -56,6 +56,11 @@ export type ChangeDetail = {
   key: string;
   before: unknown;
   after: unknown;
+  /**
+   * A readable line that replaces `before → after`, for an item added to or
+   * removed from a list, where one side is empty.
+   */
+  note?: string;
 };
 
 type NestedCollectionKey = "fields" | "metrics" | "joins";
@@ -200,6 +205,180 @@ function fallbackUpdateDetails(
   }));
 }
 
+type IdentifiedItem = Record<string, unknown> & { id: string };
+
+/** The list's items when each has an id no other item shares, else null. */
+function identifiedItems(value: unknown): IdentifiedItem[] | null {
+  if (!Array.isArray(value)) return null;
+  const items = value.filter(
+    (item): item is IdentifiedItem =>
+      isRecord(item) && typeof item.id === "string",
+  );
+  const unique = new Set(items.map((item) => item.id)).size === items.length;
+  return unique && items.length === value.length ? items : null;
+}
+
+function shortId(id: unknown): string {
+  return typeof id === "string" && id.length > 8
+    ? `${id.slice(0, 8)}…`
+    : String(id);
+}
+
+const TEXT_PREVIEW_LENGTH = 40;
+
+/** The start of a text block's content on one line, e.g. "Weekly summary…". */
+function textPreview(content: unknown): string | null {
+  if (typeof content !== "string") return null;
+  // Strip leading Markdown block markers (headings, quotes, list bullets) only
+  // when followed by whitespace, so negative numbers like "-5% revenue" stay intact.
+  let line = content.replace(/\s+/g, " ").trim();
+  while (/^(?:#{1,6}|>|[-*+]) /.test(line)) {
+    line = line.replace(/^(?:#{1,6}|>|[-*+]) /, "");
+  }
+  if (!line) return null;
+  return line.length > TEXT_PREVIEW_LENGTH
+    ? `${line.slice(0, TEXT_PREVIEW_LENGTH).trimEnd()}…`
+    : line;
+}
+
+const BINARY_OPERATOR_SYMBOLS: Record<string, string> = {
+  add: "+",
+  subtract: "−",
+  multiply: "×",
+  divide: "/",
+};
+
+function formatMeasureExpression(value: unknown, depth = 0): string | null {
+  if (depth > 8 || value === null || value === undefined) return null;
+  if (typeof value === "string") return value.trim() || null;
+  if (!isRecord(value) || typeof value.kind !== "string") return null;
+  if (value.kind === "constant" && typeof value.value === "number")
+    return String(value.value);
+  if (value.kind === "measure" && typeof value.measureId === "string")
+    return shortId(value.measureId);
+  if (value.kind === "binary" && typeof value.operator === "string") {
+    const left = formatMeasureExpression(value.left, depth + 1);
+    const right = formatMeasureExpression(value.right, depth + 1);
+    const symbol = BINARY_OPERATOR_SYMBOLS[value.operator] ?? value.operator;
+    if (left && right) {
+      const formatted = `${left} ${symbol} ${right}`;
+      return depth > 0 ? `(${formatted})` : formatted;
+    }
+  }
+  return null;
+}
+
+/** One list item as a reviewer recognises it: its name, else what it is. */
+function itemLabel(item: IdentifiedItem): string {
+  if (typeof item.name === "string" && item.name) return `“${item.name}”`;
+  if (item.type === "visualization")
+    return `chart ${shortId(item.visualizationId)}`;
+  if (item.type === "markdown") {
+    const preview = textPreview(item.content);
+    return preview ? `text block “${preview}”` : "text block";
+  }
+  return shortId(item.id);
+}
+
+/** The label plus what the item is, e.g. a metric's aggregation or a tile's place. */
+function itemSummary(item: IdentifiedItem): string {
+  const parts = [itemLabel(item)];
+  const expression = formatMeasureExpression(item.expression);
+  if (expression) parts.push(`formula: ${expression}`);
+  else if (typeof item.aggregation === "string")
+    parts.push(
+      typeof item.columnName === "string"
+        ? `${item.aggregation} of ${item.columnName}`
+        : item.aggregation,
+    );
+  const { x, y, width, height } = item;
+  if ([x, y, width, height].every((n) => typeof n === "number"))
+    parts.push(
+      `at (${String(x)}, ${String(y)}), ${String(width)}×${String(height)}`,
+    );
+  return parts.join(", ");
+}
+
+const SUMMARIZED_LIST_KEYS = new Set(["items", "metrics", "fields"]);
+
+/**
+ * A list of identified items (report items, metrics, fields) as added,
+ * removed, and per-field changed rows, instead of two near-identical JSON
+ * blobs; a move of the items both lists keep is one more row. Null when the
+ * list is not one of the supported collections, is not keyed by unique ids,
+ * or only its order changed, so the caller shows the whole value (preserving
+ * full predicates for collections like filters).
+ */
+function listItemDetails(
+  key: string,
+  before: unknown,
+  after: unknown,
+): ChangeDetail[] | null {
+  const beforeItems = identifiedItems(before ?? []);
+  const afterItems = identifiedItems(after);
+  if (!beforeItems || !afterItems) return null;
+  const noun = key.endsWith("s") ? key.slice(0, -1) : key;
+  const beforeById = new Map(beforeItems.map((item) => [item.id, item]));
+  const afterIds = new Set(afterItems.map((item) => item.id));
+  const details: ChangeDetail[] = [];
+  for (const item of afterItems) {
+    const previous = beforeById.get(item.id);
+    if (!previous) {
+      details.push({
+        key: `${noun} added`,
+        before: undefined,
+        after: item,
+        note: `Added ${itemSummary(item)}`,
+      });
+      continue;
+    }
+    for (const field of new Set([
+      ...Object.keys(previous),
+      ...Object.keys(item),
+    ]))
+      if (!valuesMatch(previous[field], item[field]))
+        details.push({
+          key: `${noun} ${itemLabel(previous)} · ${field}`,
+          before: previous[field],
+          after: item[field],
+        });
+  }
+  for (const item of beforeItems)
+    if (!afterIds.has(item.id))
+      details.push({
+        key: `${noun} removed`,
+        before: item,
+        after: undefined,
+        note: `Removed ${itemSummary(item)}`,
+      });
+  if (details.length === 0) return null;
+  const moved = orderDetail(noun, beforeItems, afterItems);
+  return moved ? [...details, moved] : details;
+}
+
+/** A row for the items both lists keep, when their order changed. */
+function orderDetail(
+  noun: string,
+  beforeItems: IdentifiedItem[],
+  afterItems: IdentifiedItem[],
+): ChangeDetail | null {
+  const kept = (items: IdentifiedItem[], others: IdentifiedItem[]) => {
+    const ids = new Set(others.map((item) => item.id));
+    return items.filter((item) => ids.has(item.id));
+  };
+  const keptBefore = kept(beforeItems, afterItems);
+  const keptAfter = kept(afterItems, beforeItems);
+  if (keptBefore.every((item, index) => item.id === keptAfter[index]?.id))
+    return null;
+  const order = (items: IdentifiedItem[]) => items.map(itemLabel).join(", ");
+  return {
+    key: `${noun} order`,
+    before: keptBefore.map((item) => item.id),
+    after: keptAfter.map((item) => item.id),
+    note: `Order changed: ${order(keptBefore)} → ${order(keptAfter)}`,
+  };
+}
+
 export function getChangeDetails(node: PreviewDirectNode): ChangeDetail[] {
   if (node.before === null || node.change === "noop") return [];
 
@@ -273,5 +452,10 @@ export function getChangeDetails(node: PreviewDirectNode): ChangeDetail[] {
     })
     .filter(
       ({ before: beforeValue, after }) => !valuesMatch(beforeValue, after),
+    )
+    .flatMap((detail) =>
+      SUMMARIZED_LIST_KEYS.has(detail.key)
+        ? (listItemDetails(detail.key, detail.before, detail.after) ?? [detail])
+        : [detail],
     );
 }

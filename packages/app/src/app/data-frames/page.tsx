@@ -16,6 +16,7 @@ import {
 import { formatRelativeTime } from "@/lib/format-relative-time";
 import { useConfirmDialogStore } from "@/lib/stores/confirm-dialog-store";
 import { api } from "@dashframe/convex-backend/api";
+import type { Insight } from "@dashframe/types";
 import {
   Button,
   Dialog,
@@ -68,6 +69,109 @@ function resolveDefinitionName(
   return dataTableNameById.get(definitionId) ?? "Unknown table";
 }
 
+/** The name the host gives an insight's saved result: `Insight <id>`. */
+function isGeneratedInsightFrameName(entry: DataFrameEntry): boolean {
+  return !!entry.insightId && entry.name === `Insight ${entry.insightId}`;
+}
+
+/** What produced a frame, in the reader's terms. */
+interface FrameProvenance {
+  name: string;
+  source: string;
+  definition: string;
+}
+
+/**
+ * Metrics, then how many filters, e.g. "Revenue, Orders · 2 filters". Legacy
+ * insights can lack metrics or filters (stored as null), so neither is assumed.
+ */
+function summarizeInsightDefinition(insight: Insight): string {
+  const parts: string[] = [];
+  const metrics = Array.isArray(insight.metrics)
+    ? insight.metrics.map((metric) => metric?.name).filter(Boolean)
+    : [];
+  parts.push(metrics.length > 0 ? metrics.join(", ") : "No metrics");
+  const filters = Array.isArray(insight.filters) ? insight.filters.length : 0;
+  if (filters > 0)
+    parts.push(`${filters} ${filters === 1 ? "filter" : "filters"}`);
+  return parts.join(" · ");
+}
+
+function insightFrameProvenance(
+  entry: DataFrameEntry & { insightId: string },
+  insight: Insight | undefined,
+  loading: boolean,
+  insightsUnavailable: boolean,
+  tablesUnavailable: boolean,
+  tableName: (id: string) => string | undefined,
+  insightName: (id: string) => string | undefined,
+): FrameProvenance {
+  const frameName = (fallback: string) =>
+    isGeneratedInsightFrameName(entry) ? fallback : entry.name;
+  if (loading)
+    return {
+      name: frameName("Insight result"),
+      source: "…",
+      definition: "…",
+    };
+  if (insightsUnavailable)
+    return {
+      name: frameName("Insight result"),
+      source: "From Insight",
+      definition: "—",
+    };
+  if (!insight)
+    return {
+      name: frameName("Result of a deleted insight"),
+      source: "Deleted insight",
+      definition: "—",
+    };
+  // Only the insight's current result — refreshed at or after the insight's
+  // last edit — was computed from what the insight reads and computes now.
+  if (entry.currentInsightResult !== true)
+    return {
+      name: frameName(`${insight.name} (previous result)`),
+      source: `Previous result of insight “${insight.name}”`,
+      definition: "—",
+    };
+  const refreshedAt = entry.lastRefreshedAt ?? entry.createdAt;
+  if (typeof insight.updatedAt === "number" && insight.updatedAt > refreshedAt)
+    return {
+      name: frameName(insight.name),
+      source: `Result of insight “${insight.name}” (edited since refresh)`,
+      definition: "—",
+    };
+  return {
+    name: frameName(insight.name),
+    source: describeInsightSource(
+      insight,
+      tablesUnavailable,
+      tableName,
+      insightName,
+    ),
+    definition: summarizeInsightDefinition(insight),
+  };
+}
+
+/** "Insight “X” on table “Orders”"; legacy insights may have no source. */
+function describeInsightSource(
+  insight: Insight,
+  tablesUnavailable: boolean,
+  tableName: (id: string) => string | undefined,
+  insightName: (id: string) => string | undefined,
+): string {
+  const source = insight.source as Insight["source"] | null | undefined;
+  if (!source?.sourceId) return `Insight “${insight.name}”`;
+  const missingTable = tablesUnavailable
+    ? "unavailable table"
+    : "deleted table";
+  const upstream =
+    source.sourceType === "dataTable"
+      ? `table “${tableName(source.sourceId) ?? missingTable}”`
+      : `insight “${insightName(source.sourceId) ?? "deleted insight"}”`;
+  return `Insight “${insight.name}” on ${upstream}`;
+}
+
 export default function DataFramesPage() {
   const { data: dataFrames, isLoading } = queryStatus(
     useArtifactList({ query: api.app.listDataFrames, args: {} }),
@@ -75,14 +179,22 @@ export default function DataFramesPage() {
   const { data: dataSources, isLoading: isLoadingDataSources } = queryStatus(
     useArtifactList({ query: api.app.listDataSources, args: {} }),
   );
-  const { data: dataTables, isLoading: isLoadingDataTables } = queryStatus(
-    useArtifactList({ query: api.app.listDataTables, args: {} }),
-  );
+  const {
+    data: dataTables,
+    isLoading: isLoadingDataTables,
+    isError: isDataTablesError,
+  } = queryStatus(useArtifactList({ query: api.app.listDataTables, args: {} }));
+  const {
+    data: insights,
+    isLoading: isLoadingInsights,
+    isError: isInsightsError,
+  } = queryStatus(useArtifactList({ query: api.app.listInsights, args: {} }));
   const updateDataFrameEntry = useMutation(api.app.updateDataFrameEntry);
   const { confirm } = useConfirmDialogStore();
 
   const [editingFrame, setEditingFrame] = useState<DataFrameEntry | null>(null);
   const [editedName, setEditedName] = useState("");
+  const [initialEditedName, setInitialEditedName] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [sortValue, setSortValue] = useState<SortValue>("name-asc");
 
@@ -100,9 +212,33 @@ export default function DataFramesPage() {
     for (const table of dataTables ?? []) map.set(table.id, table.name);
     return map;
   }, [dataTables]);
+
+  const insightById = useMemo(() => {
+    const map = new Map<string, Insight>();
+    for (const insight of insights ?? []) map.set(insight.id, insight);
+    return map;
+  }, [insights]);
   /* oxlint-enable react-hooks-js/preserve-manual-memoization */
 
-  const filteredDataFrames = useMemo(() => {
+  // A frame saved from an insight is named and described by that insight;
+  // other frames by their source and table.
+  const provenanceOf = (entry: DataFrameEntry): FrameProvenance | null => {
+    const { insightId } = entry;
+    if (!insightId) return null;
+    return insightFrameProvenance(
+      { ...entry, insightId },
+      insightById.get(insightId),
+      isLoadingInsights || isLoadingDataTables,
+      isInsightsError,
+      isDataTablesError,
+      (id) => dataTableNameById.get(id),
+      (id) => insightById.get(id)?.name,
+    );
+  };
+  const displayName = (entry: DataFrameEntry) =>
+    provenanceOf(entry)?.name ?? entry.name;
+
+  const filteredDataFrames = (() => {
     const query = searchQuery.trim().toLowerCase();
     const [sortKey, sortDirection] = sortValue.split("-") as [
       "name" | "createdAt",
@@ -110,24 +246,27 @@ export default function DataFramesPage() {
     ];
 
     return (dataFrames ?? [])
-      .filter((entry) => entry.name.toLowerCase().includes(query))
-      .slice()
+      .map((entry) => ({ entry, name: displayName(entry) }))
+      .filter(({ name }) => name.toLowerCase().includes(query))
       .sort((left, right) => {
         const comparison =
           sortKey === "name"
             ? left.name.localeCompare(right.name)
-            : left.createdAt - right.createdAt;
+            : left.entry.createdAt - right.entry.createdAt;
         return sortDirection === "asc" ? comparison : -comparison;
-      });
-  }, [dataFrames, searchQuery, sortValue]);
+      })
+      .map(({ entry }) => entry);
+  })();
 
   const handleEdit = (entry: DataFrameEntry) => {
+    const current = displayName(entry);
     setEditingFrame(entry);
-    setEditedName(entry.name);
+    setEditedName(current);
+    setInitialEditedName(current);
   };
 
   const handleSaveEdit = async () => {
-    if (editingFrame) {
+    if (editingFrame && editedName !== initialEditedName) {
       await updateDataFrameEntry({
         id: editingFrame.id,
         updates: { name: editedName },
@@ -139,7 +278,7 @@ export default function DataFramesPage() {
   const handleDelete = (entry: DataFrameEntry) => {
     confirm({
       title: "Delete data frame",
-      description: `Are you sure you want to delete "${entry.name}"? Data tables that reference it may remain and stop working; dependent insights and visualizations may also stop working. This action cannot be undone.`,
+      description: `Are you sure you want to delete "${displayName(entry)}"? Data tables that reference it may remain and stop working; dependent insights and visualizations may also stop working. This action cannot be undone.`,
       confirmLabel: "Delete",
       variant: "destructive",
       onConfirm: async () => {
@@ -153,6 +292,8 @@ export default function DataFramesPage() {
   };
 
   const renderDataFrameCard = (entry: DataFrameEntry) => {
+    const provenance = provenanceOf(entry);
+    const name = provenance?.name ?? entry.name;
     const sourceName = resolveSourceName(
       entry.sourceId,
       isLoadingDataSources,
@@ -163,8 +304,7 @@ export default function DataFramesPage() {
       isLoadingDataTables,
       dataTableNameById,
     );
-    const sourceDisplayName =
-      sourceName ?? (entry.insightId ? "From Insight" : "Direct Load");
+    const sourceDisplayName = provenance?.source ?? sourceName ?? "Direct Load";
     const dimensions = `${entry.rowCount ?? "?"} rows × ${entry.columnCount ?? "?"} columns`;
     const lastRefreshed = entry.lastRefreshedAt
       ? formatRelativeTime(now, entry.lastRefreshedAt)
@@ -174,12 +314,14 @@ export default function DataFramesPage() {
     return (
       <ArtifactCard
         key={entry.id}
-        name={entry.name}
+        name={name}
         icon={<TableIcon aria-hidden className="h-5 w-5" />}
         metadata={
           <>
             <span className="block">Source: {sourceDisplayName}</span>
-            <span className="block">Definition: {definitionName}</span>
+            <span className="block">
+              Definition: {provenance?.definition ?? definitionName}
+            </span>
             <span className="block">Dimensions: {dimensions}</span>
             <span className="block">Last refreshed: {lastRefreshed}</span>
             <span className="block capitalize">Storage: {storageType}</span>

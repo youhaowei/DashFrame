@@ -481,12 +481,15 @@ export const COMMAND_GUIDE: readonly CommandGuideEntry[] = [
     args: {
       id: "UUID",
       ifUnused: "optional true: delete only when nothing is built on it",
+      ifEmpty:
+        "optional true, data tables only: delete only when it has no data",
     },
     notes:
       "Cascades ownership edges (source→table, insight→chart). A deleted chart " +
       "takes its tiles off every report, listed in removedTiles. Insights built " +
       "on a deleted table or insight are left in place and listed in " +
       "orphanedNodes. With ifUnused, a node something else is built on is kept: " +
-      "the result has kept and usedBy instead of deleted.",
+      "the result has kept and usedBy instead of deleted. ifEmpty keeps a " +
+      "table that holds data the same way.",
   },
 ] as const;

@@ -203,7 +203,7 @@ export function AddConnectionPanel({
       {error && (
         <Alert color="danger">
           <AlertDescription>
-            <pre className="overflow-auto text-xs">{error}</pre>
+            <p className="min-w-0 text-sm [overflow-wrap:anywhere]">{error}</p>
           </AlertDescription>
         </Alert>
       )}

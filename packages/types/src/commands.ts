@@ -281,9 +281,10 @@ export interface CommandPayloads {
   /**
    * `ifUnused` deletes the node only when nothing else is built on it, judged
    * when the batch commits. A node in use is kept and the result names what
-   * uses it; the command still succeeds.
+   * uses it; the command still succeeds. `ifEmpty` (data tables only) keeps
+   * a table that holds data, likewise judged when the batch commits.
    */
-  DeleteNode: { id: UUID; ifUnused?: boolean };
+  DeleteNode: { id: UUID; ifUnused?: boolean; ifEmpty?: boolean };
 }
 
 export type CommandName = keyof CommandPayloads;

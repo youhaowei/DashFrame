@@ -13,7 +13,6 @@ import {
 } from "@/components/workbench/Workbench";
 import { queryStatus } from "@/data/query-status";
 import { getConvexClient } from "@/data/runtime";
-import { useConfirmDialogStore } from "@/lib/stores/confirm-dialog-store";
 import { api } from "@dashframe/convex-backend/api";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -40,6 +39,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { ChangeInspector } from "./ChangeInspector";
+import { DiscardDraftDialog, type DraftSteps } from "./DiscardDraftDialog";
 import { useClosedDraftTabs } from "./closed-draft-tabs";
 import { DraftChangeList } from "./DraftChangeList";
 import { DraftConfigPane } from "./DraftConfigPane";
@@ -71,6 +71,25 @@ interface DraftsPageContentProps {
 }
 
 const DRAFTS_TRAIL = [{ label: "Drafts" }];
+
+/** The draft as the reviewer saw it when they asked to discard it. */
+interface DiscardSnapshot extends DraftSteps {
+  draftId: string;
+}
+
+/**
+ * The guards that make the server refuse a discard of steps not yet seen:
+ * the count catches appended steps, the signature a step replaced by another.
+ */
+function discardArgs({ draftId, commandCount, logSignature }: DiscardSnapshot) {
+  return {
+    draftId,
+    expectedCommandCount: commandCount,
+    ...(logSignature !== undefined
+      ? { expectedLogSignature: logSignature }
+      : {}),
+  };
+}
 
 function lifecycleMessage(error: unknown): string {
   return isDriftError(error)
@@ -162,10 +181,15 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
   const publish = useMutation(api.app.publishDraft);
   const discard = useMutation(api.app.discardDraft);
   const revise = useMutation(api.app.reviseDraft);
-  const { confirm } = useConfirmDialogStore();
   const [busy, setBusy] = useState<"publish" | "discard" | "revise" | null>(
     null,
   );
+  // `busy` disables the buttons only after a render; a second click or Enter
+  // in the same frame would still fire. This ref admits one publish or
+  // discard at a time, synchronously.
+  const lifecycleInFlight = useRef(false);
+  // The draft the open Discard dialog asks about, as the reviewer saw it.
+  const [discarding, setDiscarding] = useState<DiscardSnapshot | null>(null);
   // Selections and errors belong to the draft they were made on.
   const [selection, setSelection] = useState({ draftId: "", key: "" });
   const [reviewError, setReviewError] = useState({
@@ -275,7 +299,8 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
   };
 
   const handlePublish = async () => {
-    if (!review || review.publishBlocked) return;
+    if (!review || review.publishBlocked || lifecycleInFlight.current) return;
+    lifecycleInFlight.current = true;
     const publishedId = review.draftId;
     setBusy("publish");
     setReviewError({ draftId: publishedId, message: "" });
@@ -293,38 +318,48 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
       setReviewError({ draftId: publishedId, message });
       toast.error("Failed to publish draft", { description: message });
     } finally {
+      lifecycleInFlight.current = false;
       setBusy(null);
     }
   };
 
+  // Discard is offered once the review shows the steps it would erase (or if
+  // the preview query failed, guarded by step count so the user is not trapped).
+  const discardTarget = shownSteps(review, selectedDraft, isReviewError);
   const handleDiscard = () => {
-    if (!selectedDraft) return;
-    const { draftId: discardedId, commandCount } = selectedDraft;
-    confirm({
-      title: "Discard draft",
-      description:
-        commandCount === 1
-          ? "Discard this change? Nothing in the draft has been published."
-          : `Discard all ${commandCount} changes? Nothing in the draft has been published.`,
-      confirmLabel: "Discard draft",
-      variant: "destructive",
-      onConfirm: async () => {
-        setBusy("discard");
-        try {
-          await discard({ draftId: discardedId });
-          toast.success("Draft discarded");
-          const next = await leaveFinishedDraft(discardedId);
-          if (!next) void navigate({ to: "/drafts", replace: true });
-        } catch (error) {
-          toast.error("Failed to discard draft", {
-            description: lifecycleMessage(error),
-          });
-        } finally {
-          setBusy(null);
-        }
-      },
-    });
+    if (!discardTarget || lifecycleInFlight.current) return;
+    setDiscarding(discardTarget);
   };
+
+  const confirmDiscard = async () => {
+    if (!discarding || lifecycleInFlight.current) return;
+    lifecycleInFlight.current = true;
+    const discardedId = discarding.draftId;
+    setDiscarding(null);
+    setBusy("discard");
+    try {
+      await discard(discardArgs(discarding));
+      toast.success("Draft discarded");
+      const next = await leaveFinishedDraft(discardedId);
+      if (!next) void navigate({ to: "/drafts", replace: true });
+    } catch (error) {
+      toast.error("Failed to discard draft", {
+        description: lifecycleMessage(error),
+      });
+    } finally {
+      lifecycleInFlight.current = false;
+      setBusy(null);
+    }
+  };
+
+  const discardDialog = (
+    <DiscardDraftDialog
+      seen={discarding}
+      live={liveDiscardTarget(discarding, drafts, review)}
+      onCancel={() => setDiscarding(null)}
+      onConfirm={() => void confirmDiscard()}
+    />
+  );
 
   if (isLoadingDrafts || isDraftsError || !selectedDraft) {
     return (
@@ -338,6 +373,7 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
             />
           </div>
         </Workbench>
+        {discardDialog}
       </AppLayout>
     );
   }
@@ -433,7 +469,7 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
             />
             <DropdownMenuContent align="end">
               <DropdownMenuItem
-                disabled={busy !== null}
+                disabled={busy !== null || !discardTarget}
                 onClick={handleDiscard}
                 className="text-palette-danger focus:text-palette-danger"
               >
@@ -461,8 +497,51 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
           {centre}
         </div>
       </Workbench>
+      {discardDialog}
     </AppLayout>
   );
+}
+
+/**
+ * The steps the review shows for the selected draft, when they are the
+ * steps the draft holds now; falls back to count-only when the preview failed
+ * so a broken or over-cap draft can still be discarded; null while loading.
+ */
+function shownSteps(
+  review: DraftReview | undefined,
+  draft: DraftSummary | null,
+  reviewFailed: boolean,
+): DiscardSnapshot | null {
+  if (!draft) return null;
+  if (review && review.commandCount === draft.commandCount) {
+    const { draftId, commandCount, logSignature } = review;
+    return { draftId, commandCount, logSignature };
+  }
+  if (reviewFailed) {
+    return { draftId: draft.draftId, commandCount: draft.commandCount };
+  }
+  return null;
+}
+
+/**
+ * The draft behind the open Discard dialog as it is now: its count from the
+ * list, its signature from the review while that describes the same steps.
+ * Null once the draft stops waiting.
+ */
+function liveDiscardTarget(
+  discarding: DiscardSnapshot | null,
+  drafts: DraftSummary[],
+  review: DraftReview | undefined,
+): { commandCount: number; logSignature?: string } | null {
+  const draft = drafts.find((d) => d.draftId === discarding?.draftId);
+  if (!draft) return null;
+  const current =
+    review?.draftId === draft.draftId &&
+    review.commandCount === draft.commandCount;
+  return {
+    commandCount: draft.commandCount,
+    ...(current ? { logSignature: review.logSignature } : {}),
+  };
 }
 
 type DraftsStatus = "loading" | "error" | "ready";

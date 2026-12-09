@@ -106,7 +106,9 @@ export function Workbench({
           aria-hidden={!leftOpen}
           className={cn(PANE, leftOpen ? "w-64" : "w-0")}
         >
-          <div className="h-full w-64">{left}</div>
+          {/* Fixed width while the pane slides; capped so a window too
+              narrow for every pane squeezes the content, not clips it. */}
+          <div className="h-full w-64 max-w-full">{left}</div>
         </aside>
       )}
 
@@ -120,7 +122,7 @@ export function Workbench({
           aria-hidden={!rightOpen}
           className={cn(PANE, rightOpen ? "w-60" : "w-0")}
         >
-          <div className="h-full w-60 min-w-0">{right}</div>
+          <div className="h-full w-60 max-w-full min-w-0">{right}</div>
         </aside>
       )}
     </div>

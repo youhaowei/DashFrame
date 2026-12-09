@@ -1,7 +1,9 @@
+import { HostOperationError } from "@/data/host";
 import { ingestLocalDataFrame } from "@/lib/data-access/data-frames";
 import { getOrCreateDataSourceByType } from "@/lib/data-access/data-sources";
 import {
   createDataTable,
+  deleteEmptyDataTable,
   getDataTable,
   makeDefaultCountMetric,
 } from "@/lib/data-access/data-tables";
@@ -24,6 +26,29 @@ const ensureCountMetric = (
 
   return [makeDefaultCountMetric(tableId), ...existing];
 };
+
+function isUnknownUploadOutcome(error: unknown): boolean {
+  return (
+    error instanceof HostOperationError &&
+    (error.code === "HOST_UNREACHABLE" ||
+      error.code === "HOST_BATCH_OUTCOME_UNKNOWN")
+  );
+}
+
+/**
+ * The table is created before its data is uploaded, so a definite host
+ * rejection would leave an empty table listed under the source. Remove it
+ * atomically via `ifEmpty` when the upload failed definitively, but skip
+ * rollback when the outcome is unknown (e.g. a proxy timeout where the host
+ * may still be ingesting before setting `dataFrameId`).
+ *
+ * Not awaited so the upload error always surfaces immediately.
+ */
+function discardUnfilledTable(dataTableId: string): void {
+  deleteEmptyDataTable(dataTableId).catch(() => {
+    // The original upload error is the one worth reporting.
+  });
+}
 
 /**
  * Local CSV Upload Result
@@ -103,11 +128,17 @@ export async function handleFileConnectorResult(
     });
   }
 
-  const { dataFrameId } = await ingestLocalDataFrame(
-    dataTableId,
-    arrowBuffer,
-    primaryKey,
-  );
+  let dataFrameId: string;
+  try {
+    ({ dataFrameId } = await ingestLocalDataFrame(
+      dataTableId,
+      arrowBuffer,
+      primaryKey,
+    ));
+  } catch (error) {
+    if (!isUnknownUploadOutcome(error)) discardUnfilledTable(dataTableId);
+    throw error;
+  }
 
   // Note: Column analysis is run lazily in InsightView when first needed
   // This keeps upload fast and defers expensive DuckDB queries

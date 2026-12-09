@@ -19,6 +19,10 @@ export class HostOperationError extends Error {
   }
 }
 
+/** Shown when DashFrame stops answering mid-request (stopped, crashed, offline). */
+export const HOST_INTERRUPTED_MESSAGE =
+  "Connection to DashFrame was interrupted. Check that DashFrame is running and try again.";
+
 /** Host resources are HTTP operations; metadata is accessed through Convex. */
 export async function requestHost<K extends HostOperationName>(
   operation: K,
@@ -55,21 +59,37 @@ async function readHostResponse(
   operationId?: string,
   onAccessInvalidated?: (reason: "denied" | "unavailable") => void,
 ) {
+  let response: Response;
+  let text: string;
   try {
-    const response = await fetch(url, init);
+    response = await fetch(url, init);
     if (response.status === 401 || response.status === 403)
       onAccessInvalidated?.("denied");
-    const body: unknown = await response.json();
-    return { response, body };
-  } catch (error) {
-    if (operationId)
-      throw new HostOperationError(
-        "Host command outcome is unconfirmed; retry with the same operation ID",
-        operationId,
-        "HOST_BATCH_OUTCOME_UNKNOWN",
-      );
-    throw error;
+    text = await response.text();
+  } catch {
+    throw interrupted(operationId);
   }
+  // DashFrame always answers in JSON; anything else (an empty or cut-off
+  // body, a proxy's error page) means the connection dropped mid-request.
+  try {
+    return { response, body: JSON.parse(text) as unknown };
+  } catch {
+    throw interrupted(operationId);
+  }
+}
+
+function interrupted(operationId?: string) {
+  if (operationId)
+    return new HostOperationError(
+      "Host command outcome is unconfirmed; retry with the same operation ID",
+      operationId,
+      "HOST_BATCH_OUTCOME_UNKNOWN",
+    );
+  return new HostOperationError(
+    HOST_INTERRUPTED_MESSAGE,
+    undefined,
+    "HOST_UNREACHABLE",
+  );
 }
 function responseError(
   operation: string,

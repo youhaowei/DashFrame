@@ -275,7 +275,7 @@ function FieldRenameEditor({
             render={
               <button
                 type="button"
-                className="flex min-w-0 flex-1 focus-visible:outline-none"
+                className="flex min-w-0 flex-1 rounded focus-visible:ring-2 focus-visible:ring-palette-primary focus-visible:outline-none"
                 aria-label={`Edit ${field.displayName}`}
               >
                 <WorkbenchChipLabel

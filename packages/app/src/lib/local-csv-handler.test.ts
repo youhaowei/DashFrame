@@ -2,10 +2,12 @@ import type { DataTable, Field, Metric, UUID } from "@dashframe/types";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const {
+  mockDeleteEmptyDataTable,
   mockGetDataTable,
   mockGetOrCreateDataSourceByType,
   mockIngestLocalDataFrame,
 } = vi.hoisted(() => ({
+  mockDeleteEmptyDataTable: vi.fn(),
   mockGetDataTable: vi.fn(),
   mockGetOrCreateDataSourceByType: vi.fn(),
   mockIngestLocalDataFrame: vi.fn(),
@@ -19,6 +21,7 @@ vi.mock("@/lib/data-access/data-sources", () => ({
 }));
 vi.mock("@/lib/data-access/data-tables", () => ({
   createDataTable: vi.fn(),
+  deleteEmptyDataTable: mockDeleteEmptyDataTable,
   getDataTable: mockGetDataTable,
   makeDefaultCountMetric: (tableId: UUID) => ({
     id: "count-metric-id" as UUID,
@@ -322,4 +325,45 @@ describe("file table replacement", () => {
       expect(mockIngestLocalDataFrame).toHaveBeenCalledOnce();
     },
   );
+});
+
+describe("new file table upload failure", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetOrCreateDataSourceByType.mockResolvedValue({ id: DATA_SOURCE_ID });
+    mockIngestLocalDataFrame.mockRejectedValue(new Error("connection dropped"));
+  });
+
+  it("asks to remove the table it created, without waiting on the removal", async () => {
+    // DashFrame is down: the removal never settles, yet the upload error
+    // still reaches the caller.
+    mockDeleteEmptyDataTable.mockReturnValue(new Promise(() => {}));
+
+    await expect(
+      handleFileConnectorResult("orders.csv", parsedResult as never),
+    ).rejects.toThrow("connection dropped");
+    expect(mockDeleteEmptyDataTable).toHaveBeenCalledWith(
+      expect.stringMatching(/./),
+    );
+  });
+
+  it("reports the upload error when the removal fails too", async () => {
+    mockDeleteEmptyDataTable.mockRejectedValue(new Error("still down"));
+
+    await expect(
+      handleFileConnectorResult("orders.csv", parsedResult as never),
+    ).rejects.toThrow("connection dropped");
+  });
+
+  it("skips table deletion when the upload outcome is unknown (HOST_UNREACHABLE)", async () => {
+    const { HostOperationError } = await import("@/data/host");
+    mockIngestLocalDataFrame.mockRejectedValueOnce(
+      new HostOperationError("interrupted", undefined, "HOST_UNREACHABLE"),
+    );
+
+    await expect(
+      handleFileConnectorResult("orders.csv", parsedResult as never),
+    ).rejects.toThrow("interrupted");
+    expect(mockDeleteEmptyDataTable).not.toHaveBeenCalled();
+  });
 });

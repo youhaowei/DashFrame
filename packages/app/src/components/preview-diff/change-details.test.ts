@@ -37,8 +37,8 @@ function dataTableNode(nodeId: string): PreviewDirectNode {
 /** The rows as the drafts surface prints them: `key: before → after`. */
 function detailRows(node: PreviewDirectNode): string[] {
   return getChangeDetails(node).map(
-    ({ key, before, after }) =>
-      `${key}: ${formatValue(before)} → ${formatValue(after)}`,
+    ({ key, before, after, note }) =>
+      `${key}: ${note ?? formatValue(before) + " → " + formatValue(after)}`,
   );
 }
 
@@ -179,6 +179,182 @@ describe("getChangeDetails", () => {
     expect(rows).toContain("width: 3 → 4");
     expect(rows).not.toContain("height: 2 → 2");
     expect(rows.some((row) => /updates:/.test(row))).toBe(false);
+  });
+
+  it("describes list changes item by item instead of as whole JSON blobs", () => {
+    const tile = (id: string, x: number) => ({
+      id,
+      type: "visualization",
+      visualizationId: `${id}-viz-0000-0000`,
+      x,
+      y: 0,
+      width: 6,
+      height: 4,
+    });
+    const metric = (id: string, name: string, columnName: string) => ({
+      id,
+      name,
+      aggregation: "sum",
+      columnName,
+    });
+    const dashboard: PreviewDirectNode = {
+      ...dataTableNode("dash"),
+      kind: "dashboard",
+      before: { items: [tile("kept0000", 0), tile("gone0000", 6)] },
+      proposedDefinition: {
+        items: [tile("kept0000", 0), tile("new00000", 6)],
+      },
+    };
+    const insight: PreviewDirectNode = {
+      ...insightNode("ins", "update"),
+      before: { metrics: [metric("m1", "Total revenue", "revenue")] },
+      proposedDefinition: {
+        metrics: [
+          metric("m1", "Highest order revenue", "revenue"),
+          metric("m2", "Order count", "order_id"),
+        ],
+      },
+    };
+    const reordered: PreviewDirectNode = {
+      ...insightNode("ins-order", "update"),
+      before: { metrics: [metric("a", "A", "x"), metric("b", "B", "y")] },
+      proposedDefinition: {
+        metrics: [metric("b", "B", "y"), metric("a", "A", "x")],
+      },
+    };
+
+    expect(detailRows(dashboard)).toEqual([
+      "item added: Added chart new00000…, at (6, 0), 6×4",
+      "item removed: Removed chart gone0000…, at (6, 0), 6×4",
+    ]);
+    expect(detailRows(insight)).toEqual([
+      "metric “Total revenue” · name: Total revenue → Highest order revenue",
+      "metric added: Added “Order count”, sum of order_id",
+    ]);
+    // Only the order moved: the whole list is still shown, not hidden.
+    expect(detailRows(reordered)).toHaveLength(1);
+    expect(detailRows(reordered)[0]).toMatch(/^metrics: /);
+  });
+
+  it("previews a text block's content when it is added or removed", () => {
+    const text = (id: string, content: string) => ({
+      id,
+      type: "markdown",
+      content,
+      x: 0,
+      y: 8,
+      width: 6,
+      height: 3,
+    });
+    const dashboard: PreviewDirectNode = {
+      ...dataTableNode("dash-text"),
+      kind: "dashboard",
+      before: { items: [text("old", "-5% revenue in north")] },
+      proposedDefinition: {
+        items: [
+          text(
+            "new",
+            "## Weekly summary\n\nRevenue grew in every region except the north",
+          ),
+        ],
+      },
+    };
+
+    expect(detailRows(dashboard)).toEqual([
+      "item added: Added text block “Weekly summary Revenue grew in every reg…”, at (0, 8), 6×3",
+      "item removed: Removed text block “-5% revenue in north”, at (0, 8), 6×3",
+    ]);
+  });
+
+  it("keeps a reorder visible next to item edits, and shows lists with repeated ids whole", () => {
+    const metric = (id: string, name: string) => ({
+      id,
+      name,
+      aggregation: "sum",
+      columnName: "x",
+    });
+    const movedAndAdded: PreviewDirectNode = {
+      ...insightNode("ins-moved", "update"),
+      before: { metrics: [metric("a", "A"), metric("b", "B")] },
+      proposedDefinition: {
+        metrics: [metric("b", "B"), metric("a", "A"), metric("c", "C")],
+      },
+    };
+    const duplicated: PreviewDirectNode = {
+      ...insightNode("ins-dup", "update"),
+      before: { metrics: [metric("a", "A")] },
+      proposedDefinition: { metrics: [metric("a", "A"), metric("a", "A2")] },
+    };
+
+    expect(detailRows(movedAndAdded)).toEqual([
+      "metric added: Added “C”, sum of x",
+      "metric order: Order changed: “A”, “B” → “B”, “A”",
+    ]);
+    const rows = detailRows(duplicated);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatch(/^metrics: /);
+    expect(rows[0]).toContain("A2");
+  });
+
+  it("preserves filter predicates instead of collapsing filters to bare ids", () => {
+    const addedFilter: PreviewDirectNode = {
+      ...insightNode("ins-filter", "update"),
+      before: { filters: [] },
+      proposedDefinition: {
+        filters: [
+          {
+            id: "11111111-1111-1111-1111-111111111111",
+            fieldId: "channel",
+            operator: "equals",
+            value: "Organic",
+          },
+        ],
+      },
+    };
+
+    const rows = detailRows(addedFilter);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toContain("channel");
+    expect(rows[0]).toContain("equals");
+    expect(rows[0]).toContain("Organic");
+  });
+
+  it("shows formula expressions for added calculated metrics", () => {
+    const calculated: PreviewDirectNode = {
+      ...insightNode("ins-calc", "update"),
+      before: { metrics: [] },
+      proposedDefinition: {
+        metrics: [
+          {
+            id: "calc-1",
+            name: "AOV",
+            aggregation: "sum",
+            columnName: "revenue",
+            expression: {
+              kind: "binary",
+              operator: "divide",
+              left: {
+                kind: "binary",
+                operator: "add",
+                left: {
+                  kind: "measure",
+                  measureId: "11111111-1111-1111-1111-111111111111",
+                },
+                right: {
+                  kind: "measure",
+                  measureId: "22222222-2222-2222-2222-222222222222",
+                },
+              },
+              right: { kind: "constant", value: 100 },
+            },
+          },
+        ],
+      },
+    };
+
+    expect(detailRows(calculated)).toEqual([
+      "metric added: Added “AOV”, formula: (11111111… + 22222222…) / 100",
+    ]);
   });
 
   it("redacts secret references in detail rows", () => {

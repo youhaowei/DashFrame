@@ -4353,6 +4353,45 @@ describe("existing command behavior on native Convex", () => {
       expect(await insightsById(insightId)).toHaveLength(1);
     });
   });
+  describe("DeleteNode ifEmpty", () => {
+    it("deletes a table no data has landed in", async () => {
+      const { tableId } = await makeTable();
+      const result = await commit(
+        cmd("DeleteNode", { id: tableId, ifUnused: true, ifEmpty: true }),
+      );
+      expect(await tablesById(tableId)).toHaveLength(0);
+      expect(result.results[0]?.value).toMatchObject({
+        deleted: { kind: "dataTable", id: tableId },
+      });
+    });
+    it("keeps the table and its frame when the data landed after the client planned the delete", async () => {
+      const { tableId } = await makeTable();
+      // The upload commits between the client's check and its delete.
+      const frameId = await makeFrame();
+      await commit(
+        cmd("RefreshDataTable", { id: tableId, dataFrameId: frameId }),
+      );
+
+      const result = await commit(
+        cmd("DeleteNode", { id: tableId, ifUnused: true, ifEmpty: true }),
+      );
+
+      expect(await tablesById(tableId)).toHaveLength(1);
+      const frames = (await rows("dataFrames")).filter((r) => r.id === frameId);
+      expect(frames).toHaveLength(1);
+      expect(result.results[0]?.value).toEqual({
+        ok: true,
+        kept: { kind: "dataTable", id: tableId },
+        usedBy: [{ kind: "dataFrame", id: frameId }],
+      });
+    });
+    it("rejects ifEmpty on anything but a data table", async () => {
+      const { sourceId } = await makeTable();
+      await expect(
+        commit(cmd("DeleteNode", { id: sourceId, ifEmpty: true })),
+      ).rejects.toThrow("ifEmpty applies only to data tables");
+    });
+  });
   it("should take the tiles of an Insight's owned Visualizations off their dashboards when the Insight is deleted", async () => {
     // When deleting an Insight, its Visualizations cascade-delete via FK.
     // A tile cannot outlive its chart, so their tiles go in the same commit.

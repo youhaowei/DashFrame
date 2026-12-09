@@ -177,6 +177,73 @@ it("creates empty drafts for assistant sessions and rejects closed draft reads",
     service().query(api.app.getDraftLog, { draftId }),
   ).rejects.toThrow("Draft unavailable");
 });
+it("rejects a discard confirmed before new steps arrived and keeps them", async () => {
+  const { tableId } = await seed();
+  const { draftId } = await service().mutation(api.app.draftBatch, {
+    commands: [rename(tableId, "First")],
+  });
+  const seen = await user().query(api.app.draftPublishReview, { draftId });
+  await service().mutation(api.app.draftBatch, {
+    draftId,
+    commands: [rename(tableId, "Second")],
+  });
+  await expect(
+    user().mutation(api.app.discardDraft, {
+      draftId,
+      expectedCommandCount: seen.commandCount,
+    }),
+  ).rejects.toThrow("changed since review");
+  await expect(
+    user().mutation(api.app.discardDraft, {
+      draftId,
+      expectedLogSignature: seen.logSignature,
+    }),
+  ).rejects.toThrow("changed since review");
+  expect(
+    (await user().query(api.app.draftPublishReview, { draftId })).commandCount,
+  ).toBe(2);
+  const current = await user().query(api.app.draftPublishReview, { draftId });
+  await user().mutation(api.app.discardDraft, {
+    draftId,
+    expectedCommandCount: current.commandCount,
+    expectedLogSignature: current.logSignature,
+  });
+  await expect(
+    user().query(api.app.draftPublishReview, { draftId }),
+  ).rejects.toThrow("Draft unavailable");
+});
+it("rejects a discard of a draft whose step was replaced by another", async () => {
+  const { tableId } = await seed();
+  const { draftId } = await service().mutation(api.app.draftBatch, {
+    commands: [rename(tableId, "First")],
+  });
+  const seen = await user().query(api.app.draftPublishReview, { draftId });
+  // One step removed and a different one appended: the count is unchanged.
+  await service().mutation(api.app.draftBatch, {
+    draftId,
+    commands: [rename(tableId, "Second")],
+  });
+  const appended = await user().query(api.app.draftPublishReview, { draftId });
+  await user().mutation(api.app.reviseDraft, {
+    draftId,
+    expectedLogSignature: appended.logSignature,
+    ops: [{ type: "removeCommand", commandIndex: 0 }],
+  });
+  const current = await user().query(api.app.draftPublishReview, { draftId });
+  expect(current.commandCount).toBe(seen.commandCount);
+  expect(current.logSignature).not.toBe(seen.logSignature);
+
+  await expect(
+    user().mutation(api.app.discardDraft, {
+      draftId,
+      expectedCommandCount: seen.commandCount,
+      expectedLogSignature: seen.logSignature,
+    }),
+  ).rejects.toThrow("changed since review");
+  expect(
+    (await user().query(api.app.draftPublishReview, { draftId })).draftExists,
+  ).toBe(true);
+});
 it("deletes draftLog and draftChanges rows on publish", async () => {
   const { tableId } = await seed();
   const { draftId } = await user().mutation(api.app.draftBatch, {

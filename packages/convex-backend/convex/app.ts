@@ -626,11 +626,34 @@ export const draftPublishReview = query({
   handler: async (ctx, args) => review(ctx, await principal(ctx), args.draftId),
 });
 export const discardDraft = mutation({
-  args: { draftId: v.string() },
+  args: {
+    draftId: v.string(),
+    // Optional guards for a reviewer who confirmed a discard of what they
+    // saw: steps appended since then (e.g. by an agent) reject the discard
+    // instead of being erased unseen. Agents discarding their own draft
+    // omit them.
+    expectedCommandCount: v.optional(v.number()),
+    expectedLogSignature: v.optional(v.string()),
+  },
   returns: v.null(),
   handler: async (ctx, args) => {
     const who = await principal(ctx),
       row = await draft(ctx, who, args.draftId);
+    if (
+      args.expectedCommandCount !== undefined ||
+      args.expectedLogSignature !== undefined
+    ) {
+      const commands = (await log(ctx, who.workspaceId, args.draftId)).map(
+        (e) => e.command,
+      );
+      if (
+        (args.expectedCommandCount !== undefined &&
+          args.expectedCommandCount !== commands.length) ||
+        (args.expectedLogSignature !== undefined &&
+          args.expectedLogSignature !== signature(row.revision, commands))
+      )
+        throw new ConvexError("Draft changed since review");
+    }
     await eraseDraft(ctx, row);
     return null;
   },

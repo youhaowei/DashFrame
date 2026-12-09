@@ -1167,8 +1167,23 @@ async function run(
       );
     if (a.ifUnused !== undefined && typeof a.ifUnused !== "boolean")
       throw new Error("ifUnused must be true or false");
-    const removal = await removeNode(graph, table, key, a.ifUnused === true);
+    if (a.ifEmpty !== undefined && typeof a.ifEmpty !== "boolean")
+      throw new Error("ifEmpty must be true or false");
+    if (a.ifEmpty === true && table !== "dataTables")
+      throw new Error("ifEmpty applies only to data tables");
     const node = { kind: artifactKinds[table], id: key };
+    // Judged in the same transaction as the delete, so data that lands after
+    // a client decided the table was empty still keeps it.
+    if (a.ifEmpty === true) {
+      const dataFrameId = (await graph.get(table, key)).dataFrameId;
+      if (dataFrameId)
+        return {
+          ok: true,
+          kept: node,
+          usedBy: [{ kind: artifactKinds.dataFrames, id: String(dataFrameId) }],
+        };
+    }
+    const removal = await removeNode(graph, table, key, a.ifUnused === true);
     if ("usedBy" in removal)
       return { ok: true, kept: node, usedBy: removal.usedBy };
     return {
