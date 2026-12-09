@@ -8,6 +8,7 @@ import {
 } from "./data-fetch";
 import type { HostContext } from "./context";
 import { PublishedSourceMaterializationError } from "./data-fetch/published-source-error";
+import { InvalidInsightReferenceError } from "./data-fetch/references";
 import { productionMaterializerDependencies } from "./data-fetch/production";
 import { fieldIdToColumnAlias } from "@dashframe/engine";
 
@@ -785,6 +786,30 @@ describe("applyInsightRuntime", () => {
       code: "RUNTIME_LIMIT_OUT_OF_RANGE",
       retryable: false,
     });
+    // Only the host-built reference error carries its message, also when the
+    // materializer wrapped it; a provider error naming the code cannot.
+    expect(
+      toFetchFailure(
+        new PublishedSourceMaterializationError(
+          new InvalidInsightReferenceError('Unknown sort fields: "x".'),
+          [],
+        ),
+        "FETCH_EXECUTION_FAILED",
+      ),
+    ).toMatchObject({
+      code: "FETCH_INVALID_REFERENCE",
+      message: 'Unknown sort fields: "x".',
+      retryable: false,
+    });
+    expect(
+      toFetchFailure(
+        new Error("FETCH_INVALID_REFERENCE"),
+        "FETCH_EXECUTION_FAILED",
+      ),
+    ).toMatchObject({
+      code: "FETCH_EXECUTION_FAILED",
+      message: "Live data could not be fetched.",
+    });
     expect(
       toFetchFailure(
         new Error("RUNTIME_TOPN_MEASURE_NOT_ADDITIVE"),
@@ -828,6 +853,25 @@ describe("applyInsightRuntime", () => {
       retryable: false,
       sourceGenerations: [{ tableId, dataFrameId, lastFetchedAt: 123 }],
     });
+  });
+});
+
+describe("runInsight", () => {
+  it("reports a missing or unpublished Insight as not found", async () => {
+    const execute = vi.fn();
+    const { runInsight } = createDataFetchFunctions(execute);
+    const result = await runInsight(fetchContext(), {
+      insightId: crypto.randomUUID(),
+    });
+    expect(result).toMatchObject({
+      status: "failed",
+      code: "INSIGHT_NOT_FOUND",
+      retryable: false,
+    });
+    expect((result as { message: string }).message).toMatch(
+      /unpublished draft.*fetch_data/,
+    );
+    expect(execute).not.toHaveBeenCalled();
   });
 });
 
@@ -948,6 +992,145 @@ describe("fetchData measure contracts", () => {
       const { sql, result } = await compiledSql(contract);
       expect(sql).toBeUndefined();
       expect(result).toMatchObject({ code: "FETCH_INVALID_DEFINITION" });
+    }
+  });
+});
+
+describe("fetchData references", () => {
+  const tableId = "60000000-0000-4000-8000-000000000000";
+  const project = "60000000-0000-4000-8000-000000000001";
+  const amount = "60000000-0000-4000-8000-000000000002";
+  const table = {
+    id: tableId,
+    name: "projects",
+    dataFrameId: "60000000-0000-4000-8000-0000000000ff",
+    fields: [
+      {
+        id: project,
+        name: "Project",
+        columnName: "project_id",
+        type: "string",
+      },
+      { id: amount, name: "Amount", columnName: "amount", type: "number" },
+    ].map((field) => ({ ...field, tableId })),
+    metrics: [],
+    createdAt: 0,
+  };
+  const total = {
+    id: "m1",
+    name: "Total",
+    sourceTable: tableId,
+    columnName: "amount",
+    aggregation: "sum" as const,
+  };
+
+  /** Runs host fetchData with the production compiler as the executor. */
+  async function fetchCompiled(insight: Record<string, unknown>) {
+    let sql: string | undefined;
+    const compile = (definition: unknown) =>
+      productionMaterializerDependencies().compile({
+        insight: definition,
+        tables: new Map([[tableId, table as never]]),
+      } as never);
+    const { fetchData } = createDataFetchFunctions(async ({ insight }) => {
+      sql = compile(insight);
+      return {
+        status: "failed",
+        code: "EXPECTED",
+        message: "compiled",
+        retryable: false,
+        diagnosticId: "d",
+      };
+    });
+    const result = await fetchData(fetchContext(), {
+      insight: { baseTableId: tableId, metrics: [total], ...insight },
+    });
+    return { sql, result, compile };
+  }
+
+  it("names unknown selectedFields and sorts instead of dropping them", async () => {
+    const field = await fetchCompiled({ selectedFields: ["project_id"] });
+    expect(field.sql).toBeUndefined();
+    expect(field.result).toMatchObject({
+      status: "failed",
+      code: "FETCH_INVALID_REFERENCE",
+      retryable: false,
+    });
+    const fieldMessage = (field.result as { message: string }).message;
+    expect(fieldMessage).toContain(`"project_id" (use field id "${project}")`);
+    expect(fieldMessage).toContain(`${amount} ("amount")`);
+
+    const sorts = await fetchCompiled({
+      selectedFields: [project],
+      sorts: [
+        { field: "m1", direction: "desc" },
+        { field: "nonexistent_field", direction: "asc" },
+        { field: "amount", direction: "asc" },
+        {
+          field: fieldIdToColumnAlias(project),
+          direction: "desc",
+          pivotValues: [{ fieldId: project, value: "alpha" }],
+        },
+      ],
+    });
+    expect(sorts.result).toMatchObject({ code: "FETCH_INVALID_REFERENCE" });
+    const sortMessage = (sorts.result as { message: string }).message;
+    expect(sortMessage).toContain(`"m1" (metric sorts use "metric_m1")`);
+    expect(sortMessage).toContain(`"nonexistent_field", "amount" (that field`);
+    expect(sortMessage).toContain(
+      `"${fieldIdToColumnAlias(project)}" (pivot sorts require a metric column`,
+    );
+    expect(sortMessage).toContain(
+      `${fieldIdToColumnAlias(project)} ("project_id"), metric_m1 ("Total")`,
+    );
+
+    const bounded = await fetchCompiled({
+      selectedFields: Array.from({ length: 45 }, (_, i) => `bad_${i}`),
+      metrics: [{ ...total, name: "M".repeat(500) }],
+      sorts: [{ field: "missing", direction: "asc" }],
+    });
+    expect(bounded.result).toMatchObject({ code: "FETCH_INVALID_REFERENCE" });
+    const boundedMessage = (bounded.result as { message: string }).message;
+    expect(boundedMessage).toContain("and 5 more");
+    expect(boundedMessage).not.toContain("M".repeat(120));
+
+    // A saved Insight's compile (runInsight) keeps the engine's tolerance.
+    expect(
+      sorts.compile({
+        baseTableId: tableId,
+        selectedFields: ["project_id", project],
+        metrics: [total],
+        sorts: [{ field: "nonexistent_field", direction: "asc" }],
+      }),
+    ).toContain("SELECT");
+  });
+
+  it("compiles valid field ids, result aliases, and column names", async () => {
+    const projectAlias = fieldIdToColumnAlias(project);
+    const cases = [
+      {
+        field: "metric_m1",
+        direction: "desc" as const,
+        expectedOrder: 'ORDER BY "metric_m1" DESC',
+      },
+      {
+        field: projectAlias,
+        direction: "asc" as const,
+        expectedOrder: `ORDER BY "${projectAlias}" ASC`,
+      },
+      {
+        field: "project_id",
+        direction: "asc" as const,
+        expectedOrder: `ORDER BY "${projectAlias}" ASC`,
+      },
+    ];
+    for (const { field, direction, expectedOrder } of cases) {
+      const { sql, result } = await fetchCompiled({
+        selectedFields: [project],
+        sorts: [{ field, direction }],
+      });
+      expect(result).toMatchObject({ code: "EXPECTED" });
+      expect(sql).toContain(expectedOrder);
     }
   });
 });

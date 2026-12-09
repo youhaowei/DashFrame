@@ -25,7 +25,11 @@ import type { Value } from "convex/values";
 import { isPrincipal, type Principal } from "@wystack/identity";
 import schema from "@dashframe/convex-backend/schema";
 import { api } from "@dashframe/convex-backend/api";
+import { fieldIdToColumnAlias } from "@dashframe/engine";
 import type { ApplicationOperations } from "../host/application";
+import type { HostContext } from "../host/context";
+import { createDataFetchFunctions } from "../host/data-fetch";
+import { productionMaterializerDependencies } from "../host/data-fetch/production";
 import { REPORT_APP_MIME_TYPE, REPORT_APP_URI } from "./report-app";
 import { createMcpRoute, type McpMode } from "./route";
 import { createMcpTools, draftSafeCommandNames } from "./tools";
@@ -106,9 +110,12 @@ describe("MCP route", () => {
   const fetch = (input: string | URL, init?: RequestInit) =>
     server.fetch(new Request(input, init));
 
-  function application(bound?: Principal): ApplicationOperations {
+  function application(
+    bound?: Principal,
+    dataHandler?: (name: string, input: unknown) => Promise<unknown>,
+  ): ApplicationOperations {
     return {
-      forPrincipal: (principal) => application(principal),
+      forPrincipal: (principal) => application(principal, dataHandler),
       async execute(name, input, context) {
         const principal = bound ?? context?.principal;
         if (!isPrincipal(principal)) throw new Error("Unauthorized");
@@ -125,6 +132,7 @@ describe("MCP route", () => {
             : { credentialId: principal.credentialId }),
         });
         if (["fetchData", "runInsight", "queryDataFrame"].includes(name)) {
+          if (dataHandler) return dataHandler(name, input);
           // Host data-plane failure DTO: exercise the MCP privacy projection,
           // without inventing a DuckDB or provider fixture in a protocol suite.
           return name === "queryDataFrame"
@@ -136,7 +144,7 @@ describe("MCP route", () => {
             : {
                 status: "failed",
                 code: "FRAME_UNAVAILABLE",
-                message: "private diagnostic",
+                message: "The requested DataFrame is unavailable.",
                 diagnosticId: "private-id",
                 sourceGenerations: ["private-generation"],
               };
@@ -178,6 +186,7 @@ describe("MCP route", () => {
       mcpMaxStatefulSessions?: number;
       mcpStatefulSessionTtlMs?: number;
       mcpSessionNow?: () => number;
+      dataHandler?: (name: string, input: unknown) => Promise<unknown>;
     } = {},
   ): Promise<void> {
     if (root !== "") rmSync(root, { recursive: true, force: true });
@@ -197,7 +206,7 @@ describe("MCP route", () => {
       if (!credentialId) throw new Error("Unauthorized");
       return { principal: { kind: "service" as const, credentialId } };
     };
-    const app = application();
+    const app = application(undefined, sessionOptions.dataHandler);
     const http = new Hono();
     http.all(
       "/mcp",
@@ -837,6 +846,10 @@ describe("MCP route", () => {
           name: "DashFrame inline data report",
         }),
       ]);
+      // Declaring resources makes clients list templates; none, not -32601.
+      await expect(client.listResourceTemplates()).resolves.toMatchObject({
+        resourceTemplates: [],
+      });
       const resource = await client.readResource({ uri: REPORT_APP_URI });
       expect(resource.contents).toHaveLength(1);
       const content = resource.contents[0] as {
@@ -893,13 +906,175 @@ describe("MCP route", () => {
       for (const [name, arguments_] of calls) {
         const result = await client.callTool({ name, arguments: arguments_ });
         expect(result.isError).toBe(true);
-        expect(resultText(result)).toBe("The requested data operation failed.");
+        const failure = result.structuredContent as {
+          code: string;
+          message: string;
+        };
+        expect(resultText(result)).toBe(
+          `${name} failed with ${failure.code}: ${failure.message}`,
+        );
+        expect(resultText(result)).not.toContain("private-id");
+        expect(resultText(result)).not.toContain("private-generation");
         expect(result.structuredContent).toMatchObject({ status: "failed" });
         expect(result.structuredContent).not.toHaveProperty("diagnosticId");
         expect(result.structuredContent).not.toHaveProperty(
           "sourceGenerations",
         );
       }
+    } finally {
+      await transport.close();
+    }
+  });
+
+  it("validates fetch_data references and reports missing insights over MCP", async () => {
+    const tableId = "60000000-0000-4000-8000-000000000000";
+    const project = "60000000-0000-4000-8000-000000000001";
+    const amount = "60000000-0000-4000-8000-000000000002";
+    const table = {
+      id: tableId,
+      name: "projects",
+      dataFrameId: "60000000-0000-4000-8000-0000000000ff",
+      fields: [
+        {
+          id: project,
+          name: "Project",
+          columnName: "project_id",
+          type: "string",
+        },
+        { id: amount, name: "Amount", columnName: "amount", type: "number" },
+      ].map((field) => ({ ...field, tableId })),
+      metrics: [],
+      createdAt: 0,
+    };
+    const total = {
+      id: "m1",
+      name: "Total",
+      sourceTable: tableId,
+      columnName: "amount",
+      aggregation: "sum" as const,
+    };
+    let lastSql: string | undefined;
+    const hostCtx = {
+      principal: userPrincipal,
+      metadata: {
+        getDataTable: async (id: string) =>
+          id === tableId ? table : undefined,
+        getInsight: async () => undefined,
+        listDataFramesByInsight: async () => [],
+      },
+    } as unknown as HostContext;
+    const { fetchData, runInsight } = createDataFetchFunctions(
+      async ({ insight }) => {
+        lastSql = productionMaterializerDependencies().compile({
+          insight,
+          tables: new Map([[tableId, table as never]]),
+        } as never);
+        return {
+          status: "ready",
+          dataFrameId: "60000000-0000-4000-8000-0000000000fe",
+          schema: [],
+          rowCount: 1,
+          provenance: { connectorKind: "local", bindingVersion: "1" },
+          definitionFingerprint: "test-fp",
+          fetchedAt: 1,
+        };
+      },
+    );
+    await start("stateless", {
+      dataHandler: async (name, input) => {
+        if (name === "fetchData")
+          return fetchData(hostCtx, input as Parameters<typeof fetchData>[1]);
+        if (name === "runInsight")
+          return runInsight(hostCtx, input as Parameters<typeof runInsight>[1]);
+        return {
+          status: "failed",
+          code: "FRAME_NOT_FOUND",
+          message: "The requested DataFrame is unavailable.",
+        };
+      },
+    });
+    const { client, transport } = await connect();
+    try {
+      const badField = await client.callTool({
+        name: "fetch_data",
+        arguments: {
+          insight: {
+            baseTableId: tableId,
+            selectedFields: ["project_id"],
+            metrics: [total],
+          },
+        },
+      });
+      expect(badField.isError).toBe(true);
+      expect(badField.structuredContent).toMatchObject({
+        status: "failed",
+        code: "FETCH_INVALID_REFERENCE",
+        retryable: false,
+      });
+      expect(resultText(badField)).toContain(
+        `"project_id" (use field id "${project}")`,
+      );
+
+      const badSort = await client.callTool({
+        name: "fetch_data",
+        arguments: {
+          insight: {
+            baseTableId: tableId,
+            selectedFields: [project],
+            metrics: [total],
+            sorts: [
+              { field: "m1", direction: "desc" },
+              { field: "nonexistent_field", direction: "asc" },
+            ],
+          },
+        },
+      });
+      expect(badSort.isError).toBe(true);
+      expect(badSort.structuredContent).toMatchObject({
+        status: "failed",
+        code: "FETCH_INVALID_REFERENCE",
+      });
+      expect(resultText(badSort)).toContain(
+        `"m1" (metric sorts use "metric_m1")`,
+      );
+      expect(resultText(badSort)).toContain(`"nonexistent_field"`);
+
+      const projectAlias = fieldIdToColumnAlias(project);
+      for (const [sortField, direction, expectedOrder] of [
+        ["metric_m1", "desc", 'ORDER BY "metric_m1" DESC'],
+        [projectAlias, "asc", `ORDER BY "${projectAlias}" ASC`],
+        ["project_id", "asc", `ORDER BY "${projectAlias}" ASC`],
+      ] as const) {
+        lastSql = undefined;
+        const ok = await client.callTool({
+          name: "fetch_data",
+          arguments: {
+            insight: {
+              baseTableId: tableId,
+              selectedFields: [project],
+              metrics: [total],
+              sorts: [{ field: sortField, direction }],
+            },
+          },
+        });
+        expect(ok.isError).not.toBe(true);
+        expect(ok.structuredContent).toMatchObject({ status: "ready" });
+        expect(lastSql).toContain(expectedOrder);
+      }
+
+      const missingInsight = await client.callTool({
+        name: "run_insight",
+        arguments: { insightId: crypto.randomUUID() },
+      });
+      expect(missingInsight.isError).toBe(true);
+      expect(missingInsight.structuredContent).toMatchObject({
+        status: "failed",
+        code: "INSIGHT_NOT_FOUND",
+        retryable: false,
+      });
+      expect(resultText(missingInsight)).toMatch(
+        /INSIGHT_NOT_FOUND.*unpublished draft.*fetch_data/,
+      );
     } finally {
       await transport.close();
     }

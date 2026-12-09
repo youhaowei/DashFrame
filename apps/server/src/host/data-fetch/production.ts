@@ -37,6 +37,7 @@ import type {
 } from "./materializer";
 import { createInsightMaterializer } from "./materializer";
 import { publishMaterialization } from "./publisher";
+import { assertInsightReferences } from "./references";
 import { runtimeSortsForCompile } from "./runtime-sort";
 
 const MATERIALIZATION_TIMEOUT_MS = 120_000;
@@ -314,6 +315,8 @@ export function productionMaterializerDependencies(): Pick<
         insight as never,
       );
       if (!available) throw new Error("FETCH_COMPILE_FAILED");
+      if (insight.validateReferences)
+        assertInsightReferences(insight, available);
       const effectiveSorts = runtimeSortsForCompile(insight, available);
       const sql = buildInsightSQL(base, joined, insight as never, {
         mode: "query",
