@@ -19,6 +19,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
+import { WebSocket } from "ws";
 import { createDashframeServer, type DashframeServer } from "./app";
 import { createHostAuthenticator } from "./host/auth";
 
@@ -84,7 +85,8 @@ describe.runIf(live)("native host and local Convex integration", () => {
     server = await createDashframeServer({
       project,
       authToken: token,
-      corsOrigin: ["https://native-qa.localhost"],
+      // The packaged desktop renderer sends both file:// origin spellings.
+      corsOrigin: ["https://native-qa.localhost", "null", "file://"],
       vault,
       accessCredentials: credentials,
       arrowEngine: engine,
@@ -185,6 +187,39 @@ describe.runIf(live)("native host and local Convex integration", () => {
       },
     });
     expect(denied.status).toBe(403);
+  });
+
+  it("accepts a packaged renderer's fetch and sync-socket origins but not others", async () => {
+    const tokenWith = (origin: string) =>
+      fetch(`${server.url}/api/convex-token`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, origin },
+      });
+    const allowedFetch = await tokenWith("null");
+    expect(allowedFetch.status).toBe(200);
+    expect(allowedFetch.headers.get("access-control-allow-origin")).toBe(
+      "null",
+    );
+    expect((await tokenWith("https://attacker.example")).status).toBe(403);
+    // Chromium sends Origin: file:// (not null) on a file:// page's upgrade.
+    const upgrade = (origin: string) =>
+      new Promise<number>((resolve, reject) => {
+        const socket = new WebSocket(
+          `${server.url.replace(/^http/, "ws")}/api/convex/api/1.37.0/sync`,
+          { origin },
+        );
+        socket.once("upgrade", (response) => {
+          socket.terminate();
+          resolve(response.statusCode ?? 0);
+        });
+        socket.once("unexpected-response", (_request, response) => {
+          socket.terminate();
+          resolve(response.statusCode ?? 0);
+        });
+        socket.once("error", reject);
+      });
+    expect(await upgrade("file://")).toBe(101);
+    expect(await upgrade("https://attacker.example")).toBe(403);
   });
 
   it("allows stateful MCP reconnect headers on cross-origin preflights", async () => {
