@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   assertTrustedRendererUrl,
   isTrustedRendererUrl,
+  rendererCorsOrigins,
 } from "./renderer-trust";
 
 const productionFile = "/Applications/DashFrame/renderer/index.html";
@@ -69,5 +70,16 @@ describe("desktop renderer trust", () => {
         productionFile,
       }),
     ).toThrow("Untrusted desktop renderer");
+  });
+
+  it("allows both file:// origin spellings only for the packaged renderer", () => {
+    // Chromium sends Origin: null on fetch but Origin: file:// on a WebSocket
+    // upgrade from a file:// page; missing either hangs the packaged app.
+    expect(rendererCorsOrigins({ dev: false, devUrl: developmentUrl })).toEqual(
+      ["null", "file://"],
+    );
+    expect(
+      rendererCorsOrigins({ dev: true, devUrl: `${developmentUrl}/path` }),
+    ).toEqual([developmentUrl]);
   });
 });

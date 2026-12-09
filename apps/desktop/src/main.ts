@@ -30,6 +30,7 @@ import { assertGoogleAuthorizationUrl } from "./oauth-external-url.js";
 import {
   assertTrustedRendererUrl,
   isTrustedRendererUrl,
+  rendererCorsOrigins,
 } from "./renderer-trust.js";
 import { ElectronKeychainBackend } from "./secret-keychain-backend.js";
 
@@ -311,10 +312,7 @@ app
 
     let server: DashframeServer;
     try {
-      // Dev uses the Vite origin from DEV_URL. Packaged Electron loads the
-      // renderer from file://, which browsers send as Origin: null; allow that
-      // origin while relying on the per-launch bearer token for authority.
-      const corsOrigin = isDev ? new URL(DEV_URL).origin : "null";
+      const corsOrigin = rendererCorsOrigins({ dev: isDev, devUrl: DEV_URL });
       authToken = createLoopbackToken();
 
       // Placement is an availability ladder, resolved here rather than by a
