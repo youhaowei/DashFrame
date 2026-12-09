@@ -11,7 +11,7 @@ people cutting a release do the same things in the same order.
   v0 exception.
 - Add a changeset for every package the release changes (`bun run changeset`).
   The `Version Packages` workflow turns pending changesets into a
-  `chore: version packages` PR after each push to `main`; merging that PR is
+  `chore(release): version packages` PR after each push to `main`; merging that PR is
   what bumps `package.json` and `CHANGELOG.md`. Do not edit versions by hand.
 - The MCP server reports its own version to agents in
   `apps/server/src/mcp/route.ts` (`serverInfo.version`). It must match the web
