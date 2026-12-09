@@ -24,6 +24,10 @@ const projectDir =
   (runtimeInfo.id === "main"
     ? undefined
     : path.join(repoRoot, ".data", "desktop-project"));
+const userDataDir =
+  runtimeInfo.id === "main"
+    ? undefined
+    : path.join(repoRoot, ".data", "desktop-userdata");
 const childEnv = {
   ...process.env,
   ...(projectDir ? { DASHFRAME_PROJECT_DIR: projectDir } : {}),
@@ -181,7 +185,11 @@ try {
   // 4. Launch Electron with DEV_URL env + CDP remote debugging
   electronProc = spawn(
     electronBinary,
-    [`--remote-debugging-port=${requestedCdpPort}`, "."],
+    [
+      `--remote-debugging-port=${requestedCdpPort}`,
+      ...(userDataDir ? [`--user-data-dir=${userDataDir}`] : []),
+      ".",
+    ],
     {
       cwd: desktopDir,
       env: { ...childEnv, DEV_URL: viteUrl },

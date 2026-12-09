@@ -18,6 +18,7 @@ describe("parseExternalLinkUrl", () => {
     "vscode://file/etc/passwd",
     "https://user:secret@example.com/",
     "https://user@example.com/",
+    "https://:secret@example.com/",
     "not a url",
     "",
   ])("refuses %s", (url) => {
