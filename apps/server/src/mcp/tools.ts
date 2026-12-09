@@ -200,10 +200,14 @@ function publicMaterializationResult(
       fetchedAt: value.fetchedAt,
     };
   }
+  const message =
+    value.code === "INSIGHT_NOT_FOUND"
+      ? "No saved Insight has this id. It may not exist, or it may still be an unpublished draft: publish the draft before running it, or use fetch_data for an unsaved definition."
+      : value.message;
   return {
     status: "failed",
     code: value.code,
-    message: value.message,
+    message,
     retryable: value.retryable,
     ...(typeof value.lastSuccessful === "object" &&
     value.lastSuccessful !== null
@@ -748,7 +752,7 @@ function createDataTools(
       baseTableId: Type.String({ minLength: 1 }),
       selectedFields: Type.Array(Type.String({ minLength: 1 }), {
         description:
-          "Field ids (UUIDs) of the base table, a joined table, or the base Insight's outputs; not column names. Unknown ids fail with FETCH_INVALID_REFERENCE.",
+          "Field ids of the base table, a joined table, or the base Insight's outputs (not column names). Unknown ids fail with FETCH_INVALID_REFERENCE.",
       }),
       metrics: Type.Array(
         Type.Object(

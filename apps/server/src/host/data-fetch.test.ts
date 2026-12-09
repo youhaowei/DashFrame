@@ -8,7 +8,10 @@ import {
 } from "./data-fetch";
 import type { HostContext } from "./context";
 import { PublishedSourceMaterializationError } from "./data-fetch/published-source-error";
-import { InvalidInsightReferenceError } from "./data-fetch/references";
+import {
+  assertInsightReferences,
+  InvalidInsightReferenceError,
+} from "./data-fetch/references";
 import { productionMaterializerDependencies } from "./data-fetch/production";
 import { fieldIdToColumnAlias } from "@dashframe/engine";
 
@@ -869,8 +872,9 @@ describe("runInsight", () => {
       retryable: false,
     });
     expect((result as { message: string }).message).toMatch(
-      /unpublished draft.*fetch_data/,
+      /not been published/i,
     );
+    expect((result as { message: string }).message).not.toContain("fetch_data");
     expect(execute).not.toHaveBeenCalled();
   });
 });
@@ -1093,6 +1097,29 @@ describe("fetchData references", () => {
     const boundedMessage = (bounded.result as { message: string }).message;
     expect(boundedMessage).toContain("and 5 more");
     expect(boundedMessage).not.toContain("M".repeat(120));
+
+    // A bare column name shared across joined tables is rejected as ambiguous.
+    const joinedProject = "60000000-0000-4000-8000-000000000003";
+    expect(() =>
+      assertInsightReferences(
+        {
+          baseTableId: tableId,
+          selectedFields: [joinedProject],
+          metrics: [total],
+          sorts: [{ field: "project_id", direction: "asc" }],
+        } as never,
+        [
+          ...table.fields,
+          {
+            id: joinedProject,
+            tableId: "60000000-0000-4000-8000-000000000099",
+            name: "Project",
+            columnName: "project_id",
+            type: "string",
+          },
+        ] as never,
+      ),
+    ).toThrow(InvalidInsightReferenceError);
 
     // A saved Insight's compile (runInsight) keeps the engine's tolerance.
     expect(

@@ -103,23 +103,48 @@ function sortableColumns(
   return columns;
 }
 
-/** Same lookup the SQL builder uses: column name first, then field alias. */
-function sortColumn(reference: string, fields: readonly Field[]): string {
-  const field = fields.find(
-    (candidate) =>
-      columnName(candidate) === reference ||
-      fieldIdToColumnAlias(candidate.id) === reference,
+/**
+ * Resolves a sort field reference against available fields. Exact `field_<id>`
+ * aliases always win; a bare column name shared by more than one field across
+ * joined tables is ambiguous and rejected so the caller picks the field alias.
+ */
+function resolveSortField(
+  reference: string,
+  fields: readonly Field[],
+):
+  | { kind: "resolved"; column: string }
+  | { kind: "ambiguous"; matches: Field[] } {
+  const byAlias = fields.find(
+    (candidate) => fieldIdToColumnAlias(candidate.id) === reference,
   );
-  return field ? fieldIdToColumnAlias(field.id) : reference;
+  if (byAlias)
+    return { kind: "resolved", column: fieldIdToColumnAlias(byAlias.id) };
+  const byName = fields.filter(
+    (candidate) => columnName(candidate) === reference,
+  );
+  if (byName.length > 1) return { kind: "ambiguous", matches: byName };
+  if (byName.length === 1)
+    return { kind: "resolved", column: fieldIdToColumnAlias(byName[0]!.id) };
+  return { kind: "resolved", column: reference };
 }
 
 function sortHint(
   reference: string,
   isPivot: boolean,
+  ambiguousMatches: readonly Field[] | undefined,
   insight: EffectiveInsightDefinition,
   fields: readonly Field[],
   columns: Map<string, string>,
 ): string {
+  if (ambiguousMatches?.length) {
+    const selectedAliases = ambiguousMatches
+      .map((field) => fieldIdToColumnAlias(field.id))
+      .filter((alias) => columns.has(alias));
+    const candidates = selectedAliases.length
+      ? selectedAliases
+      : ambiguousMatches.map((field) => fieldIdToColumnAlias(field.id));
+    return ` (ambiguous column name; use ${listed(candidates.map(quoted))})`;
+  }
   if (insight.metrics.some((metric) => metric.id === reference))
     return ` (metric sorts use ${quoted(metricIdToColumnAlias(reference))})`;
   const field = fields.find(
@@ -145,23 +170,37 @@ function unknownSorts(
   const metricColumns = new Set(
     insight.metrics.map((metric) => metricIdToColumnAlias(metric.id)),
   );
-  const invalid: Array<{ reference: string; isPivot: boolean }> = [];
+  const invalid: Array<{
+    reference: string;
+    isPivot: boolean;
+    ambiguousMatches?: Field[];
+  }> = [];
   const seen = new Set<string>();
   for (const sort of insight.sorts ?? []) {
     const isPivot = sort.pivotValues !== undefined;
-    const valid = isPivot
-      ? metricColumns.has(sort.field)
-      : columns.has(sortColumn(sort.field, fields));
+    let valid: boolean;
+    let ambiguousMatches: Field[] | undefined;
+    if (isPivot) {
+      valid = metricColumns.has(sort.field);
+    } else {
+      const resolved = resolveSortField(sort.field, fields);
+      if (resolved.kind === "ambiguous") {
+        valid = false;
+        ambiguousMatches = resolved.matches;
+      } else {
+        valid = columns.has(resolved.column);
+      }
+    }
     if (valid) continue;
     const key = `${isPivot ? "pivot:" : ""}${sort.field}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    invalid.push({ reference: sort.field, isPivot });
+    invalid.push({ reference: sort.field, isPivot, ambiguousMatches });
   }
   if (!invalid.length) return undefined;
   const described = invalid.map(
-    ({ reference, isPivot }) =>
-      `${quoted(reference)}${sortHint(reference, isPivot, insight, fields, columns)}`,
+    ({ reference, isPivot, ambiguousMatches }) =>
+      `${quoted(reference)}${sortHint(reference, isPivot, ambiguousMatches, insight, fields, columns)}`,
   );
   return (
     `Unknown sort fields: ${listed(described)}. ` +

@@ -579,8 +579,7 @@ const NAMED_FETCH_FAILURES: Record<
       "This insight couldn't be compiled. Its source table may not have data yet.",
   },
   INSIGHT_NOT_FOUND: {
-    message:
-      "No saved Insight has this id. It may not exist, or it may still be an unpublished draft: publish the draft before running it, or use fetch_data for an unsaved definition.",
+    message: "This Insight does not exist or has not been published yet.",
   },
 };
 
