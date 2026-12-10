@@ -616,6 +616,9 @@ function VisualizationDisplayContent({
     error: insightViewError,
     totalCount: chartFrameCount,
     detailRowsOnly,
+    hasRequiredEncoding: Boolean(
+      tableName && resolvedEncoding.x && resolvedEncoding.y,
+    ),
   });
 
   const view = displayView(reportId, activeTab);

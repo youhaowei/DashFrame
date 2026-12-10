@@ -8,7 +8,7 @@ import {
 } from "@wystack/ui-react/icons";
 import {
   useCallback,
-  useEffect,
+  useLayoutEffect,
   useState,
   type ComponentProps,
   type ReactNode,
@@ -74,8 +74,12 @@ export const CRAMPED_WORKBENCH_WIDTH = 256 + 240 + 480;
  */
 export function useCramped(element: Element | null, minWidth: number) {
   const [cramped, setCramped] = useState(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!element || typeof ResizeObserver === "undefined") return;
+    // Seed synchronously before first paint so a narrow window does not flash
+    // the inspector open and then animate it shut.
+    const width = element.getBoundingClientRect().width;
+    if (width > 0) setCramped(width < minWidth);
     const observer = new ResizeObserver(([entry]) => {
       if (entry) setCramped(entry.contentRect.width < minWidth);
     });

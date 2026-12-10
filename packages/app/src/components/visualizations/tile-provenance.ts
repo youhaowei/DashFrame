@@ -73,16 +73,23 @@ export function tileSourceLabel(
 /**
  * How many rows the chart draws: the row count of the frame the chart itself
  * renders (its regrouped presentation when it has one, else the question's
- * result). Unknown, and so not shown, while that frame loads or fails, or when
- * the chart drops the result's total rows (only its detail rows are drawn).
+ * result). Unknown, and so not shown, while that frame loads or fails, when
+ * required axes are not set (so no marks are drawn), or when the chart drops
+ * the result's total rows (only its detail rows are drawn).
  */
 export function chartedRowCount(chartFrame: {
   isReady: boolean;
   error: unknown;
   totalCount: number;
   detailRowsOnly: boolean;
+  hasRequiredEncoding: boolean;
 }): number | undefined {
-  if (!chartFrame.isReady || chartFrame.error || chartFrame.detailRowsOnly)
+  if (
+    !chartFrame.isReady ||
+    chartFrame.error ||
+    chartFrame.detailRowsOnly ||
+    !chartFrame.hasRequiredEncoding
+  )
     return undefined;
   return chartFrame.totalCount;
 }
