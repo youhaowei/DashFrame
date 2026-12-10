@@ -133,6 +133,12 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
     commandCount: v.number(),
+    /**
+     * "host" when the draft was started through the host's own API (MCP or a
+     * host-API client) rather than by the app's UI. Absent on app drafts and
+     * on drafts made before this was recorded.
+     */
+    channel: v.optional(v.literal("host")),
   })
     .index("by_workspaceId_and_draftId", ["workspaceId", "draftId"])
     .index("by_workspaceId_and_owner", ["workspaceId", "owner"]),

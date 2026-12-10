@@ -224,9 +224,25 @@ describe("getChangeDetails", () => {
     };
 
     expect(detailRows(dashboard)).toEqual([
-      "item added: Added chart new00000…, at (6, 0), 6×4",
-      "item removed: Removed chart gone0000…, at (6, 0), 6×4",
+      "item added: Added a chart",
+      "item removed: Removed a chart",
     ]);
+    // The tile's place and an unresolved chart's id stay as secondary detail.
+    expect(
+      getChangeDetails(dashboard).map(({ label, meta }) => [label, meta]),
+    ).toEqual([
+      ["Tile added", "Position (6, 0) · 6×4 · Chart new00000…"],
+      ["Tile removed", "Position (6, 0) · 6×4 · Chart gone0000…"],
+    ]);
+    // With the chart's name known, the tile reads as that chart.
+    const named = getChangeDetails(dashboard, {
+      visualization: (id) =>
+        id === "new00000-viz-0000-0000" ? "Customers by plan" : undefined,
+    });
+    expect(named[0]).toMatchObject({
+      note: "Added chart “Customers by plan”",
+      meta: "Position (6, 0) · 6×4",
+    });
     expect(detailRows(insight)).toEqual([
       "metric “Total revenue” · name: Total revenue → Highest order revenue",
       "metric added: Added “Order count”, sum of order_id",
@@ -261,8 +277,8 @@ describe("getChangeDetails", () => {
     };
 
     expect(detailRows(dashboard)).toEqual([
-      "item added: Added text block “Weekly summary Revenue grew in every reg…”, at (0, 8), 6×3",
-      "item removed: Removed text block “-5% revenue in north”, at (0, 8), 6×3",
+      "item added: Added note “Weekly summary Revenue grew in every reg…”",
+      "item removed: Removed note “-5% revenue in north”",
     ]);
   });
 
@@ -421,7 +437,19 @@ describe("getChangeDetails", () => {
 
     const rows = detailRows(node);
 
-    expect(rows).toContain("chartType: barY → line");
+    expect(rows).toContain("chartType: Bar → Line");
+    expect(getChangeDetails(node).map((detail) => detail.label)).toEqual([
+      "Chart type",
+      "Chart settings",
+    ]);
+    // A chart type set where none was stored names only the new type.
+    expect(
+      detailRows({
+        ...node,
+        before: {},
+        proposedDefinition: { visualizationType: "barX" },
+      }),
+    ).toEqual(["chartType: Set to Horizontal bar"]);
     expect(rows).toContain('spec: {"mark":"bar"} → {"mark":"line"}');
   });
 

@@ -735,7 +735,7 @@ describe("DataPickerContent file replacement", () => {
       render(<AddDataSourceModal isOpen onClose={vi.fn()} />);
 
       expect(
-        screen.getByRole("dialog", { name: "Add Data Source" }),
+        screen.getByRole("dialog", { name: "Add data source" }),
       ).toBeTruthy();
       expect(screen.getByTestId("add-connection-panel")).toBeTruthy();
       expect(screen.queryByTestId("data-source-list")).toBeNull();

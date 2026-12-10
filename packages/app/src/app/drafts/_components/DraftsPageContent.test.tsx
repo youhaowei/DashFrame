@@ -40,6 +40,7 @@ vi.mock("convex/react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("convex/react")>()),
   ...nativeQueryMocks((ref: { _path: string }, options?: { args: unknown }) => {
     if (ref._path === "listDrafts") return mockListDrafts();
+    if (ref._path === "listVisualizations") return { data: [] };
     if (ref._path === "draftPublishReview")
       return mockReview((options!.args as { draftId: string }).draftId);
     throw new Error(`Unexpected query: ${ref._path}`);
@@ -395,9 +396,10 @@ describe("DraftsPageContent — panes", () => {
     render(<Page />);
 
     screen.getByRole("heading", { name: "Draft" });
-    screen.getByText("The API, with an access key");
+    screen.getByText("MCP or the API (authenticated client)");
     screen.getByText("1 value to fill in");
-    // The pane counts the cards the centre lists, and the steps behind them.
+    // The header counts the cards the centre lists; the pane, the steps
+    // behind them.
     screen.getByText("1 change");
     screen.getByText("2 steps");
     expect(

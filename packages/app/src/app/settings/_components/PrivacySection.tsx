@@ -8,7 +8,7 @@ import {
   type DataTable,
 } from "@dashframe/types";
 import { Link } from "@tanstack/react-router";
-import { ShieldIcon } from "@wystack/ui-react/icons";
+import { ChevronRightIcon, ShieldIcon } from "@wystack/ui-react/icons";
 import { useMemo } from "react";
 
 import {
@@ -160,10 +160,14 @@ function ClassificationRollup({
             actions={
               <Link
                 to={`/data-sources/${row.source.id}` as never}
-                className="rounded-sm px-2 py-1 text-xs text-neutral-fg-subtle transition-colors duration-150 hover:text-neutral-fg focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:outline-none motion-reduce:transition-none"
+                className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-neutral-fg transition-colors duration-150 hover:bg-neutral-bg-muted focus-visible:ring-2 focus-visible:ring-palette-primary focus-visible:outline-none motion-reduce:transition-none dark:hover:bg-neutral-fg/[0.06]"
                 aria-label={`Review fields in ${row.source.name}`}
               >
                 Review
+                <ChevronRightIcon
+                  aria-hidden
+                  className="size-3.5 text-neutral-fg-subtle"
+                />
               </Link>
             }
           />

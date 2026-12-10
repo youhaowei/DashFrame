@@ -8,7 +8,7 @@ interface AddDataSourceModalProps {
 }
 
 /**
- * "Add Data Source" dialog for the Data Sources page.
+ * "Add data source" dialog for the Data sources page.
  *
  * Shares the data picker's connector onboarding — the connector list, card
  * forms, file ingest, and the remote "choose data to import" step — but not
@@ -24,7 +24,7 @@ export function AddDataSourceModal({
     <DataPickerModal
       isOpen={isOpen}
       onClose={onClose}
-      title="Add Data Source"
+      title="Add data source"
       onTableSelect={onClose}
       showSources={false}
     />

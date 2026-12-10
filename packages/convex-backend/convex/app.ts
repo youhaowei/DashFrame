@@ -550,8 +550,16 @@ export const listDrafts = query({
       paths: v.array(v.string()),
       /** What the first change does, as review copy; null while empty. */
       title: v.union(v.string(), v.null()),
-      /** "user" when made in the app, "service" when made over the API. */
-      createdBy: v.union(v.literal("user"), v.literal("service")),
+      /**
+       * "service" when made over the API with an access key; "host" when made
+       * through the host's API (MCP or a host-API client) without one, as an
+       * unauthenticated loopback client is; "user" when made in the app.
+       */
+      createdBy: v.union(
+        v.literal("user"),
+        v.literal("service"),
+        v.literal("host"),
+      ),
     }),
   ),
   handler: async (ctx) => {
@@ -581,7 +589,9 @@ export const listDrafts = query({
         title: commands[0] ? describeCommand(commands[0]).summary : null,
         createdBy: row.owner.startsWith("service:")
           ? ("service" as const)
-          : ("user" as const),
+          : row.channel === "host"
+            ? ("host" as const)
+            : ("user" as const),
       };
     });
   },

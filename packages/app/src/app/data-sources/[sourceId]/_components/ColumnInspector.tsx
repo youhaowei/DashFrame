@@ -10,12 +10,20 @@ import {
 } from "@dashframe/types";
 import {
   OverlayScrollArea,
+  SegmentedControl,
   WorkbenchPaneHeader,
   formatDateValue,
   formatNumeric,
 } from "@dashframe/ui";
-import { Badge, Button, Input, Label } from "@wystack/ui-react";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { Input, Label } from "@wystack/ui-react";
+import {
+  useCallback,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 
 /**
  * A value as the grid shows it, short enough for a pane row. Dates arrive as
@@ -60,29 +68,100 @@ function describeRange(analysis: ColumnAnalysis): string | null {
 
 const SENSITIVITY_COPY: Record<
   "sensitive" | "likely" | "unclassified" | "cleared",
-  { label: string; color: "danger" | "warning" | "secondary"; line: string }
+  { line: string }
 > = {
-  sensitive: {
-    label: "Sensitive",
-    color: "danger",
-    line: "Restricted by privacy checks.",
-  },
-  likely: {
-    label: "Likely sensitive",
-    color: "warning",
-    line: "Restricted until you decide.",
-  },
-  unclassified: {
-    label: "Unclassified",
-    color: "secondary",
-    line: "Restricted until marked safe.",
-  },
-  cleared: {
-    label: "Not sensitive",
-    color: "secondary",
-    line: "Not restricted.",
-  },
+  sensitive: { line: "Restricted by privacy checks." },
+  likely: { line: "Restricted until you decide." },
+  unclassified: { line: "Restricted until marked safe." },
+  cleared: { line: "Not sensitive, so not restricted." },
 };
+
+/** The three decisions; "Safe" is the user's word for cleared. */
+const SENSITIVITY_OPTIONS = [
+  { value: "unclassified", label: "Unclassified" },
+  { value: "sensitive", label: "Sensitive" },
+  { value: "cleared", label: "Safe" },
+] as const satisfies readonly { value: FieldSensitivity; label: string }[];
+
+interface SensitivitySaveQueue {
+  saving: boolean;
+  inFlightValue: FieldSensitivity | null;
+  pending: {
+    value: FieldSensitivity;
+    reasons?: string[];
+    save: (
+      sensitivity: FieldSensitivity,
+      reasons?: string[],
+    ) => Promise<void> | void;
+  } | null;
+  listeners: Set<() => void>;
+}
+
+// Keyed by field id so remounting the inspector across column switches shares
+// one serialized latest-wins queue per column and never lets an unmounted
+// instance overwrite a newer decision.
+const sensitivitySaveQueues = new Map<string, SensitivitySaveQueue>();
+
+function notifySensitivityListeners(fieldId: string) {
+  const entry = sensitivitySaveQueues.get(fieldId);
+  if (!entry) return;
+  for (const listener of entry.listeners) listener();
+}
+
+function enqueueSensitivitySave(
+  fieldId: string,
+  value: FieldSensitivity,
+  reasons: string[] | undefined,
+  save: (
+    sensitivity: FieldSensitivity,
+    reasons?: string[],
+  ) => Promise<void> | void,
+) {
+  let entry = sensitivitySaveQueues.get(fieldId);
+  if (!entry) {
+    entry = {
+      saving: false,
+      inFlightValue: null,
+      pending: null,
+      listeners: new Set(),
+    };
+    sensitivitySaveQueues.set(fieldId, entry);
+  }
+  entry.pending = { value, reasons, save };
+  notifySensitivityListeners(fieldId);
+  if (entry.saving) return;
+
+  entry.saving = true;
+  void (async () => {
+    try {
+      while (entry.pending) {
+        const req = entry.pending;
+        entry.pending = null;
+        entry.inFlightValue = req.value;
+        notifySensitivityListeners(fieldId);
+        try {
+          await req.save(req.value, req.reasons);
+        } catch {
+          // Callers report save failures via toast; keep draining any newer
+          // queued decision so the control never stalls on an unsaved value.
+        }
+      }
+    } finally {
+      entry.saving = false;
+      entry.inFlightValue = null;
+      notifySensitivityListeners(fieldId);
+      if (!entry.pending && entry.listeners.size === 0) {
+        sensitivitySaveQueues.delete(fieldId);
+      }
+    }
+  })();
+}
+
+function getQueuedSensitivity(fieldId: string): FieldSensitivity | null {
+  const entry = sensitivitySaveQueues.get(fieldId);
+  if (!entry) return null;
+  return entry.pending?.value ?? entry.inFlightValue;
+}
 
 export interface ColumnInspectorProps {
   field: Field;
@@ -92,7 +171,10 @@ export interface ColumnInspectorProps {
   sampleValues: string[];
   /** Resolves false when the rename was not saved. */
   onRename: (name: string) => Promise<boolean>;
-  onSetSensitivity: (sensitivity: FieldSensitivity, reasons?: string[]) => void;
+  onSetSensitivity: (
+    sensitivity: FieldSensitivity,
+    reasons?: string[],
+  ) => Promise<void> | void;
 }
 
 /**
@@ -132,19 +214,65 @@ export function ColumnInspector({
     if (!(await onRename(next))) setName(field.name);
   };
 
+  const subscribeQueue = useCallback(
+    (onStoreChange: () => void) => {
+      let entry = sensitivitySaveQueues.get(field.id);
+      if (!entry) {
+        entry = {
+          saving: false,
+          inFlightValue: null,
+          pending: null,
+          listeners: new Set(),
+        };
+        sensitivitySaveQueues.set(field.id, entry);
+      }
+      entry.listeners.add(onStoreChange);
+      return () => {
+        const current = sensitivitySaveQueues.get(field.id);
+        if (!current) return;
+        current.listeners.delete(onStoreChange);
+        if (
+          !current.saving &&
+          !current.pending &&
+          current.listeners.size === 0
+        ) {
+          sensitivitySaveQueues.delete(field.id);
+        }
+      };
+    },
+    [field.id],
+  );
+  const queuedSensitivity = useSyncExternalStore(
+    subscribeQueue,
+    () => getQueuedSensitivity(field.id),
+    () => null,
+  );
+
   const sensitivity = getFieldSensitivity(field);
+  const activeSensitivity = queuedSensitivity ?? sensitivity;
   const suggestedReasons =
-    sensitivity === "unclassified"
+    activeSensitivity === "unclassified"
       ? suggestSensitivityReasons({ name: field.name, analysis })
       : [];
   const sensitivityState =
-    sensitivity === "unclassified" && suggestedReasons.length > 0
+    activeSensitivity === "unclassified" && suggestedReasons.length > 0
       ? "likely"
-      : sensitivity;
+      : activeSensitivity;
   const copy = SENSITIVITY_COPY[sensitivityState];
   let reason: string | undefined;
   if (sensitivityState === "likely") reason = suggestedReasons.join("; ");
-  else if (sensitivity === "sensitive") reason = field.sensitivityReason;
+  else if (activeSensitivity === "sensitive") reason = field.sensitivityReason;
+
+  // Serialize rapid keyboard/click changes per field id so the latest choice
+  // always wins, even across column switches that remount this inspector.
+  const handleSensitivityChange = (next: FieldSensitivity) => {
+    if (next === activeSensitivity) return;
+    const reasons =
+      next === "sensitive" && sensitivityState === "likely"
+        ? suggestedReasons
+        : undefined;
+    enqueueSensitivitySave(field.id, next, reasons, onSetSensitivity);
+  };
   const range = analysis ? describeRange(analysis) : null;
   const sourceColumn =
     field.columnName && field.columnName !== field.name
@@ -189,43 +317,25 @@ export function ColumnInspector({
             </Row>
 
             <Row label="Sensitivity">
-              <span className="block space-y-2">
-                <span className="flex items-center gap-1.5">
-                  <Badge
-                    variant={copy.color === "secondary" ? "outline" : "soft"}
-                    color={copy.color}
-                  >
-                    {copy.label}
-                  </Badge>
-                </span>
+              <span className="block space-y-1.5">
+                <SegmentedControl
+                  label="Sensitivity"
+                  value={activeSensitivity}
+                  options={SENSITIVITY_OPTIONS}
+                  onValueChange={handleSensitivityChange}
+                />
                 <span className="block text-neutral-fg-subtle">
+                  {sensitivityState === "likely" && (
+                    <span className="mr-1 inline-flex items-center gap-1 font-medium text-neutral-fg">
+                      <span
+                        aria-hidden
+                        className="size-1.5 rounded-full bg-palette-warning"
+                      />
+                      Likely sensitive.
+                    </span>
+                  )}
                   {reason ? `${reason}. ` : ""}
                   {copy.line}
-                </span>
-                <span className="flex flex-wrap gap-1.5">
-                  {sensitivity !== "sensitive" && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      label="Mark sensitive"
-                      onClick={() =>
-                        onSetSensitivity(
-                          "sensitive",
-                          sensitivityState === "likely"
-                            ? suggestedReasons
-                            : undefined,
-                        )
-                      }
-                    />
-                  )}
-                  {sensitivity !== "cleared" && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      label="Mark safe"
-                      onClick={() => onSetSensitivity("cleared")}
-                    />
-                  )}
                 </span>
               </span>
             </Row>

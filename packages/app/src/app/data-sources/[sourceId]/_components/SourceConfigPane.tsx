@@ -46,6 +46,11 @@ export interface SourceConfigPaneProps {
   table: DataTable | null;
   /** When the open table's data was last loaded. */
   lastRefreshedAt?: number;
+  /**
+   * Edits the source's name; shown only with a table open, when the header
+   * names that table instead.
+   */
+  nameEditor?: ReactNode;
 }
 
 /**
@@ -58,6 +63,7 @@ export function SourceConfigPane({
   connector,
   table,
   lastRefreshedAt,
+  nameEditor,
 }: SourceConfigPaneProps) {
   const isFile = connector?.sourceType === "file";
   const defaultSchema =
@@ -71,6 +77,7 @@ export function SourceConfigPane({
       <WorkbenchPaneHeader title="Source">{null}</WorkbenchPaneHeader>
       <OverlayScrollArea className="min-h-0 flex-1">
         <dl className="space-y-4 px-3.5 pb-4">
+          {table && nameEditor && <Setting label="Name">{nameEditor}</Setting>}
           <Setting label="Connection">
             <span className="flex items-center gap-1.5">
               {connector ? (

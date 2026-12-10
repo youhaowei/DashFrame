@@ -3,6 +3,7 @@ import {
   useAccessCredentialMutations,
   useAccessCredentials,
 } from "@/data";
+import { formatAbsoluteDate } from "@/lib/format-relative-time";
 import type { IssuedAccessCredential, UUID } from "@dashframe/types";
 import {
   Badge,
@@ -221,7 +222,7 @@ export function AccessCredentialsDialog({
                       </div>
                       <p className="mt-1 text-xs text-neutral-fg-subtle">
                         {credential.tokenPrefix}… · issued{" "}
-                        {new Date(credential.createdAt).toLocaleDateString()}
+                        {formatAbsoluteDate(credential.createdAt)}
                       </p>
                     </div>
                     {!credential.revokedAt && (

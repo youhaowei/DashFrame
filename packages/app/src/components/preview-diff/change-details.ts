@@ -5,19 +5,31 @@
  */
 
 import { sanitizeDashboardItemUpdates } from "@dashframe/server/dashboard-item-updates";
+import { CHART_TYPE_METADATA } from "@dashframe/types";
 import type {
   ArtifactKind,
   PreviewDirectNode,
   PreviewDownstreamNode,
 } from "@dashframe/types";
 
+/** Each artifact kind in the words the rest of the app uses (GLOSSARY.md). */
 export const KIND_LABELS: Record<ArtifactKind, string> = {
-  dataSource: "Data Source",
-  dataTable: "Data Table",
+  dataSource: "Data source",
+  dataTable: "Table",
   insight: "Insight",
-  dataFrame: "Data Frame",
-  visualization: "Visualization",
-  dashboard: "Dashboard",
+  dataFrame: "Data frame",
+  visualization: "Chart",
+  dashboard: "Report",
+};
+
+/** Plural nouns for counts such as "3 reports". */
+export const KIND_PLURALS: Record<ArtifactKind, string> = {
+  dataSource: "data sources",
+  dataTable: "tables",
+  insight: "insights",
+  dataFrame: "data frames",
+  visualization: "charts",
+  dashboard: "reports",
 };
 
 export const CHANGE_LABELS: Record<PreviewDirectNode["change"], string> = {
@@ -53,15 +65,82 @@ export const FLAG_LABELS: Record<PreviewDownstreamNode["flag"], string> = {
 };
 
 export type ChangeDetail = {
+  /** What changed, as the definition names it ("chartType", "item added"). */
   key: string;
+  /** `key` in the reviewer's words, sentence case ("Chart type", "Tile added"). */
+  label: string;
   before: unknown;
   after: unknown;
   /**
    * A readable line that replaces `before → after`, for an item added to or
-   * removed from a list, where one side is empty.
+   * removed from a list, where one side is empty, or a value with a name.
    */
   note?: string;
+  /** Technical detail worth keeping but not leading with, e.g. a tile's place. */
+  meta?: string;
 };
+
+/** Names the review can resolve beyond the node itself, e.g. a tile's chart. */
+export interface ChangeNames {
+  visualization?: (id: string) => string | undefined;
+}
+
+type DetailRow = Omit<ChangeDetail, "label">;
+
+const KEY_LABELS: Record<string, string> = {
+  chartType: "Chart type",
+  spec: "Chart settings",
+  selectedFields: "Selected fields",
+  baseTableId: "Base table",
+  visualizationId: "Chart",
+  insightId: "Insight",
+  dataSourceId: "Data source",
+  runtimeControls: "Viewer controls",
+  items: "Tiles",
+};
+
+/** "selectedFields" → "Selected fields"; a known key gets its product word. */
+function humanizeKey(key: string): string {
+  const known = KEY_LABELS[key];
+  if (known) return known;
+  if (!/^[a-z][A-Za-z0-9]*$/.test(key)) return key;
+  const words = key.replaceAll(/([A-Z])/g, " $1").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** A detail key as a sentence-case label: "item added" → "Tile added". */
+export function changeLabel(key: string): string {
+  return key
+    .split(" · ")
+    .map((part, index) => {
+      if (index > 0 || /^[a-z][A-Za-z0-9]*$/.test(part))
+        return humanizeKey(part);
+      const text = part.replace(/^item\b/, "tile");
+      return text.charAt(0).toUpperCase() + text.slice(1);
+    })
+    .join(" · ");
+}
+
+function chartTypeName(value: unknown): string {
+  if (typeof value !== "string") return formatValue(value);
+  return (
+    CHART_TYPE_METADATA[value as keyof typeof CHART_TYPE_METADATA]
+      ?.displayName ?? value
+  );
+}
+
+/** Rows a reviewer can read: labels, and named values in place of enums. */
+function presentDetails(rows: DetailRow[]): ChangeDetail[] {
+  return rows.map((row) => {
+    const detail: ChangeDetail = { ...row, label: changeLabel(row.key) };
+    if (row.key === "chartType" && row.note === undefined)
+      detail.note =
+        row.before === undefined || row.before === null
+          ? `Set to ${chartTypeName(row.after)}`
+          : `${chartTypeName(row.before)} → ${chartTypeName(row.after)}`;
+    return detail;
+  });
+}
 
 type NestedCollectionKey = "fields" | "metrics" | "joins";
 
@@ -125,7 +204,7 @@ export function formatValue(value: unknown): string {
 function dashboardItemUpdateDetails(
   before: Record<string, unknown>,
   proposed: Record<string, unknown>,
-): ChangeDetail[] | null {
+): DetailRow[] | null {
   if (typeof proposed.itemId !== "string" || !isRecord(proposed.updates)) {
     return null;
   }
@@ -146,7 +225,7 @@ function nestedUpdateDetails(
   proposed: Record<string, unknown>,
   collectionKey: NestedCollectionKey,
   targetId: unknown,
-): ChangeDetail[] | null {
+): DetailRow[] | null {
   if (!isRecord(proposed.updates)) return null;
   const target = findNestedTarget(before, collectionKey, targetId);
   if (!target) return null;
@@ -196,7 +275,7 @@ function nestedTargetLabel(
 
 function fallbackUpdateDetails(
   proposed: Record<string, unknown>,
-): ChangeDetail[] | null {
+): DetailRow[] | null {
   if (!isRecord(proposed.updates)) return null;
   return Object.entries(proposed.updates).map(([key, after]) => ({
     key,
@@ -268,21 +347,60 @@ function formatMeasureExpression(value: unknown, depth = 0): string | null {
   return null;
 }
 
-/** One list item as a reviewer recognises it: its name, else what it is. */
-function itemLabel(item: IdentifiedItem): string {
+/**
+ * One list item as a reviewer recognises it: its name, else what it is. A
+ * report tile reads as its chart's name, or a note's opening words.
+ */
+function itemLabel(
+  item: IdentifiedItem,
+  names?: ChangeNames,
+  options?: { fallbackId?: boolean },
+): string {
   if (typeof item.name === "string" && item.name) return `“${item.name}”`;
-  if (item.type === "visualization")
-    return `chart ${shortId(item.visualizationId)}`;
+  if (item.type === "visualization") {
+    const id =
+      typeof item.visualizationId === "string"
+        ? item.visualizationId
+        : undefined;
+    const name = id ? names?.visualization?.(id) : undefined;
+    if (name) return `chart “${name}”`;
+    return options?.fallbackId && id ? `chart ${shortId(id)}` : "a chart";
+  }
   if (item.type === "markdown") {
     const preview = textPreview(item.content);
-    return preview ? `text block “${preview}”` : "text block";
+    return preview ? `note “${preview}”` : "a note";
   }
   return shortId(item.id);
 }
 
-/** The label plus what the item is, e.g. a metric's aggregation or a tile's place. */
-function itemSummary(item: IdentifiedItem): string {
-  const parts = [itemLabel(item)];
+/** Where a report tile sits, for the secondary line: "Position (0, 0) · 6×6". */
+function itemPlacement(item: IdentifiedItem): string | undefined {
+  const { x, y, width, height } = item;
+  if (![x, y, width, height].every((n) => typeof n === "number"))
+    return undefined;
+  return `Position (${String(x)}, ${String(y)}) · ${String(width)}×${String(height)}`;
+}
+
+/** A tile whose chart name is unknown keeps its id, quietly, for tracing. */
+function itemMeta(
+  item: IdentifiedItem,
+  names?: ChangeNames,
+): string | undefined {
+  const parts: string[] = [];
+  const placement = itemPlacement(item);
+  if (placement) parts.push(placement);
+  if (
+    item.type === "visualization" &&
+    typeof item.visualizationId === "string" &&
+    !names?.visualization?.(item.visualizationId)
+  )
+    parts.push(`Chart ${shortId(item.visualizationId)}`);
+  return parts.length > 0 ? parts.join(" · ") : undefined;
+}
+
+/** The label plus what the item is, e.g. a metric's aggregation. */
+function itemSummary(item: IdentifiedItem, names?: ChangeNames): string {
+  const parts = [itemLabel(item, names)];
   const expression = formatMeasureExpression(item.expression);
   if (expression) parts.push(`formula: ${expression}`);
   else if (typeof item.aggregation === "string")
@@ -290,11 +408,6 @@ function itemSummary(item: IdentifiedItem): string {
       typeof item.columnName === "string"
         ? `${item.aggregation} of ${item.columnName}`
         : item.aggregation,
-    );
-  const { x, y, width, height } = item;
-  if ([x, y, width, height].every((n) => typeof n === "number"))
-    parts.push(
-      `at (${String(x)}, ${String(y)}), ${String(width)}×${String(height)}`,
     );
   return parts.join(", ");
 }
@@ -313,14 +426,15 @@ function listItemDetails(
   key: string,
   before: unknown,
   after: unknown,
-): ChangeDetail[] | null {
+  names?: ChangeNames,
+): DetailRow[] | null {
   const beforeItems = identifiedItems(before ?? []);
   const afterItems = identifiedItems(after);
   if (!beforeItems || !afterItems) return null;
   const noun = key.endsWith("s") ? key.slice(0, -1) : key;
   const beforeById = new Map(beforeItems.map((item) => [item.id, item]));
   const afterIds = new Set(afterItems.map((item) => item.id));
-  const details: ChangeDetail[] = [];
+  const details: DetailRow[] = [];
   for (const item of afterItems) {
     const previous = beforeById.get(item.id);
     if (!previous) {
@@ -328,20 +442,21 @@ function listItemDetails(
         key: `${noun} added`,
         before: undefined,
         after: item,
-        note: `Added ${itemSummary(item)}`,
+        note: `Added ${itemSummary(item, names)}`,
+        meta: itemMeta(item, names),
       });
       continue;
     }
-    for (const field of new Set([
-      ...Object.keys(previous),
-      ...Object.keys(item),
-    ]))
-      if (!valuesMatch(previous[field], item[field]))
-        details.push({
-          key: `${noun} ${itemLabel(previous)} · ${field}`,
-          before: previous[field],
-          after: item[field],
-        });
+    // A tile already reads as what it holds ("chart “Revenue”"). Keep a short
+    // chart id fallback so field rows stay distinguishable if names are loading.
+    const prefix = key === "items" ? "" : `${noun} `;
+    details.push(
+      ...changedFieldRows(
+        prefix + itemLabel(previous, names, { fallbackId: true }),
+        previous,
+        item,
+      ),
+    );
   }
   for (const item of beforeItems)
     if (!afterIds.has(item.id))
@@ -349,11 +464,29 @@ function listItemDetails(
         key: `${noun} removed`,
         before: item,
         after: undefined,
-        note: `Removed ${itemSummary(item)}`,
+        note: `Removed ${itemSummary(item, names)}`,
+        meta: itemMeta(item, names),
       });
   if (details.length === 0) return null;
-  const moved = orderDetail(noun, beforeItems, afterItems);
+  const moved = orderDetail(noun, beforeItems, afterItems, names);
   return moved ? [...details, moved] : details;
+}
+
+/** One row per field that differs between two versions of an item. */
+function changedFieldRows(
+  label: string,
+  previous: Record<string, unknown>,
+  item: Record<string, unknown>,
+): DetailRow[] {
+  const rows: DetailRow[] = [];
+  for (const field of new Set([...Object.keys(previous), ...Object.keys(item)]))
+    if (!valuesMatch(previous[field], item[field]))
+      rows.push({
+        key: `${label} · ${field}`,
+        before: previous[field],
+        after: item[field],
+      });
+  return rows;
 }
 
 /** A row for the items both lists keep, when their order changed. */
@@ -361,7 +494,8 @@ function orderDetail(
   noun: string,
   beforeItems: IdentifiedItem[],
   afterItems: IdentifiedItem[],
-): ChangeDetail | null {
+  names?: ChangeNames,
+): DetailRow | null {
   const kept = (items: IdentifiedItem[], others: IdentifiedItem[]) => {
     const ids = new Set(others.map((item) => item.id));
     return items.filter((item) => ids.has(item.id));
@@ -370,7 +504,10 @@ function orderDetail(
   const keptAfter = kept(afterItems, beforeItems);
   if (keptBefore.every((item, index) => item.id === keptAfter[index]?.id))
     return null;
-  const order = (items: IdentifiedItem[]) => items.map(itemLabel).join(", ");
+  const order = (items: IdentifiedItem[]) =>
+    items
+      .map((item) => itemLabel(item, names, { fallbackId: true }))
+      .join(", ");
   return {
     key: `${noun} order`,
     before: keptBefore.map((item) => item.id),
@@ -379,7 +516,14 @@ function orderDetail(
   };
 }
 
-export function getChangeDetails(node: PreviewDirectNode): ChangeDetail[] {
+export function getChangeDetails(
+  node: PreviewDirectNode,
+  names?: ChangeNames,
+): ChangeDetail[] {
+  return presentDetails(changeRows(node, names));
+}
+
+function changeRows(node: PreviewDirectNode, names?: ChangeNames): DetailRow[] {
   if (node.before === null || node.change === "noop") return [];
 
   const { before, proposedDefinition: proposed } = node;
@@ -455,7 +599,9 @@ export function getChangeDetails(node: PreviewDirectNode): ChangeDetail[] {
     )
     .flatMap((detail) =>
       SUMMARIZED_LIST_KEYS.has(detail.key)
-        ? (listItemDetails(detail.key, detail.before, detail.after) ?? [detail])
+        ? (listItemDetails(detail.key, detail.before, detail.after, names) ?? [
+            detail,
+          ])
         : [detail],
     );
 }

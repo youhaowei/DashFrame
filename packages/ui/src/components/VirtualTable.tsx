@@ -531,9 +531,11 @@ export function VirtualTable({
 
   // Grid template columns
   // A leading row-number gutter sized to the largest row number.
+  // The gutter is sized in rem, not ch, so the sticky first column's offset
+  // (read in a cell with its own font size) matches the track exactly.
   const rowNumberDigits = Math.max(2, String(virtualRowCount).length);
+  const gutterWidth = `calc(${rowNumberDigits} * 0.5rem + 1rem)`;
   const gridTemplateColumns = useMemo(() => {
-    const gutter = `calc(${rowNumberDigits}ch + 1rem)`;
     const columns = visibleColumns
       .map((col) => {
         const config = configMap.get(col.name);
@@ -542,29 +544,39 @@ export function VirtualTable({
             ? `${config.width}px`
             : config.width;
         }
-        return "minmax(120px, 1fr)";
+        // Wide enough for the header label (to a cap), so a short column
+        // never truncates its own name ("Marketpla…") while the table has
+        // room to scroll sideways.
+        const label = config?.label || col.name;
+        const labelWidth = `calc(${Math.min(label.length, 28)} * 0.45rem + 2rem)`;
+        return `minmax(max(120px, ${labelWidth}), 1fr)`;
       })
       .join(" ");
-    return `${gutter} ${columns}`;
-  }, [visibleColumns, configMap, rowNumberDigits]);
+    // A trailing track keeps the overlay scrollbar off the last column,
+    // where right-aligned numbers would otherwise lose their final digit.
+    return `${gutterWidth} ${columns} 0.5rem`;
+  }, [visibleColumns, configMap, gutterWidth]);
 
   // Styles
   const cellPadding = compact ? "px-2 py-1" : "px-2 py-1.5";
   const fontSize = compact ? "text-[11px]" : "text-xs";
 
+  // Headers stay neutral: a column's origin is a 2px accent bar along its
+  // top edge, and its cells carry only a faint tint of the same accent.
   const highlightHeaderStyles = {
-    primary: "bg-palette-primary text-palette-primary-fg font-semibold",
-    base: "bg-palette-info text-palette-info-fg font-semibold",
-    join: "bg-palette-success text-palette-success-fg font-semibold",
-    both: "bg-palette-warning text-palette-warning-fg font-semibold",
+    primary:
+      "text-neutral-fg font-semibold shadow-[inset_0_2px_0_var(--palette-primary)]",
+    base: "text-neutral-fg shadow-[inset_0_2px_0_var(--table-origin-base)]",
+    join: "text-neutral-fg shadow-[inset_0_2px_0_var(--table-origin-join)]",
+    both: "text-neutral-fg font-semibold shadow-[inset_0_2px_0_var(--table-origin-both)]",
     selected: "bg-neutral-bg-emphasis text-neutral-fg font-semibold",
   };
 
   const highlightCellStyles = {
-    primary: "bg-palette-primary/15",
-    base: "bg-palette-info/10",
-    join: "bg-palette-success/10",
-    both: "bg-palette-warning/10",
+    primary: "bg-palette-primary/[0.06]",
+    base: "bg-table-origin-base/[0.05]",
+    join: "bg-table-origin-join/[0.05]",
+    both: "bg-table-origin-both/[0.06]",
     selected: "bg-neutral-bg-muted",
   };
 
@@ -589,6 +601,7 @@ export function VirtualTable({
         {
           height: heightValue,
           "--virtual-table-height": heightValue,
+          "--virtual-table-gutter": gutterWidth,
         } as React.CSSProperties
       }
     >
@@ -629,7 +642,17 @@ export function VirtualTable({
           )}
           style={{ gridTemplateColumns }}
         >
-          <div aria-hidden="true" />
+          {/* The row-number gutter stays put while columns scroll under it. */}
+          <div
+            aria-hidden="true"
+            className={cn(
+              "sticky left-0 z-10 bg-neutral-bg-muted",
+              // Without a frozen column the gutter is the frozen edge, so it
+              // takes the rule once columns have scrolled beneath it.
+              !stickyFirstColumn &&
+                "border-r border-transparent [[data-overflow-x-start]>*>*>&]:border-neutral-border",
+            )}
+          />
           {visibleColumns.map((col, columnIndex) => {
             const config = configMap.get(col.name);
             const isSticky = stickyFirstColumn && columnIndex === 0;
@@ -651,7 +674,9 @@ export function VirtualTable({
                 type="button"
                 key={col.name}
                 className={cn(
-                  "cursor-pointer overflow-hidden text-left font-medium text-neutral-fg-subtle select-none hover:text-neutral-fg",
+                  // A header scrolled into view (focus, selection) clears the
+                  // overlay scrollbar at the edge.
+                  "scroll-mx-4 cursor-pointer overflow-hidden text-left font-medium text-neutral-fg-subtle select-none hover:text-neutral-fg",
                   "focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:ring-offset-1 focus-visible:outline-none",
                   cellPadding,
                   fontSize,
@@ -662,7 +687,7 @@ export function VirtualTable({
                   // appears once columns have scrolled beneath (root > viewport
                   // > header > cell), so the frozen edge is legible.
                   isSticky &&
-                    "sticky left-0 z-10 border-r border-transparent bg-neutral-bg-muted transition-colors duration-150 motion-reduce:transition-none [[data-overflow-x-start]>*>*>&]:border-neutral-border",
+                    "sticky left-(--virtual-table-gutter) z-10 border-r border-transparent bg-neutral-bg-muted transition-colors duration-150 motion-reduce:transition-none [[data-overflow-x-start]>*>*>&]:border-neutral-border",
                   isHighlighted && highlightHeaderStyles[highlightVariant],
                 )}
                 // A host that handles header clicks decides what they do, so
@@ -757,7 +782,12 @@ export function VirtualTable({
                   className={cn(
                     cellPadding,
                     fontSize,
-                    "pr-1.5 text-right text-neutral-fg-subtle/60 tabular-nums",
+                    // Opaque, repeating the row's fill, so cells scrolling
+                    // sideways pass under the row number instead of over it.
+                    "sticky left-0 z-[2] rounded-l bg-neutral-bg pr-1.5 text-right text-neutral-fg-subtle tabular-nums transition-colors duration-150 group-hover:bg-neutral-bg-muted motion-reduce:transition-none",
+                    virtualRow.index % 2 === 1 && "bg-neutral-bg-subtle",
+                    !stickyFirstColumn &&
+                      "border-r border-transparent [[data-overflow-x-start]>*>*>*>&]:border-neutral-border",
                   )}
                 >
                   {virtualRow.index + 1}
@@ -817,7 +847,7 @@ export function VirtualTable({
                     <div
                       key={col.name}
                       className={cn(
-                        "sticky left-0 z-[1] rounded-l border-r border-transparent bg-neutral-bg transition-colors duration-150 group-hover:bg-neutral-bg-muted motion-reduce:transition-none [[data-overflow-x-start]>*>*>*>&]:border-neutral-border",
+                        "sticky left-(--virtual-table-gutter) z-[1] border-r border-transparent bg-neutral-bg transition-colors duration-150 group-hover:bg-neutral-bg-muted motion-reduce:transition-none [[data-overflow-x-start]>*>*>*>&]:border-neutral-border",
                         virtualRow.index % 2 === 1 && "bg-neutral-bg-subtle",
                       )}
                     >

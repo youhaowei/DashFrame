@@ -56,7 +56,8 @@ export function DataPickerModal({
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
-        <DataPickerContent {...pickerProps} onCancel={onClose} />
+        {/* The dialog's own close button dismisses it; no second Cancel. */}
+        <DataPickerContent {...pickerProps} />
       </DialogContent>
     </Dialog>
   );

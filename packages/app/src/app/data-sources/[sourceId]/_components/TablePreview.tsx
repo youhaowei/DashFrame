@@ -5,6 +5,8 @@ import {
   type VirtualTableColumnConfig,
 } from "@dashframe/ui";
 import { Button, Spinner, cn } from "@wystack/ui-react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { columnDecimalFormatter } from "@/lib/cell-formatter";
 import { formatColumnValue } from "./ColumnInspector";
 
 export type TablePreviewView = "grid" | "columns";
@@ -189,9 +191,16 @@ export function TablePreview({
   const columns = preview.data.columns ?? [];
   const columnConfigs: VirtualTableColumnConfig[] = columns.map((column) => {
     const field = fieldByColumn.get(column.name);
+    const numeric = (field?.type ?? column.type) === "number";
+    const format = numeric
+      ? columnDecimalFormatter(rows.map((row) => row[column.name]))
+      : undefined;
     return {
       id: column.name,
       label: field?.name,
+      // Numbers read right-aligned with one decimal count per column.
+      ...(numeric ? { align: "right" as const } : {}),
+      ...(format ? { format } : {}),
       hidden: field
         ? !matchingColumns.has(column.name)
         : columnQuery.trim() !== "",
@@ -203,16 +212,57 @@ export function TablePreview({
   });
 
   return (
-    <VirtualTable
-      rows={rows}
-      columns={columns}
-      columnConfigs={columnConfigs}
-      height="100%"
-      className="h-full"
-      onHeaderClick={(columnName) => {
-        const field = fieldByColumn.get(columnName);
-        if (field) onSelectField(field.id);
-      }}
-    />
+    <SelectedColumnInView selectedFieldId={selectedFieldId}>
+      <VirtualTable
+        rows={rows}
+        columns={columns}
+        columnConfigs={columnConfigs}
+        height="100%"
+        className="h-full"
+        onHeaderClick={(columnName) => {
+          const field = fieldByColumn.get(columnName);
+          if (field) onSelectField(field.id);
+        }}
+      />
+    </SelectedColumnInView>
+  );
+}
+
+/**
+ * Keeps the selected column on screen. Selecting a column opens the column
+ * pane, which narrows the grid; without this a column near the right edge
+ * (where numbers align) slides out of view as it is selected.
+ */
+function SelectedColumnInView({
+  selectedFieldId,
+  children,
+}: {
+  selectedFieldId: string | null;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = ref.current;
+    // Layout APIs a test DOM may lack; without them there is nothing to keep
+    // in view.
+    if (
+      !root ||
+      selectedFieldId === null ||
+      typeof ResizeObserver === "undefined"
+    )
+      return;
+    // Fires once on observe and again as the pane opening resizes the grid.
+    const observer = new ResizeObserver(() => {
+      root
+        .querySelector('button[aria-pressed="true"]')
+        ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    });
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [selectedFieldId]);
+  return (
+    <div ref={ref} className="h-full">
+      {children}
+    </div>
   );
 }

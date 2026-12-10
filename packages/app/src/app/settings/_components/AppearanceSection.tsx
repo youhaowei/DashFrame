@@ -10,7 +10,10 @@ export function AppearanceSection() {
       title="Appearance"
       description="How DashFrame looks on this device."
     >
-      <ThemePanel isOpen inline />
+      {/* Restyled to Direction A in globals.css (.appearance-panel). */}
+      <div className="appearance-panel">
+        <ThemePanel isOpen inline />
+      </div>
     </SettingsSection>
   );
 }

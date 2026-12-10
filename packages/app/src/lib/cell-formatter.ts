@@ -25,3 +25,44 @@ export function formatCellValue(value: unknown, type: ColumnType): string {
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
 }
+
+/**
+ * A formatter that gives every number in a column the same number of
+ * decimals — the most any of `values` needs once float noise is stripped,
+ * capped at `maxDecimals` — so a column of amounts lines up on its decimal
+ * point (`12.50`, `3.25`, `100.00`). Undefined when every value is whole,
+ * since integers (ids, years, counts) keep their default form.
+ */
+export function columnDecimalFormatter(
+  values: Iterable<unknown>,
+  maxDecimals = 4,
+): ((value: unknown) => string) | undefined {
+  let decimals = 0;
+  for (const value of values) {
+    if (typeof value !== "number" || Number.isInteger(value)) continue;
+    const text = formatNumeric(value);
+    // Exponent forms and non-finite values carry no comparable decimals.
+    if (!/^-?\d+\.\d+$/.test(text)) continue;
+    decimals = Math.max(decimals, text.length - text.indexOf(".") - 1);
+    if (decimals >= maxDecimals) {
+      decimals = maxDecimals;
+      break;
+    }
+  }
+  if (decimals === 0) return undefined;
+  return (value) => {
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      return formatCellValue(value, "number");
+    }
+    const normalized = formatNumeric(value);
+    // Keep scientific notation when the value is exponential or fixed padding
+    // would erase a small nonzero magnitude (e.g. `1e-7` → `0.0000`).
+    if (/[eE]/.test(normalized)) return normalized;
+    const normalizedNumber = Number(normalized);
+    const fixed = Object.is(normalizedNumber, -0)
+      ? (0).toFixed(decimals)
+      : normalizedNumber.toFixed(decimals);
+    if (value !== 0 && Number(fixed) === 0) return normalized;
+    return fixed;
+  };
+}

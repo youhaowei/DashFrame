@@ -622,7 +622,11 @@ describe("DataSourcePageContent — preview and column inspector", () => {
     screen.getByRole("heading", { name: "Column" });
     screen.getByText("North");
     screen.getByText("South");
-    screen.getByText("Unclassified");
+    expect(
+      screen
+        .getByRole("radio", { name: "Unclassified" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
     // Sensitivity is decided in the inspector, not flagged across the grid.
     expect(screen.getAllByText("Unclassified")).toHaveLength(1);
     expect(
@@ -637,7 +641,7 @@ describe("DataSourcePageContent — preview and column inspector", () => {
     fireEvent.click(screen.getByRole("button", { name: "Region" }));
 
     await act(async () =>
-      fireEvent.click(screen.getByRole("button", { name: "Mark safe" })),
+      fireEvent.click(screen.getByRole("radio", { name: "Safe" })),
     );
 
     expect(mockCommitBatch).toHaveBeenCalledWith({

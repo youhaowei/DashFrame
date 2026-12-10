@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { formatCellValue } from "./cell-formatter";
+import { columnDecimalFormatter, formatCellValue } from "./cell-formatter";
 
 describe("formatCellValue", () => {
   // ── date type ─────────────────────────────────────────────────────────────
@@ -41,5 +41,34 @@ describe("formatCellValue", () => {
 
   it("serialises objects as JSON for unknown columns", () => {
     expect(formatCellValue({ a: 1 }, "unknown")).toBe('{"a":1}');
+  });
+});
+
+describe("columnDecimalFormatter", () => {
+  it("pads a column to its widest decimals, ignoring float noise", () => {
+    const format = columnDecimalFormatter([12.5, 3.25, 100, null, 0.1 + 0.2]);
+    expect([12.5, 3.25, 100, 0.30000000000000004].map(format!)).toEqual([
+      "12.50",
+      "3.25",
+      "100.00",
+      "0.30",
+    ]);
+    expect(format!(null)).toBe("—");
+  });
+
+  it("caps the decimals and leaves whole-number columns alone", () => {
+    expect(columnDecimalFormatter([1.234567])!(2)).toBe("2.0000");
+    expect(columnDecimalFormatter([1, 2025, null])).toBeUndefined();
+  });
+
+  it("keeps small nonzero magnitudes instead of padding them to zero", () => {
+    const format = columnDecimalFormatter([1.2345, 1e-7, -1e-7, 0.00001]);
+    expect(format!(1e-7)).toBe("1e-7");
+    expect(format!(-1e-7)).toBe("-1e-7");
+    expect(format!(0.00001)).toBe("0.00001");
+    expect(format!(0)).toBe("0.0000");
+    expect(format!(-0)).toBe("0.0000");
+    // Float noise around a midpoint rounds from the normalized decimal value.
+    expect(format!(1.2344499999999998)).toBe("1.2345");
   });
 });

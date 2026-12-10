@@ -27,7 +27,7 @@ vi.mock("@/app/data-sources/page", () => ({
         Add Source
       </button>
       {addSourceOpen ? (
-        <div role="dialog" aria-label="Add Data Source">
+        <div role="dialog" aria-label="Add data source">
           <button type="button" onClick={() => onAddSourceOpenChange(false)}>
             Close
           </button>
@@ -71,7 +71,7 @@ describe("the data sources route's addSource param", () => {
       } as never),
     );
     expect(
-      await screen.findByRole("dialog", { name: "Add Data Source" }),
+      await screen.findByRole("dialog", { name: "Add data source" }),
     ).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
