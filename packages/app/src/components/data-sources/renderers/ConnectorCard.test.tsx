@@ -2,7 +2,7 @@ import type {
   FileSourceConnector,
   RemoteApiConnector,
 } from "@dashframe/engine";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { ConnectorCard } from "./ConnectorCard";
@@ -60,6 +60,31 @@ describe("ConnectorCard file input", () => {
 
     expect(onFileSelect).toHaveBeenCalledTimes(2);
     expect(onFileSelect).toHaveBeenLastCalledWith(file);
+  });
+
+  it("rejects dropping multiple files with feedback instead of importing only the first", () => {
+    const onFileSelect = vi.fn();
+    const first = new File(["a\n1"], "first.csv", { type: "text/csv" });
+    const second = new File(["b\n2"], "second.csv", { type: "text/csv" });
+
+    render(
+      <ConnectorCard
+        connector={connector}
+        expanded
+        onFileSelect={onFileSelect}
+      />,
+    );
+
+    const dropzone = screen.getByLabelText("Select CSV file").closest("label")!;
+
+    fireEvent.drop(dropzone, { dataTransfer: { files: [first, second] } });
+    expect(onFileSelect).not.toHaveBeenCalled();
+    screen.getByText("Drop one file at a time.");
+
+    fireEvent.drop(dropzone, { dataTransfer: { files: [first] } });
+    expect(onFileSelect).toHaveBeenCalledTimes(1);
+    expect(onFileSelect).toHaveBeenCalledWith(first);
+    expect(screen.queryByText("Drop one file at a time.")).toBeNull();
   });
 });
 

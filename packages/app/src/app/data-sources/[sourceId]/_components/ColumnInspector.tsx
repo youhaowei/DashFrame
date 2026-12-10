@@ -16,7 +16,7 @@ import {
   formatNumeric,
 } from "@dashframe/ui";
 import { Input, Label } from "@wystack/ui-react";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 /**
  * A value as the grid shows it, short enough for a pane row. Dates arrive as
@@ -84,7 +84,10 @@ export interface ColumnInspectorProps {
   sampleValues: string[];
   /** Resolves false when the rename was not saved. */
   onRename: (name: string) => Promise<boolean>;
-  onSetSensitivity: (sensitivity: FieldSensitivity, reasons?: string[]) => void;
+  onSetSensitivity: (
+    sensitivity: FieldSensitivity,
+    reasons?: string[],
+  ) => Promise<void> | void;
 }
 
 /**
@@ -124,19 +127,85 @@ export function ColumnInspector({
     if (!(await onRename(next))) setName(field.name);
   };
 
+  const [pendingSensitivity, setPendingSensitivity] = useState<{
+    fieldId: string;
+    value: FieldSensitivity;
+  } | null>(null);
+  const fieldIdRef = useRef(field.id);
+  const mountedRef = useRef(true);
+  const savingSensitivityRef = useRef(false);
+  const queuedSensitivityRef = useRef<{
+    fieldId: string;
+    value: FieldSensitivity;
+    reasons?: string[];
+  } | null>(null);
+
+  useEffect(() => {
+    fieldIdRef.current = field.id;
+  }, [field.id]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const sensitivity = getFieldSensitivity(field);
+  const activeSensitivity =
+    pendingSensitivity?.fieldId === field.id
+      ? pendingSensitivity.value
+      : sensitivity;
   const suggestedReasons =
-    sensitivity === "unclassified"
+    activeSensitivity === "unclassified"
       ? suggestSensitivityReasons({ name: field.name, analysis })
       : [];
   const sensitivityState =
-    sensitivity === "unclassified" && suggestedReasons.length > 0
+    activeSensitivity === "unclassified" && suggestedReasons.length > 0
       ? "likely"
-      : sensitivity;
+      : activeSensitivity;
   const copy = SENSITIVITY_COPY[sensitivityState];
   let reason: string | undefined;
   if (sensitivityState === "likely") reason = suggestedReasons.join("; ");
-  else if (sensitivity === "sensitive") reason = field.sensitivityReason;
+  else if (activeSensitivity === "sensitive") reason = field.sensitivityReason;
+
+  // Serialize rapid keyboard/click changes so the latest choice is always
+  // persisted rather than dropped while an earlier save is still in flight.
+  const handleSensitivityChange = (next: FieldSensitivity) => {
+    if (next === activeSensitivity) return;
+    const requestFieldId = field.id;
+    const reasons =
+      next === "sensitive" && sensitivityState === "likely"
+        ? suggestedReasons
+        : undefined;
+    setPendingSensitivity({ fieldId: requestFieldId, value: next });
+    queuedSensitivityRef.current = {
+      fieldId: requestFieldId,
+      value: next,
+      reasons,
+    };
+    if (savingSensitivityRef.current) return;
+    savingSensitivityRef.current = true;
+    void (async () => {
+      let lastFieldId = requestFieldId;
+      try {
+        while (queuedSensitivityRef.current) {
+          const req = queuedSensitivityRef.current;
+          queuedSensitivityRef.current = null;
+          if (req.fieldId !== fieldIdRef.current) continue;
+          lastFieldId = req.fieldId;
+          await onSetSensitivity(req.value, req.reasons);
+        }
+      } finally {
+        savingSensitivityRef.current = false;
+        if (mountedRef.current) {
+          setPendingSensitivity((cur) =>
+            cur && cur.fieldId === lastFieldId ? null : cur,
+          );
+        }
+      }
+    })();
+  };
   const range = analysis ? describeRange(analysis) : null;
   const sourceColumn =
     field.columnName && field.columnName !== field.name
@@ -184,18 +253,9 @@ export function ColumnInspector({
               <span className="block space-y-1.5">
                 <SegmentedControl
                   label="Sensitivity"
-                  value={sensitivity}
+                  value={activeSensitivity}
                   options={SENSITIVITY_OPTIONS}
-                  onValueChange={(next) => {
-                    if (next === sensitivity) return;
-                    // Confirming a suggestion keeps the classifier's reasons.
-                    onSetSensitivity(
-                      next,
-                      next === "sensitive" && sensitivityState === "likely"
-                        ? suggestedReasons
-                        : undefined,
-                    );
-                  }}
+                  onValueChange={handleSensitivityChange}
                 />
                 <span className="block text-neutral-fg-subtle">
                   {sensitivityState === "likely" && (

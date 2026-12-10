@@ -102,6 +102,7 @@ export function ConnectorCard({
 
   const Chevron = expanded ? ChevronDownIcon : ChevronRightIcon;
   const [dragging, setDragging] = useState(false);
+  const [dropError, setDropError] = useState<string | null>(null);
 
   return (
     <div
@@ -148,8 +149,14 @@ export function ConnectorCard({
               onDrop={(event) => {
                 event.preventDefault();
                 setDragging(false);
-                const file = event.dataTransfer.files?.[0];
-                if (file && !isLoading) onFileSelect?.(file);
+                const files = event.dataTransfer.files;
+                if (!files || files.length === 0 || isLoading) return;
+                if (files.length > 1) {
+                  setDropError("Drop one file at a time.");
+                  return;
+                }
+                setDropError(null);
+                onFileSelect?.(files[0]!);
               }}
               className={cn(
                 "flex cursor-pointer flex-col items-center justify-center gap-1 rounded-[var(--inner-radius)] border border-dashed px-6 py-7 text-center text-[13px] transition-colors duration-150 has-focus-visible:ring-2 has-focus-visible:ring-palette-primary motion-reduce:transition-none",
@@ -182,6 +189,7 @@ export function ConnectorCard({
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (file) {
+                    setDropError(null);
                     onFileSelect?.(file);
                     e.target.value = "";
                   }
@@ -221,7 +229,9 @@ export function ConnectorCard({
           )}
 
           {/* Submit-level error */}
-          {submitError && <FieldError errors={[{ message: submitError }]} />}
+          {(dropError || submitError) && (
+            <FieldError errors={[{ message: dropError ?? submitError! }]} />
+          )}
         </div>
       )}
     </div>

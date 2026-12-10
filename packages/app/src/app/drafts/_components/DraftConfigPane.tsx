@@ -32,14 +32,15 @@ function Setting({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /**
- * The channel the draft arrived through; it does not name who drove it. A
- * host-API draft without an access key (MCP over loopback, say) cannot be told
- * apart from any other local client, so it is named by its channel only.
+ * The channel the draft arrived through; it does not name who drove it.
+ * - `user`: browser UI or an older local draft written before channel tagging.
+ * - `host`: host API / loopback MCP without a service credential.
+ * - `service`: authenticated MCP / API client (access key or OAuth grant).
  */
 const ORIGIN_COPY: Record<DraftSummary["createdBy"], string> = {
-  user: "This app",
-  host: "MCP or the host API, without an access key",
-  service: "The API, with an access key",
+  user: "This app or an earlier local session",
+  host: "MCP or the host API (local, unauthenticated)",
+  service: "MCP or the API (authenticated client)",
 };
 
 export interface DraftConfigPaneProps {

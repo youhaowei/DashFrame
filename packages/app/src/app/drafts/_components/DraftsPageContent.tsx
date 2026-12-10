@@ -440,31 +440,37 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
           ) : null
         }
       >
-        {/* Collapses by the header's own width, as the source header does. */}
-        <header className="@container flex h-10 shrink-0 items-center gap-1.5 overflow-x-auto px-1 whitespace-nowrap [scrollbar-width:thin] [&>*]:shrink-0 [&>h1]:shrink [&>p]:shrink">
+        {/* Collapses by the header's own width so Publish and pane toggles
+            never clip even when both workbench panes are open at 1024 px. */}
+        <header className="@container flex h-10 min-w-0 shrink-0 items-center gap-1.5 overflow-hidden px-1 whitespace-nowrap [&>*]:shrink-0">
           <WorkbenchPaneToggle
             side="left"
             open={leftOpen}
             paneName="Draft"
             onToggle={toggleLeft}
           />
-          {/* Where the draft sits is in the app bar's breadcrumb. */}
-          <h1
-            title={title}
-            className="min-w-0 truncate px-1 text-[13px] font-semibold text-neutral-fg"
-          >
-            {title}
-          </h1>
-          {/* The draft at a glance, beside its first step's title. The count
-              stays whole; the title, then the kinds, give way first. */}
-          {summary && (
-            <span className="text-xs text-neutral-fg-subtle tabular-nums">
-              {summary.count}
-            </span>
-          )}
-          <p className="min-w-0 flex-1 truncate text-xs text-neutral-fg-subtle">
-            {summary?.across && `across ${summary.across}`}
-          </p>
+          <div className="flex min-w-0 flex-1 shrink items-center gap-1.5 overflow-hidden">
+            {/* Where the draft sits is in the app bar's breadcrumb. */}
+            <h1
+              title={title}
+              className="min-w-0 truncate px-1 text-[13px] font-semibold text-neutral-fg"
+            >
+              {title}
+            </h1>
+            {/* The draft at a glance, beside its first step's title. When the
+                header narrows below 380 px (both panes open at 1024 px), the
+                summary gives way before actions or the title disappear. */}
+            {summary && (
+              <span className="hidden shrink-0 text-xs text-neutral-fg-subtle tabular-nums @[380px]:inline">
+                {summary.count}
+              </span>
+            )}
+            {summary?.across && (
+              <p className="hidden min-w-0 flex-1 truncate text-xs text-neutral-fg-subtle @[480px]:block">
+                {`across ${summary.across}`}
+              </p>
+            )}
+          </div>
           <Button
             size="sm"
             icon={CheckIcon}

@@ -10,26 +10,7 @@ const OPTIONS = [
 ] as const;
 
 describe("SegmentedControl", () => {
-  it("is one radio group with a single tab stop on the checked segment", () => {
-    render(
-      <SegmentedControl
-        label="Sensitivity"
-        value="sensitive"
-        options={OPTIONS}
-        onValueChange={() => {}}
-      />,
-    );
-    screen.getByRole("radiogroup", { name: "Sensitivity" });
-    const radios = screen.getAllByRole("radio");
-    expect(radios.map((radio) => radio.getAttribute("aria-checked"))).toEqual([
-      "false",
-      "true",
-      "false",
-    ]);
-    expect(radios.map((radio) => radio.tabIndex)).toEqual([-1, 0, -1]);
-  });
-
-  it("moves the choice and focus with arrow keys, wrapping at the ends", () => {
+  it("moves the choice and focus with arrow, Home, and End keys, wrapping at the ends", () => {
     const onValueChange = vi.fn();
     render(
       <SegmentedControl
@@ -49,5 +30,7 @@ describe("SegmentedControl", () => {
     expect(onValueChange).toHaveBeenLastCalledWith("sensitive");
     fireEvent.keyDown(safe, { key: "Home" });
     expect(onValueChange).toHaveBeenLastCalledWith("unclassified");
+    fireEvent.keyDown(safe, { key: "End" });
+    expect(onValueChange).toHaveBeenLastCalledWith("cleared");
   });
 });

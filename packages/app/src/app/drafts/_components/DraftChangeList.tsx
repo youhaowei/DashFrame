@@ -101,14 +101,21 @@ export function DraftChangeList({
             <li
               key={change.key}
               // The whole card reads as selected, fix control included: a
-              // deeper tonal fill with a slim accent on its leading edge.
+              // deeper tonal fill with a crisp straight accent bar on its
+              // leading edge (avoids rounded-corner inset shadow curl).
               className={cn(
-                "rounded-[var(--inner-radius)] transition-[background-color,box-shadow] duration-150 motion-reduce:transition-none",
+                "relative overflow-hidden rounded-[var(--inner-radius)] transition-colors duration-150 motion-reduce:transition-none",
                 change.key === selectedKey
-                  ? "bg-neutral-bg-muted shadow-[inset_2px_0_0_var(--palette-primary)] dark:bg-neutral-fg/[0.08]"
+                  ? "bg-neutral-bg-muted dark:bg-neutral-fg/[0.08]"
                   : "bg-neutral-bg-subtle hover:bg-neutral-bg-muted dark:bg-neutral-fg/[0.035] dark:hover:bg-neutral-fg/[0.06]",
               )}
             >
+              {change.key === selectedKey && (
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute inset-y-2 left-0 w-0.5 rounded-full bg-palette-primary"
+                />
+              )}
               <ChangeButton
                 change={change}
                 selected={change.key === selectedKey}

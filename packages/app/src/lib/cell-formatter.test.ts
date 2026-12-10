@@ -60,4 +60,13 @@ describe("columnDecimalFormatter", () => {
     expect(columnDecimalFormatter([1.234567])!(2)).toBe("2.0000");
     expect(columnDecimalFormatter([1, 2025, null])).toBeUndefined();
   });
+
+  it("keeps small nonzero magnitudes instead of padding them to zero", () => {
+    const format = columnDecimalFormatter([1.2345, 1e-7, -1e-7, 0.00001]);
+    expect(format!(1e-7)).toBe("1e-7");
+    expect(format!(-1e-7)).toBe("-1e-7");
+    expect(format!(0.00001)).toBe("0.00001");
+    expect(format!(0)).toBe("0.0000");
+    expect(format!(-0)).toBe("0.0000");
+  });
 });

@@ -396,7 +396,7 @@ describe("DraftsPageContent — panes", () => {
     render(<Page />);
 
     screen.getByRole("heading", { name: "Draft" });
-    screen.getByText("The API, with an access key");
+    screen.getByText("MCP or the API (authenticated client)");
     screen.getByText("1 value to fill in");
     // The header counts the cards the centre lists; the pane, the steps
     // behind them.
