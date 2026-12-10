@@ -2,7 +2,10 @@ import { useMutation } from "convex/react";
 import { queryStatus } from "@/data/query-status";
 import { useArtifactList } from "@/data/artifact-lists";
 import { useDataFramePagination } from "@/hooks/useDataFramePagination";
-import { resolveInsightAvailableFields } from "@/lib/insights/compute-combined-fields";
+import {
+  resolveInsightAuthoringTable,
+  resolveInsightAvailableFields,
+} from "@/lib/insights/compute-combined-fields";
 import {
   resolveInsightSourceDataTable,
   useInsightPagination,
@@ -49,6 +52,7 @@ import {
 import {
   buildJoinPreviewColumnConfigs,
   buildJoinSourceColumnConfigs,
+  resolveActiveJoinField,
 } from "./join-preview-columns";
 import { runJoinSubmit } from "./join-preview-run";
 
@@ -126,6 +130,21 @@ export function resolveJoinLeftFields(
     allDataTables,
     allInsights,
   ).filter((field) => !field.name.startsWith("_"));
+}
+
+/** Fields belonging to the exact frame shown in the Left Source preview grid. */
+export function resolveJoinLeftPreviewFields(
+  insight: Insight,
+  allDataTables: DataTable[],
+  allInsights: Insight[],
+): Field[] {
+  return (
+    resolveInsightAuthoringTable(
+      insight,
+      allDataTables,
+      allInsights,
+    )?.fields.filter((field) => !field.name.startsWith("_")) ?? []
+  );
 }
 
 export function resolveJoinImmediateSourceInsight(
@@ -250,33 +269,45 @@ export default function JoinConfigureContent({
         : [],
     [allDataTables, allInsights, insight],
   );
+  const leftPreviewFields = useMemo(
+    () =>
+      insight
+        ? resolveJoinLeftPreviewFields(
+            insight,
+            allDataTables ?? [],
+            allInsights ?? [],
+          )
+        : [],
+    [allDataTables, allInsights, insight],
+  );
 
   const joinFields = useMemo(
     () => joinTable?.fields?.filter((f) => !f.name.startsWith("_")) ?? [],
     [joinTable],
   );
 
+  const selectedLeftField = useMemo(
+    () => resolveActiveJoinField(leftFieldId, baseFields),
+    [baseFields, leftFieldId],
+  );
+  const selectedRightField = useMemo(
+    () => resolveActiveJoinField(rightFieldId, joinFields),
+    [joinFields, rightFieldId],
+  );
+  const activeLeftFieldId = selectedLeftField?.id ?? null;
+  const activeRightFieldId = selectedRightField?.id ?? null;
+
   const previewInsight = useMemo<Insight | null>(() => {
-    if (!insight || !joinTable || !leftFieldId || !rightFieldId) return null;
-    const leftField = baseFields.find((field) => field.id === leftFieldId);
-    const rightField = joinFields.find((field) => field.id === rightFieldId);
-    if (!leftField || !rightField) return null;
+    if (!insight || !joinTable || !selectedLeftField || !selectedRightField)
+      return null;
     return buildJoinPreviewInsight(
       insight as Insight,
       joinTable,
-      leftField,
-      rightField,
+      selectedLeftField,
+      selectedRightField,
       joinType,
     );
-  }, [
-    baseFields,
-    insight,
-    joinFields,
-    joinTable,
-    joinType,
-    leftFieldId,
-    rightFieldId,
-  ]);
+  }, [insight, joinTable, joinType, selectedLeftField, selectedRightField]);
   const preview = useInsightPagination({
     insight: previewInsight,
     showModelPreview: true,
@@ -323,37 +354,53 @@ export default function JoinConfigureContent({
   // Not a hard block — just surfaces a non-blocking warning so the user knows
   // they are adding a redundant join rather than a different-key one.
   const isExactDuplicate = useMemo(() => {
-    if (!leftFieldId || !rightFieldId || existingJoinsToThisTable.length === 0)
+    if (
+      !selectedLeftField ||
+      !selectedRightField ||
+      existingJoinsToThisTable.length === 0
+    )
       return false;
-    const leftField = baseFields.find((f) => f.id === leftFieldId);
-    const rightField = joinFields.find((f) => f.id === rightFieldId);
-    if (!leftField || !rightField) return false;
-    const leftKey = leftField.columnName ?? leftField.name;
-    const rightKey = rightField.columnName ?? rightField.name;
+    const leftKey = selectedLeftField.columnName ?? selectedLeftField.name;
+    const rightKey = selectedRightField.columnName ?? selectedRightField.name;
     return isExactDuplicateJoin(existingJoinsToThisTable, {
       leftKey,
       rightKey,
       type: toConfigType(joinType),
     });
   }, [
-    leftFieldId,
-    rightFieldId,
+    selectedLeftField,
+    selectedRightField,
     existingJoinsToThisTable,
-    baseFields,
-    joinFields,
     joinType,
     toConfigType,
   ]);
 
+  const tableNamesById = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const table of allDataTables ?? []) {
+      names.set(table.id, table.name);
+    }
+    if (immediateSourceInsight) {
+      names.set(immediateSourceInsight.id, immediateSourceInsight.name);
+    }
+    return names;
+  }, [allDataTables, immediateSourceInsight]);
+
   // Source previews: readable headers, formatted cells, selected key highlighted
   const baseColumnConfigs = useMemo(
-    () => buildJoinSourceColumnConfigs(baseFields, leftColumns, leftFieldId),
-    [baseFields, leftColumns, leftFieldId],
+    () =>
+      buildJoinSourceColumnConfigs(
+        leftPreviewFields,
+        leftColumns,
+        activeLeftFieldId,
+      ),
+    [leftPreviewFields, leftColumns, activeLeftFieldId],
   );
 
   const joinColumnConfigs = useMemo(
-    () => buildJoinSourceColumnConfigs(joinFields, joinColumns, rightFieldId),
-    [joinFields, joinColumns, rightFieldId],
+    () =>
+      buildJoinSourceColumnConfigs(joinFields, joinColumns, activeRightFieldId),
+    [joinFields, joinColumns, activeRightFieldId],
   );
 
   // Preview result: field names for SQL aliases, base vs join highlights
@@ -367,6 +414,7 @@ export default function JoinConfigureContent({
             displayNames: preview.columnDisplayNames,
             leftSourceName,
             joinTableName: joinTable?.name ?? "Join table",
+            tableNamesById,
           })
         : [],
     [
@@ -376,6 +424,7 @@ export default function JoinConfigureContent({
       leftSourceName,
       preview.columnDisplayNames,
       previewResult,
+      tableNamesById,
     ],
   );
 
@@ -572,7 +621,7 @@ export default function JoinConfigureContent({
     );
   }
 
-  const canJoin = leftFieldId && rightFieldId;
+  const canJoin = Boolean(selectedLeftField && selectedRightField);
 
   return (
     <div className="flex h-full flex-col bg-neutral-bg">
@@ -622,10 +671,10 @@ export default function JoinConfigureContent({
               totalCount={leftTotalCount}
               isReady={isLeftReady}
               onFetchData={fetchLeftData}
-              fields={baseFields}
+              fields={leftPreviewFields}
               columnConfigs={baseColumnConfigs}
               onHeaderClick={(colName) => {
-                const field = baseFields.find(
+                const field = leftPreviewFields.find(
                   (f) => (f.columnName ?? f.name) === colName,
                 );
                 if (field) setLeftFieldId(field.id);
@@ -736,7 +785,7 @@ export default function JoinConfigureContent({
                     <Label htmlFor="left-column">Left source column</Label>
                     <Select
                       items={leftFieldItems}
-                      value={leftFieldId ?? ""}
+                      value={activeLeftFieldId ?? ""}
                       onValueChange={(value) => setLeftFieldId(value || null)}
                     >
                       <SelectTrigger id="left-column">
@@ -759,7 +808,7 @@ export default function JoinConfigureContent({
                     <Label htmlFor="right-column">Join table column</Label>
                     <Select
                       items={rightFieldItems}
-                      value={rightFieldId ?? ""}
+                      value={activeRightFieldId ?? ""}
                       onValueChange={(value) => setRightFieldId(value || null)}
                     >
                       <SelectTrigger id="right-column">

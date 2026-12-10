@@ -6,6 +6,7 @@ import { joinTableConfigurationLink } from "@/components/visualizations/join-nav
 import {
   buildJoinPreviewColumnConfigs,
   buildJoinSourceColumnConfigs,
+  resolveActiveJoinField,
 } from "./join-preview-columns";
 
 import {
@@ -14,6 +15,7 @@ import {
   joinReturnLink,
   resolveJoinImmediateSourceInsight,
   resolveJoinLeftFields,
+  resolveJoinLeftPreviewFields,
 } from "./JoinConfigureContent";
 
 const baseTableId = "10000000-0000-4000-8000-000000000001" as UUID;
@@ -181,7 +183,7 @@ describe("join preview columns", () => {
   );
   const epoch = Date.UTC(2026, 9, 5);
 
-  it("labels source headers by field name and formats cells by type", () => {
+  it("labels source headers by field name and formats only date cells", () => {
     const configs = buildJoinSourceColumnConfigs(
       [{ ...opened, columnName: "opened_date" }, churned],
       [{ name: "opened_date", type: "date" }, { name: "Churned" }],
@@ -195,35 +197,158 @@ describe("join preview columns", () => {
     });
     expect(byId.get("opened_date")?.format?.(epoch)).toBe("Oct 5, 2026");
     expect(byId.get("opened_date")?.format?.(null)).toBe("—");
-    expect(byId.get("Churned")?.format?.(1)).toBe("1");
+    expect(byId.get("Churned")?.format).toBeUndefined();
     expect(byId.get("Churned")).not.toHaveProperty("highlight");
   });
 
-  it("resolves result aliases to names and qualifies names both sides share", () => {
-    const alias = fieldIdToColumnAlias;
-    const configs = buildJoinPreviewColumnConfigs({
-      columns: [
-        { name: alias(basePlan.id), type: "string" },
-        { name: alias(churned.id), type: "number" },
-        { name: alias(joinPlan.id), type: "string" },
-        { name: `${alias(opened.id)}_j1`, type: "date" },
+  it("keeps prior-join fields out of the Left Source preview header configs", () => {
+    const rootStatus = {
+      ...field(
+        "20000000-0000-4000-8000-000000000010",
+        baseTableId,
+        "Ticket Status",
+        "string",
+      ),
+      columnName: "status",
+    };
+    const priorStatus = {
+      ...field(
+        "20000000-0000-4000-8000-000000000011",
+        joinTableId,
+        "Account Status",
+        "string",
+      ),
+      columnName: "status",
+    };
+    const rootTable = {
+      id: baseTableId,
+      name: "tickets",
+      fields: [leftField, rootStatus],
+    } as DataTable;
+    const priorTable = {
+      id: joinTableId,
+      name: "accounts",
+      fields: [rightField, priorStatus],
+    } as DataTable;
+    const joinedInsight = {
+      ...insight,
+      joins: [
+        {
+          type: "left",
+          rightTableId: joinTableId,
+          leftKey: "account_id",
+          rightKey: "id",
+        },
       ],
-      baseFields: [basePlan, churned],
-      joinFields: [joinPlan, opened],
+    } as Insight;
+
+    const previewFields = resolveJoinLeftPreviewFields(
+      joinedInsight,
+      [rootTable, priorTable],
+      [joinedInsight],
+    );
+    const configs = buildJoinSourceColumnConfigs(
+      previewFields,
+      [{ name: "status", type: "string" }],
+      rootStatus.id,
+    );
+    const byId = new Map(configs.map((config) => [config.id, config]));
+
+    expect(byId.get("status")).toMatchObject({
+      label: "Ticket Status",
+      highlight: true,
+    });
+  });
+
+  it("qualifies duplicate result headers by table provenance and preserves repeat-join labels", () => {
+    const alias = fieldIdToColumnAlias;
+    const usersTableId = "10000000-0000-4000-8000-000000000009" as UUID;
+    const ticketStatus = field(
+      "20000000-0000-4000-8000-000000000020",
+      baseTableId,
+      "Status",
+      "string",
+    );
+    const accountStatus = field(
+      "20000000-0000-4000-8000-000000000021",
+      joinTableId,
+      "Status",
+      "string",
+    );
+    const userStatus = field(
+      "20000000-0000-4000-8000-000000000022",
+      usersTableId,
+      "Status",
+      "string",
+    );
+
+    const multiHop = buildJoinPreviewColumnConfigs({
+      columns: [
+        { name: alias(ticketStatus.id), type: "string" },
+        { name: alias(accountStatus.id), type: "string" },
+        { name: alias(userStatus.id), type: "string" },
+        { name: alias(churned.id), type: "number" },
+      ],
+      baseFields: [ticketStatus, accountStatus, churned],
+      joinFields: [userStatus],
       displayNames: { [alias(churned.id)]: alias(churned.id) },
-      leftSourceName: "support_tickets",
-      joinTableName: "saas_subscriptions",
+      leftSourceName: "tickets",
+      joinTableName: "users",
+      tableNamesById: new Map([
+        [baseTableId, "tickets"],
+        [joinTableId, "accounts"],
+        [usersTableId, "users"],
+      ]),
     });
 
     expect(
-      configs.map(({ label, highlight }) => ({ label, highlight })),
+      multiHop.map(({ label, highlight }) => ({ label, highlight })),
+    ).toEqual([
+      { label: "Status (tickets)", highlight: "base" },
+      { label: "Status (accounts)", highlight: "base" },
+      { label: "Status (users)", highlight: "join" },
+      { label: "Churned", highlight: "base" },
+    ]);
+    expect(multiHop[3]?.format).toBeUndefined();
+
+    const repeatJoin = buildJoinPreviewColumnConfigs({
+      columns: [
+        { name: alias(basePlan.id), type: "string" },
+        { name: alias(opened.id), type: "date" },
+        { name: `${alias(joinPlan.id)}_j1`, type: "string" },
+        { name: `${alias(opened.id)}_j1`, type: "date" },
+      ],
+      baseFields: [basePlan, opened],
+      joinFields: [joinPlan, opened],
+      displayNames: {
+        [alias(opened.id)]: "OpenedDate (by creator_id)",
+        [`${alias(opened.id)}_j1`]: "OpenedDate (by approver_id)",
+      },
+      leftSourceName: "support_tickets",
+      joinTableName: "saas_subscriptions",
+      tableNamesById: new Map([
+        [baseTableId, "support_tickets"],
+        [joinTableId, "saas_subscriptions"],
+      ]),
+    });
+
+    expect(
+      repeatJoin.map(({ label, highlight }) => ({ label, highlight })),
     ).toEqual([
       { label: "Plan (support_tickets)", highlight: "base" },
-      { label: "Churned", highlight: "base" },
+      { label: "OpenedDate (by creator_id)", highlight: "base" },
       { label: "Plan (saas_subscriptions)", highlight: "join" },
-      { label: "OpenedDate", highlight: "join" },
+      { label: "OpenedDate (by approver_id)", highlight: "join" },
     ]);
-    expect(configs[1]?.format?.(0)).toBe("0");
-    expect(configs[3]?.format?.(epoch)).toBe("Oct 5, 2026");
+    expect(repeatJoin[1]?.format?.(epoch)).toBe("Oct 5, 2026");
+    expect(repeatJoin[3]?.format?.(epoch)).toBe("Oct 5, 2026");
+  });
+
+  it("drops a stale join-key selection when the target table changes", () => {
+    expect(resolveActiveJoinField(basePlan.id, [basePlan, churned])).toBe(
+      basePlan,
+    );
+    expect(resolveActiveJoinField(joinPlan.id, [basePlan, churned])).toBeNull();
+    expect(resolveActiveJoinField(null, [basePlan])).toBeNull();
   });
 });

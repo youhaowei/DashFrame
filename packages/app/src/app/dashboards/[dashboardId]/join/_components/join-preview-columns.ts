@@ -20,9 +20,18 @@ function columnTypeOf(
 }
 
 function formatterFor(type: ColumnType | undefined) {
-  return type === undefined
-    ? undefined
-    : (value: unknown) => formatCellValue(value, type);
+  return type === "date"
+    ? (value: unknown) => formatCellValue(value, type)
+    : undefined;
+}
+
+/** Keeps a controlled join-key selection valid against the current field list. */
+export function resolveActiveJoinField(
+  fieldId: string | null,
+  fields: readonly Field[],
+): Field | null {
+  if (!fieldId) return null;
+  return fields.find((field) => field.id === fieldId) ?? null;
 }
 
 /**
@@ -66,6 +75,7 @@ export function buildJoinPreviewColumnConfigs({
   displayNames,
   leftSourceName,
   joinTableName,
+  tableNamesById,
 }: {
   columns: readonly VirtualTableColumn[];
   baseFields: readonly Field[];
@@ -73,6 +83,7 @@ export function buildJoinPreviewColumnConfigs({
   displayNames: Readonly<Record<string, string>>;
   leftSourceName: string;
   joinTableName: string;
+  tableNamesById?: ReadonlyMap<string, string>;
 }): VirtualTableColumnConfig[] {
   const baseByAlias = new Map(
     baseFields.map((field) => [fieldIdToColumnAlias(field.id), field]),
@@ -102,20 +113,20 @@ export function buildJoinPreviewColumnConfigs({
     return { column, field, origin, label };
   });
 
-  const originsByLabel = new Map<string, Set<PreviewOrigin>>();
+  const labelCounts = new Map<string, number>();
   for (const { label, origin } of resolved) {
     if (!origin) continue;
-    const origins = originsByLabel.get(label) ?? new Set<PreviewOrigin>();
-    origins.add(origin);
-    originsByLabel.set(label, origins);
+    labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
   }
 
   return resolved.map(({ column, field, origin, label }) => {
-    const shared = origin && (originsByLabel.get(label)?.size ?? 0) > 1;
-    const sideName = origin === "base" ? leftSourceName : joinTableName;
+    const duplicated = Boolean(origin) && (labelCounts.get(label) ?? 0) > 1;
+    const sourceName =
+      (field?.tableId ? tableNamesById?.get(field.tableId) : undefined) ??
+      (origin === "base" ? leftSourceName : joinTableName);
     return {
       id: column.name,
-      label: shared ? `${label} (${sideName})` : label,
+      label: duplicated ? `${label} (${sourceName})` : label,
       format: formatterFor(columnTypeOf(column.type, field)),
       ...(origin ? { highlight: origin } : {}),
     };
