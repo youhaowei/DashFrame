@@ -15,6 +15,51 @@ import { DashboardItem } from "./DashboardItem";
 
 const ResponsiveGridLayout = WidthProvider(Responsive);
 
+/**
+ * Breakpoints on the grid's own width, not the window's. A report pane at a
+ * 1280px laptop window is about 960px wide and must keep the author's
+ * 12-column layout; narrower panes halve it, then stack.
+ */
+export const REPORT_GRID_BREAKPOINTS = { lg: 880, md: 560, sm: 0 } as const;
+export const REPORT_GRID_COLS = { lg: 12, md: 6, sm: 1 } as const;
+
+type GridItem = Pick<
+  Dashboard["items"][number],
+  "id" | "x" | "y" | "width" | "height"
+>;
+
+/**
+ * The author's 12-column layout and its narrower projections. The 6-column
+ * projection halves each tile's span with the same rounding on both edges,
+ * so tiles side by side stay side by side and never overlap; the single
+ * column stacks tiles in reading order.
+ */
+export function projectReportLayouts(items: readonly GridItem[]) {
+  const lg = items.map((item) => ({
+    i: item.id,
+    x: item.x,
+    y: item.y,
+    w: item.width,
+    h: item.height,
+    minW: 2,
+    minH: 2,
+  }));
+  const md = lg.map((item) => {
+    const x = Math.round(item.x / 2);
+    const end = Math.round((item.x + item.w) / 2);
+    return { ...item, x, w: Math.max(1, end - x), minW: 1 };
+  });
+  let y = 0;
+  const sm = [...lg]
+    .sort((a, b) => a.y - b.y || a.x - b.x)
+    .map((item) => {
+      const stacked = { ...item, x: 0, y, w: 1, minW: 1 };
+      y += item.h;
+      return stacked;
+    });
+  return { lg, md, sm };
+}
+
 interface DashboardGridProps {
   dashboard: Dashboard;
   isEditable: boolean;
@@ -40,55 +85,13 @@ export function DashboardGrid({
   const commitBatch = useMutation(api.app.commitBatch);
   const [activeBreakpoint, setActiveBreakpoint] = useState("lg");
 
-  const layouts = useMemo(() => {
-    // Base layout from stored positions (designed for lg: 12 cols)
-    const lgLayout = dashboard.items.map((item) => ({
-      i: item.id,
-      x: item.x,
-      y: item.y,
-      w: item.width,
-      h: item.height,
-      minW: 2,
-      minH: 2,
-    }));
-
-    // Scale layouts for smaller breakpoints to prevent overflow
-    // md: 10 cols - slight scale down
-    const mdLayout = lgLayout.map((item) => ({
-      ...item,
-      x: Math.min(item.x, 10 - Math.min(item.w, 10)),
-      w: Math.min(item.w, 10),
-    }));
-
-    // sm: 6 cols - items stack more vertically
-    const smLayout = lgLayout.map((item) => ({
-      ...item,
-      x: 0,
-      w: Math.min(item.w, 6),
-    }));
-
-    // xs: 4 cols - full width items
-    const xsLayout = lgLayout.map((item) => ({
-      ...item,
-      x: 0,
-      w: Math.min(item.w, 4),
-    }));
-
-    // xxs: 2 cols - single column stacked layout
-    const xxsLayout = lgLayout.map((item) => ({
-      ...item,
-      x: 0,
-      w: 2,
-    }));
-
-    return {
-      lg: lgLayout,
-      md: mdLayout,
-      sm: smLayout,
-      xs: xsLayout,
-      xxs: xxsLayout,
-    };
-  }, [dashboard.items]);
+  const layouts = useMemo(
+    () => projectReportLayouts(dashboard.items),
+    [dashboard.items],
+  );
+  // The author's layout is edited only at full width; narrower projections
+  // are read-only, so they offer no drag or resize affordance.
+  const canArrange = isEditable && activeBreakpoint === "lg";
 
   const persistCanonicalLayout = useCallback(
     (currentLayout: Layout[]) => {
@@ -155,51 +158,56 @@ export function DashboardGrid({
   }, [dashboard.controls, dashboard.items, controlTransientValues]);
 
   return (
-    <ResponsiveGridLayout
-      layouts={layouts}
-      breakpoints={{ lg: 1200, md: 996, sm: 768, xs: 480, xxs: 0 }}
-      cols={{ lg: 12, md: 10, sm: 6, xs: 4, xxs: 2 }}
-      rowHeight={60}
-      isDraggable={isEditable && activeBreakpoint === "lg"}
-      isResizable={isEditable && activeBreakpoint === "lg"}
-      draggableHandle=".grid-drag-handle"
-      onBreakpointChange={setActiveBreakpoint}
-      onDragStop={persistCanonicalLayout}
-      onResizeStop={persistCanonicalLayout}
-      margin={[16, 16]}
-      resizeHandle={
-        isEditable ? (
-          <div className="absolute -right-2 -bottom-2 z-50 flex h-6 w-6 cursor-se-resize items-center justify-center text-neutral-fg-subtle/40 transition-colors hover:text-neutral-fg-subtle">
-            <svg
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-            >
-              <path
-                d="M20 8C20 14.6274 14.6274 20 8 20"
-                stroke="currentColor"
-                strokeWidth="3"
-                strokeLinecap="round"
-              />
-            </svg>
+    <>
+      {isEditable && !canArrange && (
+        <p className="px-2.5 pt-1 text-xs text-neutral-fg-subtle">
+          Widen the window to move or resize items.
+        </p>
+      )}
+      <ResponsiveGridLayout
+        layouts={layouts}
+        breakpoints={REPORT_GRID_BREAKPOINTS}
+        cols={REPORT_GRID_COLS}
+        rowHeight={60}
+        isDraggable={canArrange}
+        isResizable={canArrange}
+        draggableHandle=".grid-drag-handle"
+        onBreakpointChange={setActiveBreakpoint}
+        onDragStop={persistCanonicalLayout}
+        onResizeStop={persistCanonicalLayout}
+        margin={[10, 10]}
+        resizeHandle={
+          canArrange ? (
+            // Tucked inside the tile's rounded corner, shown on hover.
+            <div className="absolute right-0.5 bottom-0.5 z-30 flex h-4 w-4 cursor-se-resize items-end justify-end p-0.5 text-neutral-fg-subtle opacity-0 transition-opacity duration-150 motion-reduce:transition-none [.react-grid-item:hover>&]:opacity-100">
+              <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true">
+                <path
+                  d="M7 1v6H1"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </div>
+          ) : undefined
+        }
+      >
+        {dashboard.items.map((item) => (
+          <div key={item.id}>
+            <DashboardItem
+              item={item}
+              dashboardId={dashboard.id}
+              isEditable={isEditable}
+              effectiveOverrides={effectiveOverridesMap.get(item.id)}
+              controls={dashboard.controls ?? []}
+              onEditChart={onEditChart}
+              canArrange={canArrange}
+            />
           </div>
-        ) : undefined
-      }
-    >
-      {dashboard.items.map((item) => (
-        <div key={item.id}>
-          <DashboardItem
-            item={item}
-            dashboardId={dashboard.id}
-            isEditable={isEditable}
-            effectiveOverrides={effectiveOverridesMap.get(item.id)}
-            controls={dashboard.controls ?? []}
-            onEditChart={onEditChart}
-          />
-        </div>
-      ))}
-    </ResponsiveGridLayout>
+        ))}
+      </ResponsiveGridLayout>
+    </>
   );
 }

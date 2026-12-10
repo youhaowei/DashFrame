@@ -184,7 +184,7 @@ async function openPopover({
     />,
   );
   await user.click(
-    screen.getByRole("button", { name: "Customize cell overrides" }),
+    screen.getByRole("button", { name: "Chart settings on this report" }),
   );
   return user;
 }
@@ -488,7 +488,7 @@ describe("OverridePopover offered controls", () => {
 
   describe("sort", () => {
     const noSort =
-      "This Insight doesn't allow sorting. Change it on the Insight.";
+      "This insight doesn't allow sorting. Change it on the insight.";
 
     it("offers only the removal of a sort the tile ignores, and a disabled Pin when the Insight declares none", async () => {
       await openPopover({
@@ -1013,7 +1013,7 @@ describe("OverridePopover offered controls", () => {
     it("claims nothing while the Insight is still loading", async () => {
       await openPopover({ item: tileWith({ limit: 25 }), loading: true });
 
-      expect(screen.getByText("Cell overrides")).toBeTruthy();
+      expect(screen.getByText("Chart settings on this report")).toBeTruthy();
       expect(screen.queryByText(noChoices)).toBeNull();
       expect(screen.queryByText(chartDeleted)).toBeNull();
       expect(screen.queryByText("Limit")).toBeNull();
@@ -1040,7 +1040,7 @@ describe("OverridePopover offered controls", () => {
         />,
       );
       await user.click(
-        screen.getByRole("button", { name: "Customize cell overrides" }),
+        screen.getByRole("button", { name: "Chart settings on this report" }),
       );
 
       expect(screen.getByText(chartDeleted)).toBeTruthy();

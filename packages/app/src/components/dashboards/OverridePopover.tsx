@@ -216,7 +216,7 @@ export function SortOverrideRow({
         ) : (
           <Button
             label="Pin sort override"
-            variant="ghost"
+            variant="outline"
             size="sm"
             className="h-6 px-1.5 text-xs"
             onClick={() => keyToPin && onChange([keyToPin])}
@@ -358,7 +358,7 @@ export function LimitOverrideRow({
         ) : (
           <Button
             label="Pin row limit"
-            variant="ghost"
+            variant="outline"
             size="sm"
             className="h-6 px-1.5 text-xs"
             onClick={() =>
@@ -438,7 +438,7 @@ function UndeclaredSortRow({
   onReset: () => void;
 }) {
   const reason =
-    "This Insight doesn't allow sorting. Change it on the Insight.";
+    "This insight doesn't allow sorting. Change it on the insight.";
   return held ? (
     <ResetOnlyRow
       name="Sort"
@@ -564,7 +564,7 @@ function TileLimitRow({
 
 function SectionHeading({ children }: { children: ReactNode }) {
   return (
-    <p className="mb-1 text-xs font-medium tracking-wide text-neutral-fg-subtle uppercase">
+    <p className="mb-1 text-xs font-medium text-neutral-fg-subtle">
       {children}
     </p>
   );
@@ -915,7 +915,6 @@ export function OverridePopover({
       key: "sort",
       content: (
         <>
-          <SectionHeading>Sort</SectionHeading>
           <TileSortRow
             offer={offers?.sort ?? "hidden"}
             declared={runtimeControls?.sort !== undefined}
@@ -932,7 +931,6 @@ export function OverridePopover({
       key: "limit",
       content: (
         <>
-          <SectionHeading>Limit</SectionHeading>
           <TileLimitRow
             offer={limitOffer}
             bounds={runtimeControls?.limit}
@@ -949,7 +947,7 @@ export function OverridePopover({
         render={
           <button
             type="button"
-            aria-label="Customize cell overrides"
+            aria-label="Chart settings on this report"
             className={cn(
               "relative flex h-6 w-6 shrink-0 items-center justify-center rounded-md p-0 text-neutral-fg transition-colors hover:bg-neutral-bg/80",
               overridePresent && "text-palette-primary",
@@ -958,7 +956,7 @@ export function OverridePopover({
             <SettingsIcon className="h-3.5 w-3.5" />
             {overridePresent && (
               <span
-                aria-label="This cell has overrides"
+                aria-label="Changed on this report"
                 className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-palette-primary"
               />
             )}
@@ -975,7 +973,7 @@ export function OverridePopover({
         {/* Header */}
         <div className="flex items-center justify-between border-b border-neutral-border px-3 py-2">
           <span className="text-sm font-semibold text-neutral-fg">
-            Cell overrides
+            Chart settings on this report
           </span>
           <span className="flex items-center gap-1.5">
             {overridePresent && (

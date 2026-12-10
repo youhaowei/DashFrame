@@ -5,6 +5,8 @@ import type {
 } from "@dashframe/types";
 import { type CSSProperties, useEffect, useState } from "react";
 
+import { ChartIcon } from "@wystack/ui-react/icons";
+
 import { VisualizationPreview } from "@/components/visualizations/VisualizationPreview";
 import { computeItemOverrides } from "@/lib/dashboards/controls";
 
@@ -79,7 +81,8 @@ function MutedBlock() {
 /**
  * A report's media strip: its real 12-column layout in a 16:10 frame, each
  * chart a live thumbnail and each text block a few muted bars. An empty
- * report draws a dashed frame, the house mark for "choose".
+ * report draws a quiet tonal block with a chart mark: there is nothing to
+ * choose inside the thumbnail, so it does not wear the dashed "choose" mark.
  *
  * Only the top rows are drawn, and only the first charts in reading order
  * are live; the rest render as muted blocks. Charts mount once the tile
@@ -110,8 +113,10 @@ export function ReportMiniature({
       >
         <span
           data-testid="miniature-empty"
-          className="absolute inset-2.5 rounded-md border border-dashed border-neutral-ring"
-        />
+          className="absolute inset-2.5 flex items-center justify-center rounded-md bg-neutral-bg-muted text-neutral-fg-subtle/60"
+        >
+          <ChartIcon className="h-5 w-5" />
+        </span>
       </div>
     );
   }

@@ -1,0 +1,26 @@
+/**
+ * Whether a report tile names the insight its chart came from.
+ *
+ * The "from …" line helps a reader only when it adds something: a name the
+ * author chose that the tile title does not already carry. A title that
+ * contains the insight name repeats it, and an insight still named after its
+ * source table (with or without a de-duplication suffix such as "orders (2)")
+ * exposes an internal default rather than a choice.
+ */
+export function tileProvenance(
+  title: string,
+  insightName: string | undefined,
+  sourceName: string | undefined,
+): string | null {
+  const name = insightName?.trim();
+  if (!name) return null;
+  const normalize = (value: string) => value.trim().toLocaleLowerCase();
+  if (normalize(title).includes(normalize(name))) return null;
+  if (sourceName) {
+    const base = normalize(name)
+      .replace(/\(\d+\)$/, "")
+      .trimEnd();
+    if (base === normalize(sourceName)) return null;
+  }
+  return name;
+}
