@@ -1,11 +1,34 @@
+/* One ordered categorical palette for every chart. Both themes keep the same
+   hue order (blue, orange, aqua, yellow, magenta, green, violet, red) and only
+   step lightness for their surface, so a series keeps its colour when the
+   theme changes. Validated for colour-vision deficiency in both modes.
+   Replace with the shared stdui chart tokens once they adopt this order. */
+:root {
+  --dashframe-series-1: #257de0;
+  --dashframe-series-2: #f47230;
+  --dashframe-series-3: #00b894;
+  --dashframe-series-4: #f2a600;
+  --dashframe-series-5: #ee7fac;
+  --dashframe-series-6: #008a17;
+  --dashframe-series-7: #6a4ce2;
+  --dashframe-series-8: #ec4647;
+}
+
+.dark {
+  --dashframe-series-1: #338ced;
+  --dashframe-series-2: #e76624;
+  --dashframe-series-3: #00a888;
+  --dashframe-series-4: #d28e05;
+  --dashframe-series-5: #e24d8b;
+  --dashframe-series-6: #0aac23;
+  --dashframe-series-7: #9887ef;
+  --dashframe-series-8: #eb6263;
+}
+
 /* Chart roles derive from the shared palette and track light/dark tokens. */
 .dashframe-chart {
   --dashframe-chart-grid: var(--neutral-border);
-  --dashframe-chart-accent: color-mix(
-    in oklab,
-    var(--palette-info) 72%,
-    var(--neutral-fg-subtle)
-  );
+  --dashframe-chart-accent: var(--dashframe-series-1);
 }
 
 .dashframe-chart svg {
@@ -15,7 +38,13 @@
 .dashframe-chart [aria-label="x-grid"],
 .dashframe-chart [aria-label="y-grid"] {
   stroke: var(--dashframe-chart-grid);
-  stroke-opacity: 0.8;
+  stroke-opacity: 0.6;
+}
+
+/* Measure-axis titles read as a quiet unit note, not a heading. */
+.dashframe-chart [aria-label="x-axis label"],
+.dashframe-chart [aria-label="y-axis label"] {
+  font-size: 11px;
 }
 
 /* A single scrollable row keeps long legends reachable without taking space

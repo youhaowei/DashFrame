@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { createAPIContext } from "@uwdata/vgplot";
 import type { Plot } from "@observablehq/plot";
 import type { ChartConfig } from "../chart-renderers";
-import { createVgplotRenderer } from "./vgplot-renderer";
+import { createVgplotRenderer, MAX_BAR_THICKNESS } from "./vgplot-renderer";
 
 type Row = { category: string; value: number | null; series?: string };
 type ChartType = "barY" | "barX" | "line";
@@ -226,8 +226,8 @@ describe.each(["barY", "barX"] as const)("%s chart defaults", (type) => {
         for (const rect of rectangles) {
           const thickness = type === "barX" ? rect.height : rect.width;
           expect(thickness).toBeGreaterThan(0);
-          expect(thickness).toBeLessThanOrEqual(48.001);
-          if (count <= 2) expect(thickness).toBeCloseTo(48);
+          expect(thickness).toBeLessThanOrEqual(MAX_BAR_THICKNESS + 0.001);
+          if (count <= 2) expect(thickness).toBeCloseTo(MAX_BAR_THICKNESS);
           expect(rect.x).toBeGreaterThanOrEqual(0);
           expect(rect.x + rect.width).toBeLessThanOrEqual(width);
         }
@@ -297,6 +297,41 @@ describe.each(["barY", "barX"] as const)("%s chart defaults", (type) => {
     expect(total).toBeCloseTo(Math.abs(metric.apply!(30) - metric.apply!(0)));
     expect(shapes.every((node) => node.tagName === "rect")).toBe(true);
   });
+});
+
+it("fits horizontal-bar category labels and drops the redundant category title", async () => {
+  const rows = [
+    { category: "Marketplace", value: 40 },
+    { category: "Direct", value: 30 },
+    {
+      category: "A partner channel name far longer than any axis can hold",
+      value: 10,
+    },
+  ];
+  const svg = await renderChart(rows, "barX", {
+    width: 480,
+    encoding: {
+      x: "value",
+      y: "category",
+      xLabel: "Revenue",
+      yLabel: "channel",
+    },
+  });
+  const ticks = [
+    ...svg.querySelectorAll('[aria-label="y-axis tick label"] text'),
+  ];
+  const labels = ticks.map((text) => text.firstChild?.textContent);
+  expect(labels.slice(0, 2)).toEqual(["Marketplace", "Direct"]);
+  // The long label is shortened to the 40% cap and keeps its full text.
+  expect(labels[2]).toMatch(/…$/);
+  expect(ticks[2]!.querySelector("title")?.textContent).toBe(rows[2]!.category);
+  const marginLeft = Math.min(...bars(svg).map((rect) => bounds(rect).x));
+  expect(marginLeft).toBeLessThanOrEqual(480 * 0.4 + 0.001);
+  expect(marginLeft).toBeGreaterThan(12 + "Marketplace".length * 12 * 0.6);
+  expect(svg.querySelector('[aria-label="y-axis label"]')).toBeNull();
+  expect(svg.querySelector('[aria-label="x-axis label"]')?.textContent).toBe(
+    "Revenue",
+  );
 });
 
 it("keeps previews axis-free and honors typography theme overrides", async () => {

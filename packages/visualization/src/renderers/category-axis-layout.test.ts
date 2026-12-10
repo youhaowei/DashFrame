@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vite-plus/test";
+import {
+  layoutHorizontalCategoryAxis,
+  layoutVerticalCategoryAxis,
+  truncateToWidth,
+} from "./category-axis-layout";
+
+// A fixed 7px-per-character font keeps the layout arithmetic readable.
+const measure = (text: string) => text.length * 7;
+
+describe("truncateToWidth", () => {
+  it.each([
+    ["Marketplace", 77, "Marketplace"],
+    ["Marketplace", 76, "Marketpla…"],
+    ["Enterprise Plan", 49, "Enterp…"],
+    ["Enterprise Plan", 3, "…"],
+  ])("fits %s into %ipx as %s", (label, width, expected) => {
+    const result = truncateToWidth(label, width, measure);
+    expect(result).toBe(expected);
+    if (result !== "…") expect(measure(result)).toBeLessThanOrEqual(width);
+  });
+});
+
+describe("layoutHorizontalCategoryAxis", () => {
+  it("sizes the margin to the longest label instead of clipping it", () => {
+    const layout = layoutHorizontalCategoryAxis(
+      ["Direct", "Marketplace"],
+      640,
+      measure,
+    );
+    expect(layout.labelBudget).toBeGreaterThanOrEqual(measure("Marketplace"));
+    expect(layout.margin).toBe(measure("Marketplace") + 12);
+  });
+
+  it("caps the margin at 40% of the width and truncates past it", () => {
+    const layout = layoutHorizontalCategoryAxis(["x".repeat(80)], 300, measure);
+    expect(layout.margin).toBe(120);
+    expect(layout.labelBudget).toBeLessThan(measure("x".repeat(80)));
+  });
+});
+
+describe("layoutVerticalCategoryAxis", () => {
+  const products = [
+    "Analytics Add-on",
+    "Enterprise Plan",
+    "Starter Plan",
+    "Support",
+  ];
+  const layout = (labels: string[], innerWidth: number) =>
+    layoutVerticalCategoryAxis(labels, labels, {
+      innerWidth,
+      height: 320,
+      fontSize: 12,
+      baseMargin: 28,
+      measure,
+    });
+
+  it("keeps labels level when every label fits its band", () => {
+    const result = layout(products, 600);
+    expect(result).toMatchObject({ rotate: 0, margin: 28 });
+    expect(result.labelBudget).toBeGreaterThanOrEqual(
+      measure("Analytics Add-on"),
+    );
+  });
+
+  it("truncates labels to their band before neighbours can touch", () => {
+    const result = layout(products, 380);
+    const step = 380 / (products.length + 0.1);
+    expect(result.rotate).toBe(0);
+    expect(result.labelBudget).toBeLessThan(step);
+  });
+
+  it("rotates when truncation would leave too little text", () => {
+    const labels = Array.from({ length: 12 }, (_, i) => `Product ${i}`);
+    const result = layout(labels, 420);
+    expect(result.rotate).toBe(-30);
+    // Room below the axis for the rotated label's vertical extent.
+    expect(result.margin).toBeGreaterThanOrEqual(result.labelBudget * 0.5);
+    expect(result.ticks).toBeUndefined();
+  });
+
+  it("labels every k-th band when even vertical labels would overlap", () => {
+    const labels = Array.from({ length: 80 }, (_, i) => `Day ${i}`);
+    const result = layout(labels, 400);
+    expect(result.rotate).toBe(-90);
+    const ticks = result.ticks ?? [];
+    expect(ticks.length).toBeGreaterThan(0);
+    // Each labelled band gets at least one line height of horizontal room.
+    expect(
+      (400 / labels.length) * (labels.length / ticks.length),
+    ).toBeGreaterThanOrEqual(15);
+  });
+});
