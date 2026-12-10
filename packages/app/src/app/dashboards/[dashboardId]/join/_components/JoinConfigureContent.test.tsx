@@ -183,16 +183,17 @@ describe("join preview columns", () => {
   );
   const epoch = Date.UTC(2026, 9, 5);
 
-  it("labels source headers by field name and formats only date cells", () => {
+  it("labels source headers by field name, preserves upstream display names, and formats only date cells", () => {
     const configs = buildJoinSourceColumnConfigs(
       [{ ...opened, columnName: "opened_date" }, churned],
       [{ name: "opened_date", type: "date" }, { name: "Churned" }],
       opened.id,
+      { opened_date: "OpenedDate (created_by)", Churned: "Churned" },
     );
     const byId = new Map(configs.map((config) => [config.id, config]));
 
     expect(byId.get("opened_date")).toMatchObject({
-      label: "OpenedDate",
+      label: "OpenedDate (created_by)",
       highlight: true,
     });
     expect(byId.get("opened_date")?.format?.(epoch)).toBe("Oct 5, 2026");

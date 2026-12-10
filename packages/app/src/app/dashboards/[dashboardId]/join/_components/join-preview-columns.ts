@@ -43,15 +43,17 @@ export function buildJoinSourceColumnConfigs(
   fields: readonly Field[],
   columns: readonly TypedColumn[],
   highlightFieldId: string | null,
+  displayNames?: Readonly<Record<string, string>>,
 ): VirtualTableColumnConfig[] {
   const reportedTypes = new Map(columns.map((col) => [col.name, col.type]));
   return fields
     .filter((field) => !field.name.startsWith("_"))
     .map((field) => {
       const id = field.columnName ?? field.name;
+      const displayName = displayNames?.[id];
       return {
         id,
-        label: field.name,
+        label: displayName && displayName !== id ? displayName : field.name,
         format: formatterFor(columnTypeOf(reportedTypes.get(id), field)),
         ...(field.id === highlightFieldId ? { highlight: true } : {}),
       };

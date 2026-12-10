@@ -386,6 +386,10 @@ export default function JoinConfigureContent({
     return names;
   }, [allDataTables, immediateSourceInsight]);
 
+  const leftDisplayNames = immediateSourceInsight
+    ? sourceInsightPreview.columnDisplayNames
+    : undefined;
+
   // Source previews: readable headers, formatted cells, selected key highlighted
   const baseColumnConfigs = useMemo(
     () =>
@@ -393,8 +397,9 @@ export default function JoinConfigureContent({
         leftPreviewFields,
         leftColumns,
         activeLeftFieldId,
+        leftDisplayNames,
       ),
-    [leftPreviewFields, leftColumns, activeLeftFieldId],
+    [leftPreviewFields, leftColumns, activeLeftFieldId, leftDisplayNames],
   );
 
   const joinColumnConfigs = useMemo(
