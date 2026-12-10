@@ -996,12 +996,12 @@ export function titleTruncatedTicks(
   const texts = root.querySelectorAll(
     `[aria-label="${axis}-axis tick label"] text`,
   );
-  const matched =
-    texts.length === allTicks.length
-      ? allTicks
-      : texts.length === nonEmptyTicks.length
-        ? nonEmptyTicks
-        : null;
+  let matched: readonly CategoryTick[] | null = null;
+  if (texts.length === allTicks.length) {
+    matched = allTicks;
+  } else if (texts.length === nonEmptyTicks.length) {
+    matched = nonEmptyTicks;
+  }
   if (!matched) return;
   texts.forEach((text, index) => {
     const tick = matched[index]!;
