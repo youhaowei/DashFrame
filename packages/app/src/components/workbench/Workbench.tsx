@@ -8,6 +8,7 @@ import {
 } from "@wystack/ui-react/icons";
 import {
   useCallback,
+  useMemo,
   useState,
   useSyncExternalStore,
   type ComponentProps,
@@ -66,6 +67,62 @@ export function useWorkbenchPanes(artifactType: string): WorkbenchPanes {
 /** Both panes' widths (`w-64` + `w-60`) plus the narrowest useful canvas. */
 export const CRAMPED_WORKBENCH_WIDTH = 256 + 240 + 480;
 
+interface ElementWidthStore {
+  subscribe: (onStoreChange: () => void) => () => void;
+  getWidth: () => number | null;
+}
+
+const elementWidthStores = new WeakMap<Element, ElementWidthStore>();
+
+function getElementWidthStore(element: Element): ElementWidthStore {
+  const existing = elementWidthStores.get(element);
+  if (existing) return existing;
+
+  let lastNonZeroWidth: number | null = null;
+  let seeded = false;
+  const listeners = new Set<() => void>();
+  let observer: ResizeObserver | null = null;
+
+  const seed = () => {
+    if (seeded) return;
+    seeded = true;
+    const width = element.getBoundingClientRect().width;
+    if (width > 0) lastNonZeroWidth = width;
+  };
+
+  const store: ElementWidthStore = {
+    getWidth() {
+      seed();
+      return lastNonZeroWidth;
+    },
+    subscribe(onStoreChange) {
+      seed();
+      listeners.add(onStoreChange);
+      if (!observer) {
+        observer = new ResizeObserver(([entry]) => {
+          const width = entry?.contentRect.width ?? 0;
+          // Ignore 0 while hidden (`display: none`) so hiding a mounted
+          // workbench does not flip cramped state and reset pane choices.
+          if (width <= 0 || width === lastNonZeroWidth) return;
+          lastNonZeroWidth = width;
+          for (const listener of listeners) listener();
+        });
+        observer.observe(element);
+      }
+      return () => {
+        listeners.delete(onStoreChange);
+        if (listeners.size === 0 && observer) {
+          observer.disconnect();
+          observer = null;
+        }
+      };
+    },
+  };
+
+  elementWidthStores.set(element, store);
+  return store;
+}
+
 /**
  * Whether `element` is narrower than `minWidth`: on a small window, a
  * workbench this narrow would squeeze its canvas until titles truncate and
@@ -73,20 +130,22 @@ export const CRAMPED_WORKBENCH_WIDTH = 256 + 240 + 480;
  * ResizeObserver (non-visual runtimes) it reports `false`.
  */
 export function useCramped(element: Element | null, minWidth: number) {
-  const subscribe = useCallback(
-    (onStoreChange: () => void) => {
-      if (!element || typeof ResizeObserver === "undefined") return () => {};
-      const observer = new ResizeObserver(onStoreChange);
-      observer.observe(element);
-      return () => observer.disconnect();
-    },
+  const store = useMemo(
+    () =>
+      element && typeof ResizeObserver !== "undefined"
+        ? getElementWidthStore(element)
+        : null,
     [element],
   );
+  const subscribe = useCallback(
+    (onStoreChange: () => void) =>
+      store ? store.subscribe(onStoreChange) : () => {},
+    [store],
+  );
   const getSnapshot = useCallback(() => {
-    if (!element || typeof ResizeObserver === "undefined") return false;
-    const width = element.getBoundingClientRect().width;
-    return width > 0 && width < minWidth;
-  }, [element, minWidth]);
+    const width = store?.getWidth() ?? null;
+    return width !== null && width < minWidth;
+  }, [store, minWidth]);
   return useSyncExternalStore(subscribe, getSnapshot, () => false);
 }
 

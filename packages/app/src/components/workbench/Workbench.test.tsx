@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   Workbench,
   WorkbenchPaneToggle,
+  useCramped,
   useCrampedPane,
   useWorkbenchPanes,
 } from "./Workbench";
@@ -109,5 +110,56 @@ describe("useCrampedPane", () => {
     expect(result.current.shown).toBe(false);
     act(() => result.current.toggle());
     expect(toggle).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("useCramped", () => {
+  it("seeds once from layout and preserves state across hidden (width 0) transitions", () => {
+    let observerCallback: ResizeObserverCallback | null = null;
+    class FakeResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        observerCallback = cb;
+      }
+      observe() {}
+      disconnect() {}
+    }
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+
+    try {
+      const element = document.createElement("div");
+      const getRect = vi
+        .spyOn(element, "getBoundingClientRect")
+        .mockReturnValue({ width: 800 } as DOMRect);
+
+      const { result, rerender } = renderHook(
+        ({ minWidth }) => useCramped(element, minWidth),
+        { initialProps: { minWidth: 976 } },
+      );
+
+      // Seeded synchronously before first paint without repeating layout reads.
+      expect(result.current).toBe(true);
+      rerender({ minWidth: 976 });
+      expect(getRect).toHaveBeenCalledTimes(1);
+
+      // Width 0 (hidden tab / display:none) does not flip cramped off.
+      act(() => {
+        observerCallback?.(
+          [{ contentRect: { width: 0 } } as ResizeObserverEntry],
+          {} as ResizeObserver,
+        );
+      });
+      expect(result.current).toBe(true);
+
+      // Real non-zero resize updates cramped.
+      act(() => {
+        observerCallback?.(
+          [{ contentRect: { width: 1200 } } as ResizeObserverEntry],
+          {} as ResizeObserver,
+        );
+      });
+      expect(result.current).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
