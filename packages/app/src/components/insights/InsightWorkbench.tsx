@@ -229,6 +229,7 @@ export function InsightResultTable({
           colType !== undefined
             ? (value: unknown) => formatCellValue(value, colType)
             : undefined,
+        align: colType === "number" ? "right" : undefined,
       };
     });
   }, [columnDisplayNames, columnTypeMap]);

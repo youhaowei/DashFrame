@@ -27,6 +27,18 @@ describe("formatCellValue", () => {
     expect(result).not.toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
+  it.each([
+    [42153.04999999998, "42153.05"],
+    [1418.0600000000002, "1418.06"],
+    [2025, "2025"],
+    [-0.30000000000000004, "-0.3"],
+  ])(
+    "strips float noise from %s without regrouping integers",
+    (value, text) => {
+      expect(formatCellValue(value, "number")).toBe(text);
+    },
+  );
+
   it("serialises objects as JSON for unknown columns", () => {
     expect(formatCellValue({ a: 1 }, "unknown")).toBe('{"a":1}');
   });

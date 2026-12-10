@@ -11,6 +11,17 @@ import { OverlayScrollArea } from "./OverlayScrollArea";
 // Types
 // ============================================================================
 
+/**
+ * Numbers read and compare best right-aligned, so a numeric column defaults to
+ * the right unless its config says otherwise.
+ */
+function columnAlign(
+  config: VirtualTableColumnConfig | undefined,
+  column: VirtualTableColumn,
+): "left" | "center" | "right" {
+  return config?.align ?? (column.type === "number" ? "right" : "left");
+}
+
 /** Highlight variant for columns; `selected` marks the column being inspected. */
 type HighlightVariant = "primary" | "base" | "join" | "both" | "selected";
 
@@ -625,6 +636,7 @@ export function VirtualTable({
               typeof highlight === "string" ? highlight : "primary";
             const isSorted = sortColumn === col.name;
             const columnLabel = config?.label || col.name;
+            const align = columnAlign(config, col);
             const sortDirectionLabel =
               sortDirection === "asc" ? "ascending" : "descending";
             const sortedSuffix = isSorted
@@ -661,7 +673,13 @@ export function VirtualTable({
                 aria-pressed={onHeaderClick ? isHighlighted : undefined}
                 onClick={() => handleSort(col.name)}
               >
-                <div className="flex items-center gap-1">
+                <div
+                  className={cn(
+                    "flex items-center gap-1",
+                    align === "right" && "flex-row-reverse",
+                    align === "center" && "justify-center",
+                  )}
+                >
                   <span className="truncate">{columnLabel}</span>
                   {isSorted && (
                     <span className="text-[10px]" aria-hidden="true">
@@ -748,7 +766,7 @@ export function VirtualTable({
                   const isHighlighted = !!highlight;
                   const highlightVariant =
                     typeof highlight === "string" ? highlight : "primary";
-                  const align = config?.align || "left";
+                  const align = columnAlign(config, col);
 
                   const rawValue = rowData[col.name];
                   const cellValue = config?.format
@@ -766,7 +784,7 @@ export function VirtualTable({
                         isSticky && "h-full",
                         isHighlighted && highlightCellStyles[highlightVariant],
                         isClickable && "cursor-pointer",
-                        align === "right" && "text-right",
+                        align === "right" && "text-right tabular-nums",
                         align === "center" && "text-center",
                       )}
                       title={cellValue}
@@ -777,7 +795,13 @@ export function VirtualTable({
                           : undefined
                       }
                     >
-                      <div className="flex min-w-0 items-center overflow-hidden">
+                      <div
+                        className={cn(
+                          "flex min-w-0 items-center overflow-hidden",
+                          align === "right" && "justify-end",
+                          align === "center" && "justify-center",
+                        )}
+                      >
                         <span className="truncate">{cellValue}</span>
                       </div>
                     </div>

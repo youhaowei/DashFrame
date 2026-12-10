@@ -2,6 +2,7 @@ import { extractColumnAliasComponents } from "@dashframe/engine";
 import {
   looksLikeIdentifier,
   type ColumnAnalysis,
+  type DateGrain,
   type Field,
   type VisualizationType,
 } from "@dashframe/types";
@@ -28,6 +29,18 @@ export interface ChartStarterSuggestion {
   measure?: Field;
   /** Sort the groups by the metric, largest first. */
   sortByValue: boolean;
+  /** Calendar bucket for a date group; absent groups by exact date. */
+  dateGrain?: DateGrain;
+}
+
+/** A date span longer than this reads better as monthly totals. */
+const MONTHLY_SPAN_MS = 90 * 24 * 60 * 60 * 1000;
+
+function lineDateGrain(analysis: ColumnAnalysis): DateGrain | undefined {
+  if (analysis.dataType !== "date") return undefined;
+  return analysis.maxDate - analysis.minDate > MONTHLY_SPAN_MS
+    ? "month"
+    : undefined;
 }
 
 /** Rules in priority order: the first card comes from the first rule. */
@@ -118,17 +131,21 @@ function candidatesFor(
       (column) =>
         column.analysis.dataType === "date" && column.analysis.cardinality >= 2,
     );
-    return dates.flatMap((date) =>
-      numbers.map((number) => ({
-        key: `${rule}:${date.field.id}:${number.field.id}`,
+    return dates.flatMap((date) => {
+      const dateGrain = lineDateGrain(date.analysis);
+      return numbers.map((number) => ({
+        key: [rule, date.field.id, number.field.id, dateGrain]
+          .filter(Boolean)
+          .join(":"),
         rule,
         chartType: "line" as const,
         group: date.field,
         aggregation: "sum" as const,
         measure: number.field,
         sortByValue: false,
-      })),
-    );
+        ...(dateGrain ? { dateGrain } : {}),
+      }));
+    });
   }
   if (rule === "count-by-category") {
     return texts

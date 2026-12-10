@@ -9,6 +9,7 @@ import {
   chartStarterQueryScope,
   chartStarterSorts,
   useChartStarterPoints,
+  withStarterGrain,
   type ChartStarterPoint,
 } from "@/lib/visualizations/chart-starter-data";
 import { api } from "@dashframe/convex-backend/api";
@@ -101,10 +102,12 @@ export function buildChartStarterCommands(
   const metric = chartStarterMetric(dataTable, suggestion);
   // The same sort the card's thumbnail was read with.
   const sorts = chartStarterSorts(suggestion, metric);
+  const reporting = withStarterGrain(insight.reporting, suggestion);
   return buildInsightUpdateCommands(insight.id, insight, {
     selectedFields: [suggestion.group.id],
     metrics: [metric],
     ...(sorts ? { sorts } : {}),
+    ...(reporting !== insight.reporting ? { reporting } : {}),
   });
 }
 

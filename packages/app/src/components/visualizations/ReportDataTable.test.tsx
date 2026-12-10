@@ -142,7 +142,7 @@ it.each([false, true])(
       />,
     );
     expect(
-      await screen.findByText(pivot ? "2026-01 · Conversion" : "2026-01"),
+      await screen.findByText(pivot ? "Jan 2026 · Conversion" : "Jan 2026"),
     ).toBeTruthy();
     expect(screen.queryByText(String(Date.UTC(2026, 0, 1)))).toBeNull();
   },

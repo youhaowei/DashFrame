@@ -1,5 +1,5 @@
 import type { ColumnType } from "@dashframe/types";
-import { formatDateValue } from "@dashframe/ui";
+import { formatDateValue, formatNumeric } from "@dashframe/ui";
 
 /**
  * Format a cell value based on the column's declared type.
@@ -10,6 +10,8 @@ import { formatDateValue } from "@dashframe/ui";
  *
  * Supported types:
  * - "date" → human-readable UTC calendar date
+ * - numbers → float noise stripped (`42153.04999999998` → `42153.05`);
+ *   integers such as ids and years stay exactly as stored
  * - everything else → default string coercion (null/undefined → "—")
  */
 export function formatCellValue(value: unknown, type: ColumnType): string {
@@ -19,6 +21,7 @@ export function formatCellValue(value: unknown, type: ColumnType): string {
     return formatDateValue(value) ?? "—";
   }
 
+  if (typeof value === "number") return formatNumeric(value);
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
 }

@@ -1,4 +1,5 @@
 import { ReportKpis } from "./ReportKpis";
+import { formatDateGrainLabel } from "@/lib/insights/date-grain-label";
 import {
   buildReportGrid,
   fieldIdToColumnAlias,
@@ -26,22 +27,8 @@ const REPORT_MEASURE_COLUMN_WIDTH = 180;
 
 function dimensionLabel(value: unknown, grain?: DateGrain): string {
   if (value === null || value === undefined) return "(empty)";
-  if (
-    grain &&
-    (typeof value === "number" ||
-      typeof value === "string" ||
-      value instanceof Date)
-  ) {
-    const date = new Date(value);
-    if (Number.isFinite(date.getTime())) {
-      const iso = date.toISOString();
-      if (grain === "year") return iso.slice(0, 4);
-      if (grain === "quarter")
-        return `${iso.slice(0, 4)} Q${Math.floor(date.getUTCMonth() / 3) + 1}`;
-      if (grain === "month") return iso.slice(0, 7);
-      return iso.slice(0, 10);
-    }
-  }
+  const bucket = grain ? formatDateGrainLabel(value, grain) : null;
+  if (bucket) return bucket;
   if (value instanceof Date) return value.toISOString().slice(0, 10);
   return String(value);
 }

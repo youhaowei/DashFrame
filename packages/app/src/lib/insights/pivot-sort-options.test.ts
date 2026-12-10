@@ -44,7 +44,7 @@ describe("pivot sort choices", () => {
       },
       [{ field_month: Date.UTC(2026, 0, 1) }],
     );
-    expect(options[0]?.label).toBe("Revenue · 2026-01");
+    expect(options[0]?.label).toBe("Revenue · Jan 2026");
     expect(options[0]?.pivotValues).toEqual([
       { fieldId: "month", value: "2026-01-01T00:00:00.000Z" },
     ]);

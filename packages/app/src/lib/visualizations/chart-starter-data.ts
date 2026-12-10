@@ -1,5 +1,6 @@
 import { requestHost } from "@/data/host";
 import { formatCellValue } from "@/lib/cell-formatter";
+import { formatDateGrainLabel } from "@/lib/insights/date-grain-label";
 import { metricIdToColumnAlias } from "@dashframe/engine";
 import { queryDataFrame, removeDataFrame } from "@/lib/data-access/data-frames";
 import type {
@@ -145,6 +146,21 @@ function starterReporting(
   };
 }
 
+/** Add the card's date bucket to the reporting it forwards. */
+export function withStarterGrain(
+  reporting: InsightReporting | undefined,
+  suggestion: Pick<ChartStarterSuggestion, "group" | "dateGrain">,
+): InsightReporting | undefined {
+  if (!suggestion.dateGrain) return reporting;
+  return {
+    ...reporting,
+    dateGrains: {
+      ...reporting?.dateGrains,
+      [suggestion.group.id]: suggestion.dateGrain,
+    },
+  };
+}
+
 function toValue(value: unknown): number | null {
   if (value === null || value === undefined) return null;
   const number = typeof value === "number" ? value : Number(value);
@@ -170,7 +186,10 @@ export async function fetchChartStarterAggregate(
     metrics: [metric],
     filters: insight.filters,
     joins: insight.joins,
-    reporting: starterReporting(insight.reporting),
+    reporting: withStarterGrain(
+      starterReporting(insight.reporting),
+      suggestion,
+    ),
     // The sort the card saves; with a row limit it decides which groups the
     // chart keeps, so the preview keeps the same ones.
     sorts: chartStarterSorts(suggestion, metric),
@@ -267,7 +286,10 @@ async function readAggregate(
   return {
     groups,
     points: rows.map((row) => ({
-      label: formatCellValue(row[groupColumn.id], suggestion.group.type),
+      label:
+        (suggestion.dateGrain &&
+          formatDateGrainLabel(row[groupColumn.id], suggestion.dateGrain)) ||
+        formatCellValue(row[groupColumn.id], suggestion.group.type),
       value: toValue(row[metricColumn.id]),
     })),
   };
@@ -366,7 +388,12 @@ export function useChartStarterPoints(
     metricDefinition,
     scope,
   ]);
-  const countKey = JSON.stringify([revision, suggestion.group.id, scope]);
+  const countKey = JSON.stringify([
+    revision,
+    suggestion.group.id,
+    suggestion.dateGrain ?? null,
+    scope,
+  ]);
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<{
     key: string;

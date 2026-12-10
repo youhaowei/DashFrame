@@ -143,6 +143,40 @@ describe("suggestChartStarters", () => {
     expect(twoDates.suggest()).toContain("line sum(Sales) by Date");
   });
 
+  it.each([
+    ["2023-01-01", "2023-03-31", undefined],
+    ["2023-01-01", "2023-06-30", "month"],
+  ])("groups a line from %s to %s by %s", (first, last, grain) => {
+    const dated = table(
+      [
+        { name: "Date", type: "date" },
+        { name: "Sales", type: "number" },
+      ],
+      [
+        [first, 10],
+        [last, 20],
+      ],
+    );
+    const [line] = suggestChartStarters(
+      dated.fields,
+      analyzeFrameSample(
+        dated.fields.map((field) => ({
+          id: `field_${field.id.replace(/-/g, "_")}` as UUID,
+          name: field.name,
+          type: field.type,
+        })),
+        [first, last].map((date, index) => ({
+          [`field_${dated.fields[0]!.id.replace(/-/g, "_")}`]: date,
+          [`field_${dated.fields[1]!.id.replace(/-/g, "_")}`]: index,
+        })),
+        2,
+      ),
+      2,
+    );
+    expect(line?.chartType).toBe("line");
+    expect(line?.dateGrain).toBe(grain);
+  });
+
   it("counts rows only for text with at most 12 values", () => {
     const values = (count: number) =>
       Array.from({ length: count }, (_, index) => [`v${index}`, index + 1]);
