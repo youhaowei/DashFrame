@@ -13,9 +13,22 @@ describe("formatNumeric", () => {
     expect(formatNumeric(100000000011)).toBe("100000000011");
   });
 
-  it("handles AVG noise (fractional with many decimals)", () => {
-    // A representative AVG result with noise past the 10th sig-fig
-    expect(formatNumeric(12.333333333333334)).toBe("12.33333333");
+  it.each([
+    [42153.04999999998, "42153.05"],
+    [0.1 + 0.2, "0.3"],
+    [-0.30000000000000004, "-0.3"],
+    [12.333333333333334, "12.3333333333333"],
+  ])("strips binary-float noise from %s", (value, text) => {
+    expect(formatNumeric(value)).toBe(text);
+  });
+
+  it.each([
+    [0.123456789012345, "0.123456789012345"],
+    [1.23456789e-7, "1.23456789e-7"],
+    [1.23456789012345e-7, "1.23456789012345e-7"],
+    [-0, "0"],
+  ])("keeps every written digit of %s", (value, text) => {
+    expect(formatNumeric(value)).toBe(text);
   });
 
   it("passes through non-finite values as strings", () => {

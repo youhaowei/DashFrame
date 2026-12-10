@@ -299,7 +299,35 @@ describe.each(["barY", "barX"] as const)("%s chart defaults", (type) => {
   });
 });
 
-it("fits horizontal-bar category labels and drops the redundant category title", async () => {
+// Where Plot draws axis text: translate(x,y) on the text and its group.
+function position(node: Element | null) {
+  let x = 0;
+  let y = 0;
+  for (let el = node; el && el.tagName !== "svg"; el = el.parentElement) {
+    const match = /translate\(([-\d.]+),\s*([-\d.]+)\)/.exec(
+      el.getAttribute("transform") ?? "",
+    );
+    if (match) {
+      x += Number(match[1]);
+      y += Number(match[2]);
+    }
+    x += length(el.getAttribute("x"));
+    y += length(el.getAttribute("y"));
+  }
+  return { x, y };
+}
+
+// Plot offsets tick text by "0.71em"; the charts here use a 12px font.
+function length(value: string | null) {
+  if (!value) return 0;
+  return parseFloat(value) * (value.endsWith("em") ? 12 : 1);
+}
+
+const tickTexts = (svg: SVGSVGElement, axis: "x" | "y") => [
+  ...svg.querySelectorAll(`[aria-label="${axis}-axis tick label"] text`),
+];
+
+it("fits horizontal-bar category labels and keeps each full label", async () => {
   const rows = [
     { category: "Marketplace", value: 40 },
     { category: "Direct", value: 30 },
@@ -310,6 +338,7 @@ it("fits horizontal-bar category labels and drops the redundant category title",
   ];
   const svg = await renderChart(rows, "barX", {
     width: 480,
+    title: "Revenue by channel",
     encoding: {
       x: "value",
       y: "category",
@@ -317,9 +346,7 @@ it("fits horizontal-bar category labels and drops the redundant category title",
       yLabel: "channel",
     },
   });
-  const ticks = [
-    ...svg.querySelectorAll('[aria-label="y-axis tick label"] text'),
-  ];
+  const ticks = tickTexts(svg, "y");
   const labels = ticks.map((text) => text.firstChild?.textContent);
   expect(labels.slice(0, 2)).toEqual(["Marketplace", "Direct"]);
   // The long label is shortened to the 40% cap and keeps its full text.
@@ -328,10 +355,107 @@ it("fits horizontal-bar category labels and drops the redundant category title",
   const marginLeft = Math.min(...bars(svg).map((rect) => bounds(rect).x));
   expect(marginLeft).toBeLessThanOrEqual(480 * 0.4 + 0.001);
   expect(marginLeft).toBeGreaterThan(12 + "Marketplace".length * 12 * 0.6);
+  // "Revenue by channel" already names the category field.
   expect(svg.querySelector('[aria-label="y-axis label"]')).toBeNull();
   expect(svg.querySelector('[aria-label="x-axis label"]')?.textContent).toBe(
     "Revenue",
   );
+});
+
+it("titles each truncated tick with its own category when prefixes collide", async () => {
+  const rows = [
+    { category: "Enterprise Plan Alpha Annual", value: 40 },
+    { category: "Enterprise Plan Beta Annual", value: 30 },
+  ];
+  for (const type of ["barX", "barY"] as const) {
+    const svg = await renderChart(rows, type, { width: 200 });
+    const ticks = tickTexts(svg, type === "barX" ? "y" : "x");
+    const shown = ticks.map((text) => text.firstChild?.textContent);
+    expect(shown[0]).toMatch(/…$/);
+    expect(
+      ticks.map((text) => text.querySelector("title")?.textContent),
+    ).toEqual(rows.map((row) => row.category));
+  }
+});
+
+describe("category axis titles", () => {
+  const rows = [
+    { category: "Laptop", value: 420 },
+    { category: "Keyboard", value: 150 },
+  ];
+
+  it("keeps the horizontal-bar category title level above the ticks", async () => {
+    const svg = await renderChart(rows, "barX", {
+      title: "Q4 review",
+      encoding: { x: "value", y: "category", yLabel: "Product" },
+    });
+    const label = svg.querySelector('[aria-label="y-axis label"] text');
+    expect(label?.textContent).toBe("Product");
+    // Level, not rotated into the tick column, and clear of the first tick.
+    expect(label?.closest("[transform*=rotate]")).toBeNull();
+    const labelY = position(label).y;
+    const firstTickY = Math.min(
+      ...tickTexts(svg, "y").map((text) => position(text).y),
+    );
+    expect(labelY + 12).toBeLessThan(firstTickY);
+  });
+
+  it.each([
+    ["Q4 review", "Product"],
+    ["Revenue by product", null],
+  ])("titles a vertical-bar category axis for %s", async (title, expected) => {
+    const svg = await renderChart(rows, "barY", {
+      title,
+      encoding: { x: "category", y: "value", xLabel: "Product" },
+    });
+    const label = svg.querySelector('[aria-label="x-axis label"] text');
+    expect(label?.textContent ?? null).toBe(expected);
+    if (label) {
+      const labelY = position(label).y;
+      for (const tick of tickTexts(svg, "x")) {
+        expect(position(tick).y + 12).toBeLessThan(labelY);
+      }
+      expect(labelY).toBeLessThanOrEqual(360);
+    }
+  });
+
+  it.each([
+    [undefined, "Units"],
+    ["quantitative" as const, "Units"],
+    ["temporal" as const, null],
+  ])("titles a line x axis of type %s", async (xType, expected) => {
+    const svg = await renderChart(
+      [
+        { category: 1 as unknown as string, value: 10 },
+        { category: 2 as unknown as string, value: 20 },
+      ],
+      "line",
+      {
+        title: "Units vs revenue",
+        encoding: { x: "category", y: "value", xLabel: "Units", xType },
+      },
+    );
+    expect(
+      svg.querySelector('[aria-label="x-axis label"]')?.textContent ?? null,
+    ).toBe(expected);
+  });
+});
+
+it("keeps marks tall when rotated labels meet a short chart with a legend", async () => {
+  const rows = Array.from({ length: 12 }, (_, i) => ({
+    category: `Long product name ${i}`,
+    value: 10 + i,
+    series: i % 2 ? "Direct" : "Partner",
+  }));
+  const svg = await renderChart(rows, "barY", {
+    height: 110,
+    title: "Q4 review",
+    encoding: { x: "category", y: "value", color: "series", xLabel: "Product" },
+  });
+  expect(Number(svg.getAttribute("height"))).toBe(74);
+  const [bottom, top] = svg.scale("y")!.range as [number, number];
+  expect(bottom - top).toBeGreaterThanOrEqual(24);
+  expect(bars(svg).some((bar) => bounds(bar).height > 0)).toBe(true);
 });
 
 it("keeps previews axis-free and honors typography theme overrides", async () => {

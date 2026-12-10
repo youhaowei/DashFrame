@@ -83,6 +83,21 @@ export interface CategoryAxisLayout {
   labelBudget: number;
   /** Category values to label when not every band has room for one. */
   ticks?: unknown[];
+  /** Whether the axis title fits below the ticks (barY only). */
+  title?: boolean;
+}
+
+/** Largest value without spreading, so long arrays cannot overflow the stack. */
+export function maxOf(values: Iterable<number>, initial = 0): number {
+  let max = initial;
+  for (const value of values) if (value > max) max = value;
+  return max;
+}
+
+function widestLabel(labels: readonly string[], measure: MeasureText): number {
+  let widest = 0;
+  for (const label of labels) widest = Math.max(widest, measure(label));
+  return widest;
 }
 
 /**
@@ -94,16 +109,24 @@ export function layoutHorizontalCategoryAxis(
   width: number,
   measure: MeasureText,
 ): CategoryAxisLayout {
-  const widest = Math.max(0, ...labels.map(measure));
+  const widest = widestLabel(labels, measure);
   const cap = Math.max(40, Math.round(width * 0.4));
   const margin = Math.min(cap, Math.max(40, Math.ceil(widest) + LABEL_GAP));
   return { margin, rotate: 0, labelBudget: margin - LABEL_GAP };
 }
 
+/** Plot height the marks keep before the category axis may take more. */
+export const MIN_PLOT_HEIGHT = 48;
+
 /**
  * Vertical bars: labels share the band step under each bar. Labels that do
  * not fit are truncated while a meaningful prefix remains, then rotated, and
  * as a last resort only every k-th band is labelled.
+ *
+ * The marks keep at least MIN_PLOT_HEIGHT (or half the space below the top
+ * margin on short charts) before the axis grows: when rotated labels would
+ * not fit in what is left, the axis keeps level labels, truncated and thinned
+ * to every k-th band. A title line is added only when it fits too.
  */
 export function layoutVerticalCategoryAxis(
   values: readonly unknown[],
@@ -114,16 +137,40 @@ export function layoutVerticalCategoryAxis(
     fontSize: number;
     baseMargin: number;
     measure: MeasureText;
+    /** Margin Plot keeps above the plot. */
+    marginTop?: number;
+    /** Height of an axis title line below the ticks; 0 for no title. */
+    titleHeight?: number;
   },
 ): CategoryAxisLayout {
-  const { innerWidth, height, fontSize, baseMargin, measure } = options;
+  const {
+    innerWidth,
+    height,
+    fontSize,
+    baseMargin,
+    measure,
+    marginTop = 0,
+    titleHeight = 0,
+  } = options;
   const count = Math.max(1, labels.length);
   // Plot's band scale keeps 10% inner and outer padding.
   const step = innerWidth / (count + 0.1);
-  const widest = Math.max(0, ...labels.map(measure));
+  const widest = widestLabel(labels, measure);
   const available = step - 6;
+  const below = Math.max(0, height - marginTop);
+  const room = Math.max(0, below - Math.min(MIN_PLOT_HEIGHT, below / 2));
+  const base = Math.min(baseMargin, room);
+  const finish = (layout: CategoryAxisLayout): CategoryAxisLayout => {
+    const margin = Math.min(room, layout.margin);
+    const title = titleHeight > 0 && margin + titleHeight <= room;
+    return {
+      ...layout,
+      margin: margin + (title ? titleHeight : 0),
+      title,
+    };
+  };
   if (widest <= available) {
-    return { margin: baseMargin, rotate: 0, labelBudget: available };
+    return finish({ margin: base, rotate: 0, labelBudget: available });
   }
   const shortest = measure(
     "Abcdefgh".slice(0, MIN_TRUNCATED_CHARS - 1) + ELLIPSIS,
@@ -131,33 +178,57 @@ export function layoutVerticalCategoryAxis(
   // Truncate only while most of each label survives; otherwise rotate so
   // the full names stay readable.
   if (available >= Math.max(shortest, widest * TRUNCATE_KEEP_RATIO)) {
-    return { margin: baseMargin, rotate: 0, labelBudget: available };
+    return finish({ margin: base, rotate: 0, labelBudget: available });
   }
   const lineHeight = fontSize * 1.25;
   const heightCap = Math.max(40, Math.round(height * 0.35));
   if (step >= lineHeight * 2) {
     // A −30° label's vertical spacing is half the step; its box spans
     // cos(30°) of its length to the left of the tick.
-    const budget = Math.min(widest, ROTATED_LABEL_CAP, heightCap * 2);
-    const margin = Math.ceil(budget * 0.5 + fontSize + LABEL_GAP);
-    const reach = budget * Math.cos(Math.PI / 6) - step / 2;
-    return {
-      margin: Math.max(baseMargin, margin),
-      marginLeft: Math.ceil(reach + 4),
-      rotate: -30,
+    const budget = Math.min(
+      widest,
+      ROTATED_LABEL_CAP,
+      heightCap * 2,
+      (room - fontSize - LABEL_GAP) * 2,
+    );
+    if (budget >= shortest) {
+      const margin = Math.ceil(budget * 0.5 + fontSize + LABEL_GAP);
+      const reach = budget * Math.cos(Math.PI / 6) - step / 2;
+      return finish({
+        margin: Math.max(base, margin),
+        marginLeft: Math.ceil(reach + 4),
+        rotate: -30,
+        labelBudget: budget,
+      });
+    }
+  }
+  const budget = Math.min(
+    widest,
+    ROTATED_LABEL_CAP,
+    heightCap,
+    room - LABEL_GAP,
+  );
+  if (budget >= shortest) {
+    const margin = Math.max(base, Math.ceil(budget + LABEL_GAP));
+    if (step >= lineHeight) {
+      return finish({ margin, rotate: -90, labelBudget: budget });
+    }
+    const every = Math.ceil(lineHeight / step);
+    return finish({
+      margin,
+      rotate: -90,
       labelBudget: budget,
-    };
+      ticks: values.filter((_, index) => index % every === 0),
+    });
   }
-  const budget = Math.min(widest, ROTATED_LABEL_CAP, heightCap);
-  const margin = Math.max(baseMargin, Math.ceil(budget + LABEL_GAP));
-  if (step >= lineHeight) {
-    return { margin, rotate: -90, labelBudget: budget };
-  }
-  const every = Math.ceil(lineHeight / step);
-  return {
-    margin,
-    rotate: -90,
-    labelBudget: budget,
-    ticks: values.filter((_, index) => index % every === 0),
-  };
+  // No vertical room to rotate: keep level labels and label every k-th band
+  // so each shown label keeps a meaningful prefix.
+  const every = Math.max(1, Math.ceil((shortest + 6) / step));
+  return finish({
+    margin: base,
+    rotate: 0,
+    labelBudget: every * step - 6,
+    ticks:
+      every > 1 ? values.filter((_, index) => index % every === 0) : undefined,
+  });
 }

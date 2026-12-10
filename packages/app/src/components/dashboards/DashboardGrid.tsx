@@ -1,5 +1,9 @@
 import { useMutation } from "convex/react";
 import { computeItemOverrides } from "@/lib/dashboards/controls";
+import {
+  arrangeByKeyboard,
+  type ArrangeKey,
+} from "@/lib/dashboards/keyboard-arrange";
 import { api } from "@dashframe/convex-backend/api";
 import type {
   Dashboard,
@@ -131,6 +135,20 @@ export function DashboardGrid({
     [activeBreakpoint, commitBatch, dashboard.id, dashboard.items, isEditable],
   );
 
+  const arrangeByKey = useCallback(
+    (itemId: string, key: ArrangeKey, resize: boolean) => {
+      const next = arrangeByKeyboard(
+        layouts.lg,
+        itemId,
+        key,
+        resize,
+        REPORT_GRID_COLS.lg,
+      );
+      if (next) persistCanonicalLayout(next);
+    },
+    [layouts.lg, persistCanonicalLayout],
+  );
+
   // Pre-compute effective overrides for every item.  Merges the item's own
   // saved overrides with any active dashboard controls.  Controls that target
   // an item replace the cell's filter for their field (binding = delegation).
@@ -204,6 +222,7 @@ export function DashboardGrid({
               controls={dashboard.controls ?? []}
               onEditChart={onEditChart}
               canArrange={canArrange}
+              onArrangeByKey={canArrange ? arrangeByKey : undefined}
             />
           </div>
         ))}

@@ -15,6 +15,11 @@ const MONTHS = [
   "Dec",
 ] as const;
 
+// An ISO date-time without a zone ("2025-01-01T00:00:00") is a UTC bucket
+// boundary; Date would read it in the host's zone and shift the bucket.
+const ZONELESS_ISO_DATE_TIME =
+  /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
+
 /**
  * Label a calendar bucket the way chart axes do: "Jan 2025" for a month,
  * "2025 Q1", "2025", and "Jan 6, 2025" for a day or the Monday a week starts.
@@ -31,7 +36,11 @@ export function formatDateGrainLabel(
     !(value instanceof Date)
   )
     return null;
-  const date = new Date(value);
+  const date = new Date(
+    typeof value === "string" && ZONELESS_ISO_DATE_TIME.test(value)
+      ? `${value.replace(" ", "T")}Z`
+      : value,
+  );
   if (!Number.isFinite(date.getTime())) return null;
   const year = date.getUTCFullYear();
   const month = date.getUTCMonth();

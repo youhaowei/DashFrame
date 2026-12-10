@@ -4,9 +4,9 @@ import { api } from "@dashframe/convex-backend/api";
 import {
   type DashboardControl,
   type DashboardItemOverrides,
-  type DashboardItemOverridesInput,
   type DashboardItem as DashboardItemType,
   cmd,
+  restoreDashboardItemCommand,
   type UUID,
 } from "@dashframe/types";
 import { groupHoverAndFocusWithinReveal } from "@dashframe/ui";
@@ -16,6 +16,10 @@ import { DeleteIcon, DragHandleIcon, EditIcon } from "@wystack/ui-react/icons";
 import { useState } from "react";
 import { toast } from "sonner";
 import { PutTileChartOnShelfButton } from "@/components/shelf/sources";
+import {
+  ARRANGE_KEYS,
+  type ArrangeKey,
+} from "@/lib/dashboards/keyboard-arrange";
 import { MarkdownWidget } from "./MarkdownWidget";
 import { OverridePopover } from "./OverridePopover";
 
@@ -42,37 +46,17 @@ interface DashboardItemProps {
    * read-only or the window is too narrow for the author's layout.
    */
   canArrange?: boolean;
+  /**
+   * Moves the tile one step (or resizes it, with Shift) from its handle by
+   * keyboard, so arranging a report does not need a pointer.
+   */
+  onArrangeByKey?: (itemId: string, key: ArrangeKey, resize: boolean) => void;
   className?: string;
   // Props passed by react-grid-layout
   style?: React.CSSProperties;
   onMouseDown?: React.MouseEventHandler;
   onMouseUp?: React.MouseEventHandler;
   onTouchEnd?: React.TouchEventHandler;
-}
-
-/** The command that puts a removed tile back exactly as it was. */
-export function restoreDashboardItemCommand(
-  dashboardId: string,
-  item: DashboardItemType,
-) {
-  return cmd("AddDashboardItem", {
-    dashboardId: dashboardId as UUID,
-    item: {
-      id: item.id,
-      type: item.type,
-      ...(item.visualizationId
-        ? { visualizationId: item.visualizationId }
-        : {}),
-      ...(item.content !== undefined ? { content: item.content } : {}),
-      x: item.x,
-      y: item.y,
-      width: item.width,
-      height: item.height,
-      ...(item.overrides
-        ? { overrides: item.overrides as DashboardItemOverridesInput }
-        : {}),
-    },
-  });
 }
 
 const toolButton = "h-6 w-6 text-neutral-fg-subtle hover:text-neutral-fg";
@@ -85,6 +69,7 @@ export function DashboardItem({
   controls = [],
   onEditChart,
   canArrange = isEditable,
+  onArrangeByKey,
   className,
   style,
   onMouseDown,
@@ -112,16 +97,26 @@ export function DashboardItem({
       toast.error("Couldn't remove the item");
       return;
     }
+    // One restore at a time: a second click while it runs, or after it
+    // landed, does nothing. A failed restore offers Retry, since the toast
+    // that held Undo has closed.
+    let restoring = false;
+    const restore = () => {
+      if (restoring) return;
+      restoring = true;
+      commitBatch({
+        commands: [restoreDashboardItemCommand(dashboardId, removed)],
+      }).catch(() => {
+        restoring = false;
+        toast.error("Couldn't restore the item", {
+          duration: Infinity,
+          action: { label: "Retry", onClick: restore },
+        });
+      });
+    };
     toast(removed.type === "markdown" ? "Note removed" : "Chart removed", {
       duration: 5000,
-      action: {
-        label: "Undo",
-        onClick: () => {
-          commitBatch({
-            commands: [restoreDashboardItemCommand(dashboardId, removed)],
-          }).catch(() => toast.error("Couldn't restore the item"));
-        },
-      },
+      action: { label: "Undo", onClick: restore },
     });
   };
 
@@ -171,13 +166,25 @@ export function DashboardItem({
           )}
         >
           {canArrange && (
-            <span
-              className="grid-drag-handle flex h-6 w-6 cursor-move items-center justify-center rounded text-neutral-fg-subtle hover:bg-neutral-bg-muted hover:text-neutral-fg"
-              title="Drag to move"
-              aria-hidden="true"
+            <button
+              type="button"
+              className="grid-drag-handle flex h-6 w-6 cursor-move items-center justify-center rounded text-neutral-fg-subtle hover:bg-neutral-bg-muted hover:text-neutral-fg focus-visible:ring-2 focus-visible:ring-palette-primary focus-visible:outline-none"
+              title="Drag to move. Arrow keys move; Shift+arrow keys resize."
+              aria-label="Move or resize item"
+              aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight"
+              onKeyDown={(event) => {
+                if (!onArrangeByKey || !ARRANGE_KEYS.includes(event.key))
+                  return;
+                event.preventDefault();
+                onArrangeByKey(
+                  item.id,
+                  event.key as ArrangeKey,
+                  event.shiftKey,
+                );
+              }}
             >
-              <DragHandleIcon className="h-3.5 w-3.5" />
-            </span>
+              <DragHandleIcon className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
           )}
           {/* Presses on the actions must not start a grid drag. */}
           <div

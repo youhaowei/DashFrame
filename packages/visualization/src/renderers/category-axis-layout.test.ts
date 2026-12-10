@@ -79,6 +79,40 @@ describe("layoutVerticalCategoryAxis", () => {
     expect(result.ticks).toBeUndefined();
   });
 
+  it("keeps the marks real height on a short chart instead of rotating", () => {
+    // A 110px tile with a legend leaves a 74px SVG below a 24px top margin.
+    const labels = Array.from({ length: 12 }, (_, i) => `Long product ${i}`);
+    for (const titleHeight of [0, 16]) {
+      const result = layoutVerticalCategoryAxis(labels, labels, {
+        innerWidth: 420,
+        height: 74,
+        marginTop: 24,
+        fontSize: 12,
+        baseMargin: 28,
+        titleHeight,
+        measure,
+      });
+      expect(74 - 24 - result.margin).toBeGreaterThanOrEqual(24);
+      expect(result.title).toBe(false);
+      // Level labels thinned so each shown label keeps a readable prefix.
+      expect(result.rotate).toBe(0);
+      expect(result.labelBudget).toBeGreaterThanOrEqual(measure("Abcde…"));
+    }
+  });
+
+  it("adds the title line under the ticks when the chart has room", () => {
+    const result = layoutVerticalCategoryAxis(products, products, {
+      innerWidth: 600,
+      height: 320,
+      marginTop: 24,
+      fontSize: 12,
+      baseMargin: 28,
+      titleHeight: 16,
+      measure,
+    });
+    expect(result).toMatchObject({ margin: 44, title: true });
+  });
+
   it("labels every k-th band when even vertical labels would overlap", () => {
     const labels = Array.from({ length: 80 }, (_, i) => `Day ${i}`);
     const result = layout(labels, 400);

@@ -4,7 +4,10 @@ import type { ColumnType } from "@dashframe/types";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { cn, Spinner } from "@wystack/ui-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { defaultFormatValue } from "../lib/format-virtual-table-value";
+import {
+  cellTitle,
+  defaultFormatValue,
+} from "../lib/format-virtual-table-value";
 import { OverlayScrollArea } from "./OverlayScrollArea";
 
 // ============================================================================
@@ -787,7 +790,7 @@ export function VirtualTable({
                         align === "right" && "text-right tabular-nums",
                         align === "center" && "text-center",
                       )}
-                      title={cellValue}
+                      title={cellTitle(col.type, rawValue, cellValue)}
                       onClick={
                         isClickable
                           ? () =>

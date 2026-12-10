@@ -101,6 +101,9 @@ export interface ChartProps {
   /** Optional theme configuration */
   theme?: ChartTheme;
 
+  /** Title shown above the chart; see ChartConfig.title. */
+  title?: string;
+
   /**
    * Fallback component for unsupported types or missing renderers.
    * If not provided, shows a default message.
@@ -190,6 +193,7 @@ export function Chart({
   height = "container",
   preview = false,
   theme,
+  title,
   fallback,
 }: ChartProps) {
   const cleanupRef = useRef<(() => void) | null>(null);
@@ -301,6 +305,7 @@ export function Chart({
       height: resolvedHeight,
       preview,
       theme,
+      title,
     };
 
     // Cleanup previous render
@@ -337,6 +342,7 @@ export function Chart({
     preview,
     detailRowsOnly,
     theme,
+    title,
     chartColors, // Re-render when theme changes
     canRender,
     containerRef,

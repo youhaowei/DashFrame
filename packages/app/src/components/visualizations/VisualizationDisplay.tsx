@@ -744,6 +744,7 @@ function VisualizationDisplayContent({
             tableName={tableName}
             visualizationType={activeViz.visualizationType}
             encoding={resolvedEncoding}
+            title={activeViz.name}
             measureFormats={reportMeasureFormats(displayInsight)}
             className="h-full w-full"
           />
@@ -782,6 +783,7 @@ function VisualizationDisplayContent({
               tableName={tableName}
               visualizationType={activeViz.visualizationType}
               encoding={resolvedEncoding}
+              title={activeViz.name}
               measureFormats={reportMeasureFormats(displayInsight)}
               className="h-full w-full"
             />

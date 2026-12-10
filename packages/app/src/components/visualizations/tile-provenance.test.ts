@@ -10,6 +10,9 @@ describe("tileProvenance", () => {
     ["Revenue by channel", "Q3 pipeline", "orders", "Q3 pipeline"],
     ["Revenue by channel", "orders (2)", undefined, "orders (2)"],
     ["Revenue by channel", undefined, "orders", null],
+    ["Revenue by product", "Revenue  by product", "orders", null],
+    ["Customers", "US", "orders", "US"],
+    ["Revenue (US)", "US", "orders", null],
   ])("titles %s from %s (source %s) → %s", (title, insight, source, shown) => {
     expect(tileProvenance(title, insight, source)).toBe(shown);
   });

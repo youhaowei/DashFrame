@@ -4,6 +4,7 @@ import {
 } from "@/test/native-query-fixture";
 import { act, render } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { getBreakpointFromWidth } from "react-grid-layout/build/responsiveUtils";
 
 const mocks = vi.hoisted(() => ({
   gridProps: null as Record<string, unknown> | null,
@@ -129,10 +130,11 @@ describe("DashboardGrid responsive layout", () => {
   });
 
   it("keeps a 6+6 report in two columns in a 960px laptop report pane", () => {
-    const breakpoint = Object.entries(REPORT_GRID_BREAKPOINTS)
-      .sort(([, a], [, b]) => b - a)
-      .find(([, min]) => 960 >= min)?.[0];
-    expect(breakpoint).toBe("lg");
+    // The grid gets these breakpoints, and the library picks from them.
+    render(<DashboardGrid dashboard={dashboard} isEditable />);
+    expect(mocks.gridProps?.breakpoints).toBe(REPORT_GRID_BREAKPOINTS);
+    expect(getBreakpointFromWidth(REPORT_GRID_BREAKPOINTS, 960)).toBe("lg");
+    expect(getBreakpointFromWidth(REPORT_GRID_BREAKPOINTS, 700)).toBe("md");
     const { lg } = projectReportLayouts([
       { id: "a", x: 0, y: 0, width: 6, height: 5 },
       { id: "b", x: 6, y: 0, width: 6, height: 5 },

@@ -70,6 +70,12 @@ export interface ChartConfig {
   theme?: ChartTheme;
 
   /**
+   * Title shown above the chart. A category axis whose field the title
+   * already names drops its own title.
+   */
+  title?: string;
+
+  /**
    * Chart width.
    * - "container": Responsive, fills container width
    * - number: Fixed width in pixels
