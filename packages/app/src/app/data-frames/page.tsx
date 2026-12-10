@@ -1,5 +1,9 @@
 import { RoutedCardActionMenuTrigger } from "@/components/RoutedCardActionMenuTrigger";
 import {
+  sectionTrail,
+  useAppBreadcrumbs,
+} from "@/components/shell/app-breadcrumbs";
+import {
   ArtifactCard,
   ArtifactCollection,
   ArtifactEmptyState,
@@ -173,6 +177,7 @@ function describeInsightSource(
 }
 
 export default function DataFramesPage() {
+  useAppBreadcrumbs(sectionTrail("dataFrames"));
   const { data: dataFrames, isLoading } = queryStatus(
     useArtifactList({ query: api.app.listDataFrames, args: {} }),
   );
@@ -362,7 +367,7 @@ export default function DataFramesPage() {
 
   return (
     <ArtifactCollection
-      title="Data Frames"
+      title="Data frames"
       count={dataFrames?.length ?? 0}
       searchLabel="Search data frames"
       searchPlaceholder="Search data frames..."
@@ -370,7 +375,7 @@ export default function DataFramesPage() {
       searchQuery={searchQuery}
       onSearchQueryChange={setSearchQuery}
       tools={
-        <div className="flex items-center gap-2 text-sm text-neutral-fg-subtle">
+        <div className="flex items-center gap-2 text-[13px] text-neutral-fg-subtle">
           <span>Sort</span>
           <Select
             value={sortValue}
@@ -381,7 +386,7 @@ export default function DataFramesPage() {
             <SelectTrigger
               aria-label="Sort data frames"
               size="sm"
-              className="w-auto min-w-40"
+              className="h-7 w-auto min-w-36 text-[13px]"
             >
               <SelectValue>
                 {(value) =>

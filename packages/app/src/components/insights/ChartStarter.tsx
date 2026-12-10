@@ -303,14 +303,15 @@ function Thumbnail({
           key={index}
           points={line}
           fill="none"
-          className="stroke-chart-1"
+          // Muted ink: a thumbnail hints at the shape, it is not the chart.
+          className="stroke-neutral-fg/60"
           strokeWidth={1.75}
           strokeLinejoin="round"
           vectorEffect="non-scaling-stroke"
         />
       ))}
       {geometry.rects.map((rect, index) => (
-        <rect key={index} {...rect} rx={1.5} className="fill-chart-1" />
+        <rect key={index} {...rect} rx={1.5} className="fill-neutral-fg/55" />
       ))}
     </svg>
   );
@@ -363,9 +364,10 @@ function SuggestionCard({
         onClick={onPick}
         aria-label={title}
         aria-describedby={ruleId}
-        className="flex min-w-0 flex-1 flex-col gap-1.5 rounded-lg bg-neutral-bg-muted p-1.5 pb-2 text-left transition-[background-color,box-shadow] duration-200 hover:bg-neutral-bg-emphasis hover:shadow-[var(--surface-shadow)] focus-visible:ring-2 focus-visible:ring-palette-primary focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60 motion-reduce:transition-none"
+        // Flat: the thumbnail is the card's one well; hover fills the card.
+        className="flex min-w-0 flex-1 flex-col gap-1.5 rounded-lg p-1.5 pb-2 text-left transition-colors duration-150 hover:bg-neutral-bg-muted focus-visible:ring-2 focus-visible:ring-palette-primary focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60 motion-reduce:transition-none"
       >
-        <span className="block h-[74px] rounded-md bg-neutral-bg px-2 py-1.5">
+        <span className="block h-[74px] rounded-md bg-neutral-bg-subtle px-2 py-1.5 shadow-[0_0_0_0.5px_var(--neutral-border)]">
           {points.status === "ready" && (
             <Thumbnail
               chartType={suggestion.chartType}

@@ -23,6 +23,31 @@ export interface AppBreadcrumb {
   to?: string;
 }
 
+/**
+ * The app's sections, the root of every trail. A section's own page shows it
+ * as the current page (`sectionTrail`); pages inside a section link back to it.
+ */
+export const APP_SECTIONS = {
+  reports: { label: "Reports", to: "/dashboards" },
+  dataSources: { label: "Data sources", to: "/data-sources" },
+  dataFrames: { label: "Data frames", to: "/data-frames" },
+  drafts: { label: "Drafts", to: "/drafts" },
+  settings: { label: "Settings", to: "/settings" },
+} as const satisfies Record<string, Required<AppBreadcrumb>>;
+
+type AppSection = keyof typeof APP_SECTIONS;
+
+// One array per section, so a page registering it never re-renders the bar.
+const SECTION_TRAILS = {} as Record<AppSection, readonly AppBreadcrumb[]>;
+for (const key of Object.keys(APP_SECTIONS) as AppSection[]) {
+  SECTION_TRAILS[key] = [{ label: APP_SECTIONS[key].label }];
+}
+
+/** The trail of a section's own page: the section alone, as the current page. */
+export function sectionTrail(section: AppSection) {
+  return SECTION_TRAILS[section];
+}
+
 interface RegisteredTrail {
   /** `null` while the page does not know its trail yet; it keeps its place meanwhile. */
   items: AppBreadcrumb[] | null;
@@ -81,7 +106,7 @@ function selectTrail(state: BreadcrumbStore): AppBreadcrumb[] | null {
  * page and the tab strip follows it.
  *
  * @example
- * useAppBreadcrumbs([{ label: "Data Sources", to: "/data-sources" }, { label: name }]);
+ * useAppBreadcrumbs([APP_SECTIONS.dataSources, { label: name }]);
  */
 export function useAppBreadcrumbs(items: readonly AppBreadcrumb[] | null) {
   const register = useBreadcrumbStore((state) => state.register);
@@ -108,15 +133,21 @@ function CrumbLabel({
 }) {
   if (item.to) {
     return (
-      <BreadcrumbLink asChild className="truncate">
-        <Link to={item.to as never}>{item.label}</Link>
+      <BreadcrumbLink asChild className="min-w-0 truncate">
+        <Link to={item.to as never} title={item.label}>
+          {item.label}
+        </Link>
       </BreadcrumbLink>
     );
   }
   if (isCurrent) {
     return <BreadcrumbPage className="truncate">{item.label}</BreadcrumbPage>;
   }
-  return <span className="truncate text-neutral-fg">{item.label}</span>;
+  return (
+    <span className="min-w-0 truncate text-neutral-fg" title={item.label}>
+      {item.label}
+    </span>
+  );
 }
 
 /**
@@ -142,7 +173,9 @@ export function AppBreadcrumbs({
           const isCurrent = isLast && !beforeTabs && !item.to;
           return (
             <Fragment key={`${index}:${item.label}`}>
-              <BreadcrumbItem className={cn("min-w-0", !isLast && "shrink-0")}>
+              {/* An ancestor (a long report name above Join, say) truncates
+                  at a cap instead of pushing the trail off the bar. */}
+              <BreadcrumbItem className={cn("min-w-0", !isLast && "max-w-48")}>
                 <CrumbLabel item={item} isCurrent={isCurrent} />
               </BreadcrumbItem>
               {(!isLast || beforeTabs) && <BreadcrumbSeparator />}

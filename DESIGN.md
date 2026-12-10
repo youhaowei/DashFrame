@@ -55,7 +55,7 @@ For the accepted grouping, pivot, and limit targets:
 Use these control conventions in panes, dialogs, and inline editors. Section headers and jump bars apply to configuration panes:
 
 - **Labels above controls.** Short fixed labels (X, Y, Color, Size) may share a line. Phrase controls (field · operator · value) may omit visible labels, but every input needs an associated label, `aria-labelledby`, or `aria-label`. Placeholders are hints, not labels.
-- **Dashed means choose.** Unset selections and add rows use a dashed outline; set values use a solid outline of the same shape and token colour. Keep outlines subtle. Panel chrome stays borderless.
+- **Dashed means choose.** Unset selections use a dashed outline; add rows use ghost fills; set values use a solid outline of the same shape and token colour. Keep outlines subtle. Panel chrome stays borderless.
 - **Inputs are wells; chips are flat.** Text inputs, search, selects, and unchecked checkboxes use `neutral-bg-subtle`, an inset shadow, and a low-alpha half-pixel `neutral-border` ring. Checked boxes drop the ring and fill primary. Chips, buttons, and toggles use flat fills in the same sub tone.
 - **Editors float.** Open an anchored Popover without shifting the list below it.
 - **Share sortable lists.** Use one primitive for drag handles, keyboard reorder, and removal. Show the named remove action on hover and keyboard focus. Each chip kind has its own content and editor. Keep short qualifiers inline; wrap long filters or join conditions onto a second line.

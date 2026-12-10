@@ -4,6 +4,7 @@ import {
   HostedAccessScreen,
   type HostedAccessScreenProps,
 } from "../../src/components/hosted-access/HostedAccessScreen";
+import "../../src/fonts";
 import "../../src/globals.css";
 
 function Preview() {

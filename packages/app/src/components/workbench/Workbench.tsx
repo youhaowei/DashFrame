@@ -6,7 +6,14 @@ import {
   PanelRightCloseIcon,
   PanelRightOpenIcon,
 } from "@wystack/ui-react/icons";
-import { useCallback, type ComponentProps, type ReactNode } from "react";
+import {
+  useCallback,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 
 export interface WorkbenchPanes {
   leftOpen: boolean;
@@ -54,6 +61,124 @@ export function useWorkbenchPanes(artifactType: string): WorkbenchPanes {
       () => setRightOpen(!rightOpen),
       [setRightOpen, rightOpen],
     ),
+  };
+}
+
+/** Both panes' widths (`w-64` + `w-60`) plus the narrowest useful canvas. */
+export const CRAMPED_WORKBENCH_WIDTH = 256 + 240 + 480;
+
+interface ElementWidthStore {
+  subscribe: (onStoreChange: () => void) => () => void;
+  getWidth: () => number | null;
+}
+
+const elementWidthStores = new WeakMap<Element, ElementWidthStore>();
+
+function getElementWidthStore(element: Element): ElementWidthStore {
+  const existing = elementWidthStores.get(element);
+  if (existing) return existing;
+
+  let lastNonZeroWidth: number | null = null;
+  let seeded = false;
+  const listeners = new Set<() => void>();
+  let observer: ResizeObserver | null = null;
+
+  const seed = () => {
+    if (seeded) return;
+    seeded = true;
+    const width = element.getBoundingClientRect().width;
+    if (width > 0) lastNonZeroWidth = width;
+  };
+
+  const store: ElementWidthStore = {
+    getWidth() {
+      seed();
+      return lastNonZeroWidth;
+    },
+    subscribe(onStoreChange) {
+      seed();
+      listeners.add(onStoreChange);
+      if (!observer) {
+        observer = new ResizeObserver(([entry]) => {
+          const width = entry?.contentRect.width ?? 0;
+          // Ignore 0 while hidden (`display: none`) so hiding a mounted
+          // workbench does not flip cramped state and reset pane choices.
+          if (width <= 0 || width === lastNonZeroWidth) return;
+          lastNonZeroWidth = width;
+          for (const listener of listeners) listener();
+        });
+        observer.observe(element);
+      }
+      return () => {
+        listeners.delete(onStoreChange);
+        if (listeners.size === 0 && observer) {
+          observer.disconnect();
+          observer = null;
+        }
+      };
+    },
+  };
+
+  elementWidthStores.set(element, store);
+  return store;
+}
+
+/**
+ * Whether `element` is narrower than `minWidth`: on a small window, a
+ * workbench this narrow would squeeze its canvas until titles truncate and
+ * legends drop entries, so it folds its inspector away instead. Without
+ * ResizeObserver (non-visual runtimes) it reports `false`.
+ */
+export function useCramped(element: Element | null, minWidth: number) {
+  const store = useMemo(
+    () =>
+      element && typeof ResizeObserver !== "undefined"
+        ? getElementWidthStore(element)
+        : null,
+    [element],
+  );
+  const subscribe = useCallback(
+    (onStoreChange: () => void) =>
+      store ? store.subscribe(onStoreChange) : () => {},
+    [store],
+  );
+  const getSnapshot = useCallback(() => {
+    const width = store?.getWidth() ?? null;
+    return width !== null && width < minWidth;
+  }, [store, minWidth]);
+  return useSyncExternalStore(subscribe, getSnapshot, () => false);
+}
+
+/**
+ * A pane that folds away by itself while the workbench is cramped. While
+ * cramped, the pane toggle opens and closes it for this visit only; the
+ * remembered (wide-window) choice is never written, so widening the window
+ * brings back exactly what the user last chose there.
+ */
+export function useCrampedPane({
+  cramped,
+  available,
+  open,
+  toggle,
+}: {
+  cramped: boolean;
+  /** Whether the pane applies at all to what the canvas shows. */
+  available: boolean;
+  /** The remembered choice. */
+  open: boolean;
+  /** Writes the remembered choice. */
+  toggle: () => void;
+}) {
+  const [openedWhileCramped, setOpenedWhileCramped] = useState(false);
+  // Each cramped stretch starts folded (adjusted during render).
+  const [wasCramped, setWasCramped] = useState(cramped);
+  if (wasCramped !== cramped) {
+    setWasCramped(cramped);
+    setOpenedWhileCramped(false);
+  }
+  return {
+    shown: available && (cramped ? openedWhileCramped : open),
+    toggle: cramped ? () => setOpenedWhileCramped((opened) => !opened) : toggle,
   };
 }
 

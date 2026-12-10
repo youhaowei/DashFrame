@@ -40,6 +40,9 @@ import {
   DESKTOP_NAV_WIDTH,
 } from "./shell/layout-constants";
 
+const FOOTER_ROW_CLASS =
+  "group flex h-6 w-full items-center gap-2 rounded-md px-2 text-xs transition-colors duration-150 hover:bg-neutral-bg/50 focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:outline-none motion-reduce:transition-none dark:hover:bg-neutral-fg/[0.04]";
+
 type NavItem = {
   name: string;
   href: string;
@@ -57,7 +60,7 @@ const navItems: NavItem[] = [
     activePrefixes: ["/dashboards"],
   },
   {
-    name: "Data Sources",
+    name: "Data sources",
     href: "/data-sources",
     description: "Manage data sources",
     icon: DatabaseIcon,
@@ -98,18 +101,18 @@ function SidebarContent({
   return (
     <div className="flex h-full flex-col">
       {/* Header — the logo on a lifted tile, the app's mark in the chrome. */}
-      <div className="flex h-10 shrink-0 items-center justify-between gap-3 px-3">
+      <div className="flex h-10 shrink-0 items-center justify-between gap-3 pr-2 pl-3">
         <Link
           to="/dashboards"
           className="group flex items-center gap-2.5 transition-colors duration-150 hover:text-palette-primary motion-reduce:transition-none"
         >
           <Surface
             elevation="raised"
-            className="flex size-7 shrink-0 items-center justify-center rounded-[var(--surface-radius)] text-neutral-fg transition-shadow duration-150 group-hover:shadow-[var(--shadow-lg)] motion-reduce:transition-none"
+            className="flex size-6 shrink-0 items-center justify-center rounded-[var(--surface-radius)] text-neutral-fg transition-shadow duration-150 group-hover:shadow-[var(--shadow-lg)] motion-reduce:transition-none"
           >
             <DashFrameLogo className="size-4" />
           </Surface>
-          <span className="text-sm font-semibold tracking-tight">
+          <span className="text-[13.5px] font-semibold tracking-tight">
             DashFrame
           </span>
         </Link>
@@ -117,7 +120,7 @@ function SidebarContent({
       </div>
 
       {/* Navigation Links */}
-      <nav className="flex-1 space-y-1 overflow-y-auto px-2 py-2">
+      <nav className="flex-1 space-y-px overflow-y-auto px-2 pt-1 pb-2">
         <SearchRow onOpen={onNavigate} />
         {navItems.map((item) => {
           const isActive = item.activePrefixes.some(
@@ -131,26 +134,27 @@ function SidebarContent({
               to={item.href as never}
               onClick={onNavigate}
               className={cn(
-                "group flex items-center gap-3 rounded-lg px-2.5 py-2 transition-colors duration-150 motion-reduce:transition-none",
+                // 13px / 28px rows: the nav is chrome, quieter than content.
+                "group flex h-7 items-center gap-2.5 rounded-md px-2 text-[13px] transition-[background-color,color,box-shadow] duration-150 focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:outline-none motion-reduce:transition-none",
                 isActive
-                  ? "bg-neutral-fg/[0.06] text-neutral-fg"
-                  : "text-neutral-fg-subtle hover:bg-neutral-fg/[0.035] hover:text-neutral-fg",
+                  ? "bg-neutral-bg/85 font-medium text-neutral-fg shadow-[var(--shadow-xs)] dark:bg-neutral-fg/[0.07]"
+                  : "text-neutral-fg-subtle hover:bg-neutral-bg/50 hover:text-neutral-fg dark:hover:bg-neutral-fg/[0.04]",
               )}
             >
               <item.icon
                 className={cn(
-                  "h-4 w-4 shrink-0",
+                  "size-[15px] shrink-0",
                   isActive
-                    ? "text-palette-primary"
+                    ? "text-neutral-fg"
                     : "text-neutral-fg-subtle group-hover:text-neutral-fg",
                 )}
               />
-              <span className="truncate text-sm font-medium">{item.name}</span>
+              <span className="truncate">{item.name}</span>
               {item.href === "/drafts" && pendingDraftCount > 0 ? (
                 <Badge
                   variant="soft"
                   color="secondary"
-                  className="ml-auto min-w-5 justify-center text-[10px]"
+                  className="ml-auto h-4 min-w-4 justify-center px-1 text-[10px] tabular-nums"
                   // A bare digit next to "Drafts" reads as "Drafts 3" to a
                   // screen reader, which says nothing about what the 3 counts.
                   aria-label={
@@ -174,29 +178,30 @@ function SidebarContent({
       ) : null}
 
       {/* Footer: Settings, the source link, and dev tooling. */}
-      <div className="space-y-2 px-4 py-3">
+      <div className="space-y-px px-2 pt-1 pb-2">
         <Link
           to="/settings"
           onClick={onNavigate}
           className={cn(
-            "group flex w-full items-center gap-2 text-xs transition-colors duration-150 motion-reduce:transition-none",
+            FOOTER_ROW_CLASS,
             settingsActive
               ? "font-medium text-neutral-fg"
               : "text-neutral-fg-subtle hover:text-neutral-fg",
           )}
         >
-          <SettingsIcon
-            className={cn("h-4 w-4", settingsActive && "text-palette-primary")}
-          />
+          <SettingsIcon className="size-3.5 shrink-0" />
           <span>Settings</span>
         </Link>
         <a
           href="https://github.com/youhaowei/dashframe"
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center gap-2 text-xs text-neutral-fg-subtle transition-colors hover:text-neutral-fg"
+          className={cn(
+            FOOTER_ROW_CLASS,
+            "text-neutral-fg-subtle hover:text-neutral-fg",
+          )}
         >
-          <GithubIcon className="h-4 w-4" />
+          <GithubIcon className="size-3.5 shrink-0" />
           <span>Open source</span>
         </a>
         {footerSlot}
@@ -224,14 +229,15 @@ function SearchRow({ onOpen }: { onOpen?: () => void }) {
         openPalette(true);
       }}
       aria-keyshortcuts={isMacOS ? "Meta+K" : "Control+K"}
-      className="group h-auto w-full justify-start gap-3 rounded-lg px-2.5 py-2 font-normal text-neutral-fg-subtle hover:bg-neutral-bg/60 hover:text-neutral-fg"
+      // A quiet well, not a nav row: it opens the palette, where typing happens.
+      className="group mb-2 h-7 w-full justify-start gap-2 rounded-md bg-neutral-bg/55 px-2 text-xs font-normal text-neutral-fg-subtle shadow-[0_0_0_0.5px_var(--neutral-border)] hover:bg-neutral-bg/80 hover:text-neutral-fg dark:bg-neutral-fg/[0.04] dark:hover:bg-neutral-fg/[0.07]"
     >
       <SearchIcon
         aria-hidden
-        className="h-4 w-4 shrink-0 text-neutral-fg-subtle group-hover:text-neutral-fg"
+        className="size-3.5 shrink-0 text-neutral-fg-subtle group-hover:text-neutral-fg"
       />
-      <span className="truncate text-sm font-medium">Search…</span>
-      <kbd className="ml-auto font-sans text-xs text-neutral-fg-subtle">
+      <span className="truncate">Search…</span>
+      <kbd className="ml-auto rounded bg-neutral-fg/[0.06] px-1.5 font-sans text-[10.5px] leading-4 text-neutral-fg-subtle">
         {shortcut}
       </kbd>
     </Button>

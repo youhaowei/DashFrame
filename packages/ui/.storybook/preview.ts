@@ -1,6 +1,7 @@
 import type { Preview } from "@storybook/nextjs-vite";
 import { TooltipProvider } from "@wystack/ui-react";
 import { createElement } from "react";
+import "../src/fonts";
 import "../src/globals.css";
 import { ThemeWrapper } from "./ThemeWrapper";
 

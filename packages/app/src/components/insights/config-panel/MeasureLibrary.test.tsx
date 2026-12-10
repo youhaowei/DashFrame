@@ -61,7 +61,7 @@ describe("measure library in the metric editor", () => {
 
     await user.click(screen.getByRole("button", { name: "Add metric" }));
     await user.click(
-      screen.getByRole("combobox", { name: "Start from a saved measure" }),
+      screen.getByRole("combobox", { name: "Start from a saved metric" }),
     );
     await user.click(
       await screen.findByRole("option", { name: "Saved orders" }),
@@ -71,7 +71,7 @@ describe("measure library in the metric editor", () => {
     expect(onAdd).not.toHaveBeenCalled();
     await waitFor(() =>
       expect(
-        screen.queryByRole("combobox", { name: "Start from a saved measure" }),
+        screen.queryByRole("combobox", { name: "Start from a saved metric" }),
       ).toBeNull(),
     );
   });
@@ -82,18 +82,51 @@ describe("measure library in the metric editor", () => {
     render(section({ onSaveToSource }));
 
     await user.click(screen.getByRole("button", { name: "Edit Revenue" }));
-    const saveToSource = screen.getByRole("button", { name: "Save to source" });
 
     // An unsaved rename would not reach the source, so the copy waits for it.
     await user.type(screen.getByLabelText("Name"), " total");
-    expect(saveToSource.hasAttribute("disabled")).toBe(true);
+    expect(await saveToSourceDisabled(user)).toBe(true);
+    await user.click(moreActions());
     await user.clear(screen.getByLabelText("Name"));
     await user.type(screen.getByLabelText("Name"), "Revenue");
 
-    await user.click(saveToSource);
+    await user.click(moreActions());
+    await user.click(
+      await screen.findByRole("menuitem", { name: /Save to source/ }),
+    );
     await waitFor(() =>
       expect(onSaveToSource).toHaveBeenCalledWith("metric-1"),
     );
+  });
+
+  it("returns focus to the menu trigger when saving to the source fails", async () => {
+    const user = userEvent.setup({ delay: null });
+    let fail!: (cause: Error) => void;
+    const onSaveToSource = vi.fn(
+      () =>
+        new Promise<void>((_, reject) => {
+          fail = reject;
+        }),
+    );
+    render(section({ onSaveToSource }));
+
+    await user.click(screen.getByRole("button", { name: "Edit Revenue" }));
+    await user.click(moreActions());
+    await user.click(
+      await screen.findByRole("menuitem", { name: /Save to source/ }),
+    );
+    // A browser drops focus from the trigger once it is disabled for the
+    // save; jsdom keeps it there, so drop it the way a browser does.
+    await waitFor(() =>
+      expect(moreActions().hasAttribute("disabled")).toBe(true),
+    );
+    (document.activeElement as HTMLElement | null)?.blur();
+    fail(new Error("write failed"));
+
+    expect(
+      await screen.findByText("Failed to save metric to source. Try again."),
+    ).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(moreActions()));
   });
 
   it("keeps the editor open and explains a failed import", async () => {
@@ -108,17 +141,17 @@ describe("measure library in the metric editor", () => {
 
     await user.click(screen.getByRole("button", { name: "Add metric" }));
     await user.click(
-      screen.getByRole("combobox", { name: "Start from a saved measure" }),
+      screen.getByRole("combobox", { name: "Start from a saved metric" }),
     );
     await user.click(
       await screen.findByRole("option", { name: "Saved orders" }),
     );
 
     expect(
-      await screen.findByText("Failed to add saved measure. Try again."),
+      await screen.findByText("Failed to add saved metric. Try again."),
     ).toBeTruthy();
     expect(
-      screen.getByRole("combobox", { name: "Start from a saved measure" }),
+      screen.getByRole("combobox", { name: "Start from a saved metric" }),
     ).toBeTruthy();
   });
 
@@ -135,11 +168,7 @@ describe("measure library in the metric editor", () => {
     await user.click(
       screen.getByRole("checkbox", { name: "Viewers can show or hide" }),
     );
-    expect(
-      screen
-        .getByRole("button", { name: "Save to source" })
-        .hasAttribute("disabled"),
-    ).toBe(true);
+    expect(await saveToSourceDisabled(user)).toBe(true);
   });
 
   it("waits for an invalid draft before saving to the source", async () => {
@@ -160,10 +189,16 @@ describe("measure library in the metric editor", () => {
 
     await user.click(screen.getByRole("button", { name: "Edit Revenue" }));
     await user.clear(screen.getByDisplayValue("10"));
-    expect(
-      screen
-        .getByRole("button", { name: "Save to source" })
-        .hasAttribute("disabled"),
-    ).toBe(true);
+    expect(await saveToSourceDisabled(user)).toBe(true);
   });
 });
+
+const moreActions = () =>
+  screen.getByRole("button", { name: "More metric actions" });
+
+/** Opens the editor's overflow menu and reads its Save to source guard. */
+async function saveToSourceDisabled(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(moreActions());
+  const item = await screen.findByRole("menuitem", { name: /Save to source/ });
+  return item.getAttribute("aria-disabled") === "true";
+}

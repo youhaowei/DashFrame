@@ -1,8 +1,20 @@
 import { useShellStore } from "@/lib/stores/shell-store";
-import { fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+} from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { Workbench, WorkbenchPaneToggle, useWorkbenchPanes } from "./Workbench";
+import {
+  Workbench,
+  WorkbenchPaneToggle,
+  useCramped,
+  useCrampedPane,
+  useWorkbenchPanes,
+} from "./Workbench";
 
 function Page({ artifactType }: { artifactType: string }) {
   const panes = useWorkbenchPanes(artifactType);
@@ -73,5 +85,81 @@ describe("Workbench", () => {
     // …while another kind of artifact keeps its own layout.
     render(<Page artifactType="data-source" />);
     expect(paneOf("Inspector control").className).toContain("w-60");
+  });
+});
+
+describe("useCrampedPane", () => {
+  it("opens a pane on a narrow window without changing the saved choice", () => {
+    const toggle = vi.fn();
+    const { result, rerender } = renderHook(
+      ({ cramped }) =>
+        useCrampedPane({ cramped, available: true, open: false, toggle }),
+      { initialProps: { cramped: true } },
+    );
+
+    expect(result.current.shown).toBe(false);
+    act(() => result.current.toggle());
+    expect(result.current.shown).toBe(true);
+    act(() => result.current.toggle());
+    expect(result.current.shown).toBe(false);
+    act(() => result.current.toggle());
+    expect(toggle).not.toHaveBeenCalled();
+
+    // Widening restores the saved (closed) choice; there it is written.
+    rerender({ cramped: false });
+    expect(result.current.shown).toBe(false);
+    act(() => result.current.toggle());
+    expect(toggle).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("useCramped", () => {
+  it("seeds once from layout and preserves state across hidden (width 0) transitions", () => {
+    let observerCallback: ResizeObserverCallback | null = null;
+    class FakeResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        observerCallback = cb;
+      }
+      observe() {}
+      disconnect() {}
+    }
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+
+    try {
+      const element = document.createElement("div");
+      const getRect = vi
+        .spyOn(element, "getBoundingClientRect")
+        .mockReturnValue({ width: 800 } as DOMRect);
+
+      const { result, rerender } = renderHook(
+        ({ minWidth }) => useCramped(element, minWidth),
+        { initialProps: { minWidth: 976 } },
+      );
+
+      // Seeded synchronously before first paint without repeating layout reads.
+      expect(result.current).toBe(true);
+      rerender({ minWidth: 976 });
+      expect(getRect).toHaveBeenCalledTimes(1);
+
+      // Width 0 (hidden tab / display:none) does not flip cramped off.
+      act(() => {
+        observerCallback?.(
+          [{ contentRect: { width: 0 } } as ResizeObserverEntry],
+          {} as ResizeObserver,
+        );
+      });
+      expect(result.current).toBe(true);
+
+      // Real non-zero resize updates cramped.
+      act(() => {
+        observerCallback?.(
+          [{ contentRect: { width: 1200 } } as ResizeObserverEntry],
+          {} as ResizeObserver,
+        );
+      });
+      expect(result.current).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -7,7 +7,10 @@ import {
 } from "@/components/dashboards/ReportPickerDialog";
 import { RefreshTableButton } from "@/components/data-sources/RefreshTableButton";
 import { AppLayout } from "@/components/layouts/AppLayout";
-import { useAppBreadcrumbs } from "@/components/shell/app-breadcrumbs";
+import {
+  APP_SECTIONS,
+  useAppBreadcrumbs,
+} from "@/components/shell/app-breadcrumbs";
 import { useTopBarTabs } from "@/components/shell/topbar-tabs";
 import {
   Workbench,
@@ -258,7 +261,7 @@ export default function DataSourcePageContent({
   useAppBreadcrumbs(
     dataSource
       ? [
-          { label: "Data Sources", to: "/data-sources" },
+          APP_SECTIONS.dataSources,
           { label: dataSource.name || "Untitled source" },
         ]
       : null,
@@ -544,7 +547,7 @@ function SourceUnavailable({
           The data source you&apos;re looking for doesn&apos;t exist.
         </p>
         <Button
-          label="Go to Data Sources"
+          label="Go to Data sources"
           onClick={onOpenDataSources}
           className="mt-4"
         />
@@ -620,11 +623,11 @@ function NoTableCentre({
   return (
     <CentreMessage
       title="No tables yet"
-      line="Choose tables from Add Source on the Data Sources page."
+      line="Choose tables from Add source on the Data sources page."
       action={
         <Button
           variant="outline"
-          label="Go to Data Sources"
+          label="Go to Data sources"
           onClick={onOpenDataSources}
         />
       }

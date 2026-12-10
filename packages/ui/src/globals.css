@@ -4,12 +4,58 @@
 /* Scan DashFrame UI package for Tailwind classes */
 @source "./**/*.{ts,tsx}";
 
-/* Fonts: stdui has no opinion on typography. Tailwind's defaults for
- * `font-sans` (system-ui, -apple-system, ...) and `font-mono` (ui-monospace,
- * SFMono-Regular, ...) apply automatically — no overrides needed. */
+/* Product typography. stdui has no opinion on typography yet, so DashFrame
+ * ships its own faces: Inter for UI text and JetBrains Mono for code, file
+ * names and sample values. Both are bundled woff2 files imported from JS
+ * (src/fonts.ts, so Vite emits them), so the web build and the offline
+ * Electron renderer render the same glyphs and never fetch a font over the
+ * network. The stacks keep platform faces as
+ * fallbacks (CJK text falls through to the system's CJK face). */
+@theme {
+  --font-sans:
+    "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
+    "Noto Sans", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  --font-mono:
+    "JetBrains Mono Variable", "SF Mono", ui-monospace, Menlo, Consolas,
+    "DejaVu Sans Mono", monospace;
+  --font-code: var(--font-mono);
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+  }
+}
 
 /* Surface system: panel elevation alias (mirrors workforce's app-level
  * definition; upstream candidate for @wystack/ui-core once both apps agree). */
 :root {
   --surface-shadow: var(--shadow-md);
+}
+
+/* Gallery surfaces: the reading side of reports (the reports collection and a
+ * report's canvas). A calm canvas a step tinted off the panel, with paper
+ * cards lifted off it by elevation alone. Light warms the canvas with the
+ * shell's own tint under white paper; dark keeps the panel's fill as the
+ * canvas and lifts the paper one step lighter. Built from existing
+ * tokens only; upstream candidate for @wystack/ui-core. */
+:root {
+  --gallery-canvas: color-mix(
+    in oklch,
+    var(--surface-base) 55%,
+    var(--neutral-bg)
+  );
+  --gallery-paper: var(--neutral-bg);
+  --gallery-radius: 14px;
+}
+
+.dark {
+  --gallery-canvas: var(--neutral-bg);
+  --gallery-paper: var(--neutral-bg-subtle);
+}
+
+@theme inline {
+  --color-gallery-canvas: var(--gallery-canvas);
+  --color-gallery-paper: var(--gallery-paper);
+  --radius-gallery: var(--gallery-radius);
 }

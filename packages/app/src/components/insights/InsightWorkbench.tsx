@@ -14,8 +14,11 @@ import { useMutation } from "convex/react";
 import { queryStatus } from "@/data/query-status";
 import { useArtifactList } from "@/data/artifact-lists";
 import {
+  CRAMPED_WORKBENCH_WIDTH,
   Workbench,
   WorkbenchPaneToggle,
+  useCramped,
+  useCrampedPane,
   useWorkbenchPanes,
 } from "@/components/workbench/Workbench";
 import { VisualizationPreview } from "@/components/visualizations/VisualizationPreview";
@@ -657,6 +660,22 @@ export function InsightWorkbench({
     activeVisualization?.visualizationType,
     visualizationPaneOpen,
   );
+  // On a narrow window the Visualization pane folds away by itself, so the
+  // canvas keeps a readable width; the pane toggle opens it for this visit
+  // without touching the remembered choice.
+  const [workbenchRoot, setWorkbenchRoot] = useState<HTMLDivElement | null>(
+    null,
+  );
+  const cramped = useCramped(workbenchRoot, CRAMPED_WORKBENCH_WIDTH);
+  const {
+    shown: visualizationPaneShown,
+    toggle: toggleShownVisualizationPane,
+  } = useCrampedPane({
+    cramped,
+    available: visualizationPane.available,
+    open: visualizationPaneOpen,
+    toggle: toggleVisualizationPane,
+  });
 
   // Data table not found - check after all hooks are called
   if (!dataTable || !authoringTable) {
@@ -677,9 +696,10 @@ export function InsightWorkbench({
 
   return (
     <Workbench
+      ref={setWorkbenchRoot}
       data-dashframe-insight-id={insightId}
       leftOpen={insightPaneOpen}
-      rightOpen={visualizationPane.attached}
+      rightOpen={visualizationPaneShown}
       left={
         <InsightConfigPanel
           pivotSortOptions={pivotSortOptions}
@@ -738,9 +758,9 @@ export function InsightWorkbench({
         {visualizationPane.available && (
           <WorkbenchPaneToggle
             side="right"
-            open={visualizationPane.attached}
+            open={visualizationPaneShown}
             paneName="Visualization"
-            onToggle={toggleVisualizationPane}
+            onToggle={toggleShownVisualizationPane}
           />
         )}
       </header>

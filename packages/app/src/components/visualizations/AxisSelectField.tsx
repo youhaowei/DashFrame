@@ -103,6 +103,8 @@ interface AxisSelectFieldProps {
   otherAxisColumn?: string;
   /** Callback to swap X and Y axis values - shown when selecting the other axis's column */
   onSwapAxes?: () => void;
+  /** Label above the control, or in a label column beside it. */
+  layout?: "stacked" | "inline";
 }
 
 /**
@@ -136,6 +138,7 @@ export function AxisSelectField({
   columnDisplayNames,
   otherAxisColumn,
   onSwapAxes,
+  layout,
 }: AxisSelectFieldProps) {
   const selectableFields = useMemo(() => {
     const fieldsById = new Map<string, Field>();
@@ -627,6 +630,7 @@ export function AxisSelectField({
       onClear={onClear}
       disabled={disabled}
       error={validationError ?? undefined}
+      layout={layout}
     />
   );
 }

@@ -19,11 +19,42 @@ import {
   type ComponentProps,
   forwardRef,
   useCallback,
+  useEffect,
   useRef,
   useState,
   type ButtonHTMLAttributes,
   type ReactNode,
 } from "react";
+
+/**
+ * Whether a scroll viewport's content is taller than the viewport would be
+ * without the jump bar. The bar takes its height from the viewport, so
+ * comparing against the shrunken viewport alone would keep the bar showing
+ * once the sections fit without it. Watches the viewport, its content and the
+ * bar, so opening a section or resizing the window updates it. Without
+ * ResizeObserver (non-visual runtimes) it reports `false`.
+ */
+function useViewportOverflow() {
+  const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+  const [jumpBar, setJumpBar] = useState<HTMLDivElement | null>(null);
+  const [overflowing, setOverflowing] = useState(false);
+  useEffect(() => {
+    if (!viewport || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const barHeight = jumpBar?.offsetHeight ?? 0;
+      setOverflowing(
+        viewport.scrollHeight > viewport.clientHeight + barHeight + 1,
+      );
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(viewport);
+    for (const child of Array.from(viewport.children)) observer.observe(child);
+    if (jumpBar) observer.observe(jumpBar);
+    measure();
+    return () => observer.disconnect();
+  }, [viewport, jumpBar]);
+  return { viewportRef: setViewport, jumpBarRef: setJumpBar, overflowing };
+}
 
 export function useWorkbenchPaneSections<const T extends string>(
   ids: readonly T[],
@@ -42,6 +73,11 @@ export function useWorkbenchPaneSections<const T extends string>(
     setOpenSections((current) => ({ ...current, [id]: open }));
   }, []);
   const jumpToSection = useCallback((id: T) => {
+    // Move focus to the section's header first: opening the section can fit
+    // the pane and unmount the jump bar, which would drop focus to the page.
+    sectionRefs.current[id]
+      ?.querySelector<HTMLElement>("[data-workbench-section-trigger]")
+      ?.focus({ preventScroll: true });
     setOpenSections((current) => ({ ...current, [id]: true }));
     requestAnimationFrame(() =>
       sectionRefs.current[id]?.scrollIntoView({
@@ -55,6 +91,14 @@ export function useWorkbenchPaneSections<const T extends string>(
     );
   }, []);
   const toggleAll = useCallback(() => {
+    if (allCollapsed) {
+      const firstId = ids[0];
+      if (firstId) {
+        sectionRefs.current[firstId]
+          ?.querySelector<HTMLButtonElement>("[data-workbench-section-trigger]")
+          ?.focus();
+      }
+    }
     setOpenSections((current) => {
       const shouldOpen = ids.every((id) => !current[id]);
       return Object.fromEntries(ids.map((id) => [id, shouldOpen])) as Record<
@@ -62,13 +106,17 @@ export function useWorkbenchPaneSections<const T extends string>(
         boolean
       >;
     });
-  }, [ids]);
+  }, [allCollapsed, ids]);
   const registerSection = useCallback(
     (id: T) => (node: HTMLDivElement | null) => {
       sectionRefs.current[id] = node;
     },
     [],
   );
+  // The jump bar earns its place only once the sections no longer fit: give
+  // `viewportRef` to the pane's scroll viewport and `jumpBarRef` to the
+  // header (`WorkbenchPaneHeader`), and show the bar while `overflowing`.
+  const { viewportRef, jumpBarRef, overflowing } = useViewportOverflow();
   return {
     openSections,
     allCollapsed,
@@ -76,6 +124,9 @@ export function useWorkbenchPaneSections<const T extends string>(
     jumpToSection,
     toggleAll,
     registerSection,
+    viewportRef,
+    jumpBarRef,
+    overflowing,
   };
 }
 
@@ -97,12 +148,13 @@ export const WorkbenchPaneSection = forwardRef<
 ) {
   return (
     <Collapsible open={open} onOpenChange={onOpenChange}>
-      <div ref={ref} className="border-t border-neutral-border/60 py-1.5">
+      <div ref={ref} className="border-t border-neutral-border-subtle py-1">
         <CollapsibleTrigger
           render={
             <button
               type="button"
-              className="flex h-8 w-full items-center gap-2 rounded-md px-1.5 text-left text-xs font-medium transition-colors hover:bg-neutral-bg-subtle focus-visible:ring-2 focus-visible:ring-palette-primary focus-visible:outline-none"
+              data-workbench-section-trigger
+              className="flex h-7 w-full items-center gap-2 rounded-md px-1.5 text-left text-[13px] text-neutral-fg transition-colors duration-150 hover:bg-neutral-bg-muted focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:outline-none motion-reduce:transition-none"
             >
               <Icon
                 aria-hidden
@@ -110,7 +162,7 @@ export const WorkbenchPaneSection = forwardRef<
               />
               <span className="shrink-0">{title}</span>
               {!open && (
-                <span className="ml-auto min-w-0 truncate font-normal text-neutral-fg-subtle">
+                <span className="ml-auto min-w-0 truncate text-[11px] text-neutral-fg-subtle">
                   {summary}
                 </span>
               )}
@@ -125,7 +177,7 @@ export const WorkbenchPaneSection = forwardRef<
             </button>
           }
         />
-        <CollapsibleContent className="pt-1 pb-1.5">
+        <CollapsibleContent className="pt-1 pb-2">
           {children}
         </CollapsibleContent>
       </div>
@@ -133,18 +185,30 @@ export const WorkbenchPaneSection = forwardRef<
   );
 });
 
-/** Pane title and jump bar. Sits above the pane's scrolling sections. */
+/**
+ * Pane title, with the jump bar under it while the sections overflow. Sits
+ * above the pane's scrolling sections.
+ */
 export function WorkbenchPaneHeader({
   title,
+  jumpBarRef,
   children,
 }: {
   title: string;
-  children: ReactNode;
+  /** `useWorkbenchPaneSections().jumpBarRef`, so the bar's height is measured. */
+  jumpBarRef?: (node: HTMLDivElement | null) => void;
+  children?: ReactNode;
 }) {
   return (
-    <div className="shrink-0 px-3 pt-3 pb-2">
-      <h2 className="px-0.5 pb-2 text-sm font-semibold">{title}</h2>
-      {children}
+    <div className="shrink-0 px-3 pt-2.5 pb-1">
+      <h2 className="flex h-6 items-center px-1.5 text-[13px] font-semibold">
+        {title}
+      </h2>
+      {children && (
+        <div ref={jumpBarRef} className="pt-0.5 pb-1">
+          {children}
+        </div>
+      )}
     </div>
   );
 }
@@ -178,7 +242,7 @@ export function WorkbenchJumpBar({
             iconOnly
             label={`Jump to ${item.label}`}
             onClick={() => onJump(item.id)}
-            className="h-7 w-7"
+            className="h-6.5 w-6.5 text-neutral-fg-subtle hover:text-neutral-fg [&_svg]:size-3.5"
           />
         </Tooltip>
       ))}
@@ -191,7 +255,10 @@ export function WorkbenchJumpBar({
           iconOnly
           label={allLabel}
           onClick={onToggleAll}
-          className={cn("h-7 w-7", allCollapsed && "rotate-180")}
+          className={cn(
+            "h-6.5 w-6.5 text-neutral-fg-subtle hover:text-neutral-fg [&_svg]:size-3.5",
+            allCollapsed && "rotate-180",
+          )}
         />
       </Tooltip>
     </nav>
@@ -230,17 +297,27 @@ export function WorkbenchChipLabel({
   stacked?: boolean;
 }) {
   const hasDescription = description != null && description !== "";
+  const fullText =
+    typeof title === "string" && typeof description === "string"
+      ? `${title} · ${description}`
+      : undefined;
   return (
     <span
+      title={fullText}
       className={cn(
         "flex min-w-0 flex-1 text-left",
-        stacked ? "flex-col" : "items-baseline gap-1.5",
+        stacked
+          ? "flex-col"
+          : // One line that wraps its overflow out of sight: the qualifier
+            // shows only when it fits whole beside the name, so a long name
+            // truncates once instead of both halves truncating.
+            "h-4 flex-wrap items-baseline gap-x-1.5 overflow-hidden",
       )}
     >
       <span
         className={cn(
           "min-w-0 truncate font-medium text-neutral-fg",
-          !stacked && "shrink",
+          !stacked && "max-w-full leading-4",
         )}
       >
         {title}
@@ -249,7 +326,7 @@ export function WorkbenchChipLabel({
         <span
           className={cn(
             "min-w-0 truncate text-[11px] text-neutral-fg-subtle group-hover:text-neutral-fg group-focus-within:text-neutral-fg group-data-[open]:text-neutral-fg",
-            stacked ? "leading-4" : "shrink-[2]",
+            stacked ? "leading-4" : "max-w-full leading-4",
           )}
         >
           {description}
@@ -276,7 +353,7 @@ export function WorkbenchChip({
     <div
       data-open={open || undefined}
       className={cn(
-        "group flex min-h-8 min-w-0 items-center gap-1.5 rounded-lg bg-neutral-bg-subtle px-1.5 py-1 text-xs transition-colors hover:bg-neutral-bg-muted data-[open]:bg-neutral-bg-emphasis focus-within:bg-neutral-bg-muted",
+        "group flex min-h-7 min-w-0 items-center gap-1.5 rounded-md bg-neutral-bg-muted/70 px-1.5 py-0.5 text-xs transition-colors duration-150 hover:bg-neutral-bg-muted data-[open]:bg-neutral-bg-emphasis focus-within:bg-neutral-bg-muted motion-reduce:transition-none",
         className,
       )}
     >
@@ -301,7 +378,7 @@ export function WorkbenchChip({
           type="button"
           aria-label={removeLabel}
           title={removeLabel}
-          className="grid h-5 w-5 shrink-0 place-items-center rounded text-neutral-fg-subtle opacity-0 transition-opacity hover:bg-neutral-bg-emphasis hover:text-neutral-fg group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 focus-visible:ring-2 focus-visible:ring-palette-primary focus-visible:outline-none"
+          className="grid h-5 w-5 shrink-0 place-items-center rounded text-neutral-fg-subtle opacity-0 transition-opacity hover:bg-neutral-bg-emphasis hover:text-neutral-fg group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:outline-none"
           onClick={(event) => {
             event.stopPropagation();
             onRemove();
@@ -314,6 +391,11 @@ export function WorkbenchChip({
   );
 }
 
+/**
+ * "+ Add field": a quiet ghost text row under a section's chips. It is an
+ * action, not an unset value, so it carries no dashed outline; the dashed
+ * mark stays on unset selections.
+ */
 export const WorkbenchAddRow = forwardRef<
   HTMLButtonElement,
   ButtonHTMLAttributes<HTMLButtonElement>
@@ -323,12 +405,14 @@ export const WorkbenchAddRow = forwardRef<
       ref={ref}
       type="button"
       className={cn(
-        "flex min-h-8 w-full items-center gap-1.5 rounded-lg border border-dashed border-neutral-border px-2 text-left text-xs text-neutral-fg-subtle transition-colors hover:bg-neutral-bg-subtle hover:text-neutral-fg focus-visible:ring-2 focus-visible:ring-palette-primary focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50",
+        "flex h-7 w-full items-center gap-1.5 rounded-md px-1.5 text-left text-xs text-neutral-fg-subtle transition-colors duration-150 hover:bg-neutral-bg-muted hover:text-neutral-fg focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent motion-reduce:transition-none",
         className,
       )}
       {...props}
     >
-      <PlusIcon aria-hidden className="h-3.5 w-3.5" />
+      <span className="grid size-4 shrink-0 place-items-center">
+        <PlusIcon aria-hidden className="size-3.5" />
+      </span>
       {children}
     </button>
   );

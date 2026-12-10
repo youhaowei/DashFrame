@@ -48,5 +48,9 @@ describe("workbench pane sections", () => {
     fireEvent.click(screen.getByRole("button", { name: "Jump to Tables" }));
     expect(screen.getByText("Table settings")).toBeTruthy();
     expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalled();
+    // Focus lands on the section header, so it survives the bar unmounting.
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Tables" }),
+    );
   });
 });

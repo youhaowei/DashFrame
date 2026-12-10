@@ -7,8 +7,16 @@ import {
   ListIcon,
   SearchIcon,
 } from "@wystack/ui-react/icons";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
+import { PageHeader } from "@/components/shell/PageHeader";
 import type { CollectionView } from "@/lib/stores/shell-store";
 
 import type { CollectionGroup } from "./collection-groups";
@@ -29,7 +37,22 @@ export type ArtifactCollectionProps = {
   /** Grid or list; the toggle shows only when both are given. */
   view?: CollectionView;
   onViewChange?: (view: CollectionView) => void;
+  /**
+   * `panel` (the default) lays flat sub-tone cards on the panel. `gallery`
+   * is the reading side of the app: paper cards lifted off a tinted canvas,
+   * for collections whose previews are the point (reports).
+   */
+  surface?: CollectionSurface;
 };
+
+type CollectionSurface = "panel" | "gallery";
+
+const CollectionSurfaceContext = createContext<CollectionSurface>("panel");
+const useCollectionSurface = () => useContext(CollectionSurfaceContext);
+
+/** A paper card on the gallery canvas, lifted by elevation, no border box. */
+const galleryPaper =
+  "rounded-gallery bg-gallery-paper shadow-[var(--shadow-sm)] transition-shadow duration-200 hover:shadow-[var(--shadow-md)] focus-within:shadow-[var(--shadow-md)] motion-reduce:transition-none";
 
 const VIEW_OPTIONS = [
   {
@@ -47,9 +70,10 @@ const VIEW_OPTIONS = [
 ];
 
 /**
- * Shared shell for artifact index pages: one header line (title, count,
- * search, view toggle, primary action) over a faintly tinted well that the
- * tiles lift off.
+ * Shared shell for artifact index pages: the shared page header (title,
+ * count, search, view toggle, primary action) over the collection, as flat
+ * sub-tone cards on the panel or, on a `gallery` surface, paper cards on a
+ * tinted canvas.
  */
 export function ArtifactCollection({
   title,
@@ -64,6 +88,7 @@ export function ArtifactCollection({
   tools,
   view,
   onViewChange,
+  surface = "panel",
 }: ArtifactCollectionProps) {
   const titleRef = useRef<HTMLHeadingElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -88,57 +113,94 @@ export function ArtifactCollection({
   }, [itemCount, searchQuery]);
 
   return (
-    // Light: a faint tint under white tiles. Dark: the panel's own fill, with
-    // tiles one step lighter, so hover lifts rather than sinks.
-    <div className="flex h-full min-h-0 flex-col bg-neutral-bg-subtle dark:bg-neutral-bg">
-      <header className="flex shrink-0 flex-wrap items-center gap-3 px-4 pt-5 pb-3 sm:px-6">
-        <div className="flex min-w-0 flex-1 basis-32 items-baseline gap-2">
-          <h1
-            ref={titleRef}
-            tabIndex={-1}
-            className="min-w-0 break-words text-xl font-semibold text-neutral-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-ring"
-          >
-            {title}
-          </h1>
-          {count !== undefined && (
-            <span className="text-sm tabular-nums text-neutral-fg-subtle">
-              {count}
-              <span className="sr-only"> total</span>
-            </span>
-          )}
+    <CollectionSurfaceContext.Provider value={surface}>
+      <div
+        className={`flex h-full min-h-0 flex-col ${surface === "gallery" ? "bg-gallery-canvas" : ""}`}
+      >
+        <PageHeader
+          title={title}
+          titleRef={titleRef}
+          // On the canvas the header is part of the gallery, not a bar over it.
+          className={surface === "gallery" ? "border-transparent" : undefined}
+          meta={
+            count === undefined ? undefined : (
+              <>
+                {count}
+                <span className="sr-only"> total</span>
+              </>
+            )
+          }
+          tools={
+            <>
+              {hasItemsOrQuery && (
+                <div className="relative order-last w-full sm:order-none sm:w-56">
+                  <SearchIcon
+                    aria-hidden
+                    className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-neutral-fg-subtle"
+                  />
+                  <Input
+                    ref={searchInputRef}
+                    size="sm"
+                    aria-label={searchLabel}
+                    placeholder={searchPlaceholder}
+                    value={searchQuery}
+                    onChange={(event) =>
+                      onSearchQueryChange(event.target.value)
+                    }
+                    className="h-7 pl-8 text-[13px]"
+                  />
+                </div>
+              )}
+              {tools}
+              {showViewToggle && (
+                <Toggle
+                  size="sm"
+                  value={view}
+                  onValueChange={onViewChange}
+                  options={VIEW_OPTIONS}
+                />
+              )}
+            </>
+          }
+          actions={actions}
+        />
+        <div
+          className={`min-w-0 flex-1 overflow-y-auto ${surface === "gallery" ? "px-4 pt-2 pb-8 sm:px-5" : "px-4 pt-4 pb-6 sm:px-5"}`}
+        >
+          {children}
         </div>
-        {hasItemsOrQuery && (
-          <div className="relative order-last w-full sm:order-none sm:w-60">
-            <SearchIcon
-              aria-hidden
-              className="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-neutral-fg-subtle"
-            />
-            <Input
-              ref={searchInputRef}
-              size="sm"
-              aria-label={searchLabel}
-              placeholder={searchPlaceholder}
-              value={searchQuery}
-              onChange={(event) => onSearchQueryChange(event.target.value)}
-              className="pl-8"
-            />
-          </div>
-        )}
-        {tools}
-        {showViewToggle && (
-          <Toggle
-            size="sm"
-            value={view}
-            onValueChange={onViewChange}
-            options={VIEW_OPTIONS}
-          />
-        )}
-        {actions && <div className="flex items-center gap-2">{actions}</div>}
-      </header>
-      <div className="min-w-0 flex-1 overflow-y-auto px-4 pt-1 pb-6 sm:px-6">
-        {children}
       </div>
-    </div>
+    </CollectionSurfaceContext.Provider>
+  );
+}
+
+/**
+ * A labelled run of tiles or rows within a collection, such as "Needs
+ * attention" over "All reports". Its items take heading level 3.
+ */
+export function ArtifactSection({
+  title,
+  count,
+  children,
+}: {
+  title: string;
+  count: number;
+  children: ReactNode;
+}) {
+  const id = `artifact-section-${title.toLowerCase().replace(/\W+/g, "-")}`;
+  return (
+    <section aria-labelledby={id} className="not-first:mt-7">
+      <h2
+        id={id}
+        className="mb-2.5 flex items-baseline gap-2 px-0.5 text-[13px] font-semibold text-neutral-fg"
+      >
+        {title}
+        <span className="text-xs font-normal tabular-nums text-neutral-fg-subtle">
+          {count}
+        </span>
+      </h2>
+      {children}
+    </section>
   );
 }
 
@@ -150,14 +212,16 @@ export function ArtifactGrid({
   /** Compact tiles fit about four across a desktop panel. */
   compact?: boolean;
 }) {
+  const gallery = useCollectionSurface() === "gallery";
+  // Paper cards need a little more room than flat panel tiles.
+  const compactColumns = gallery
+    ? "grid-cols-[repeat(auto-fill,minmax(min(100%,240px),1fr))]"
+    : "grid-cols-[repeat(auto-fill,minmax(min(100%,220px),1fr))]";
+  const columns = compact
+    ? compactColumns
+    : "grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))]";
   return (
-    <div
-      className={`grid w-full gap-3 ${
-        compact
-          ? "grid-cols-[repeat(auto-fill,minmax(min(100%,220px),1fr))]"
-          : "grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))]"
-      }`}
-    >
+    <div className={`grid w-full ${gallery ? "gap-4" : "gap-3"} ${columns}`}>
       {children}
     </div>
   );
@@ -173,10 +237,14 @@ export function ArtifactEmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center py-16 text-center">
-      <h2 className="mb-2 text-lg font-semibold">{title}</h2>
+    <div className="flex flex-col items-center justify-center px-4 py-16 text-center">
+      <h2 className="mb-1.5 text-[15px] font-semibold tracking-[-0.01em] text-neutral-fg">
+        {title}
+      </h2>
       {description && (
-        <p className="mb-4 text-sm text-neutral-fg-subtle">{description}</p>
+        <p className="mb-5 max-w-md text-[13px] leading-5 text-neutral-fg-subtle">
+          {description}
+        </p>
       )}
       {action}
     </div>
@@ -219,7 +287,7 @@ export function ArtifactCard({
         </span>
       )}
       <div className="min-w-0 flex-1">
-        <Heading className="block break-words font-medium text-neutral-fg">
+        <Heading className="block text-[13px] break-words font-medium text-neutral-fg">
           {name}
         </Heading>
         {metadata && (
@@ -231,17 +299,17 @@ export function ArtifactCard({
     </>
   );
   const contentClassName =
-    "flex min-h-30 min-w-0 flex-1 items-start gap-3 rounded-lg p-4 pr-14";
+    "flex min-h-24 min-w-0 flex-1 items-start gap-2.5 rounded-[var(--inner-radius)] p-3.5 pr-12";
 
   return (
     <article
-      className={`group relative flex min-w-0 flex-col rounded-lg border border-neutral-border/60 bg-neutral-bg transition-colors hover:bg-neutral-bg-subtle ${className ?? ""}`}
+      className={`group relative flex min-w-0 flex-col rounded-[var(--inner-radius)] bg-neutral-bg-subtle shadow-[0_0_0_0.5px_var(--neutral-border)] transition-colors duration-150 hover:bg-neutral-bg-muted motion-reduce:transition-none dark:bg-neutral-fg/[0.035] dark:hover:bg-neutral-fg/[0.06] ${className ?? ""}`}
     >
       {to ? (
         <Link
           to={to as never}
           search={search as never}
-          className={`${contentClassName} outline-none focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:ring-offset-2 focus-visible:ring-offset-neutral-bg`}
+          className={`${contentClassName} ${focusRing}`}
         >
           {content}
         </Link>
@@ -250,7 +318,9 @@ export function ArtifactCard({
       )}
       {actions && <div className="absolute top-3 right-3">{actions}</div>}
       {footer && (
-        <div className="border-t border-neutral-border p-3">{footer}</div>
+        <div className="border-t border-neutral-border-subtle px-3.5 py-2.5">
+          {footer}
+        </div>
       )}
     </article>
   );
@@ -266,7 +336,7 @@ const revealedActions =
   "pointer-events-none group-focus-within:pointer-events-auto [@media(hover:hover)]:group-hover:pointer-events-auto [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:**:opacity-70";
 
 const focusRing =
-  "outline-none focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:ring-offset-2 focus-visible:ring-offset-neutral-bg";
+  "outline-none focus-visible:ring-2 focus-visible:ring-neutral-ring";
 
 /**
  * Over a media strip the menu button needs the tile's own fill behind it, or
@@ -296,6 +366,35 @@ export type ArtifactTileProps = {
     }
 );
 
+/** Per-surface tile classes: flat panel tiles, or paper cards on the gallery. */
+const TILE_STYLES = {
+  panel: {
+    // Flat sub-tone card on the panel, a half-pixel hairline for its edge;
+    // hover deepens the fill rather than lifting a shadow.
+    card: "group relative flex min-w-0 rounded-[var(--inner-radius)] bg-neutral-bg-subtle shadow-[0_0_0_0.5px_var(--neutral-border)] transition-colors duration-150 hover:bg-neutral-bg-muted focus-within:bg-neutral-bg-muted motion-reduce:transition-none dark:bg-neutral-fg/[0.035] dark:hover:bg-neutral-fg/[0.06] dark:focus-within:bg-neutral-fg/[0.06]",
+    link: "rounded-[var(--inner-radius)]",
+    mediaPadding: "p-1.5",
+    mediaWell:
+      "overflow-hidden rounded-[calc(var(--inner-radius)-3px)] bg-neutral-bg-muted dark:bg-neutral-bg-dim",
+    mediaText: "px-1.5 pt-2 pb-1",
+    name: "text-[13px]",
+    meta: "mt-0.5",
+    actions: "top-2 right-2",
+  },
+  gallery: {
+    card: `group relative flex min-w-0 ${galleryPaper}`,
+    link: "rounded-gallery",
+    mediaPadding: "p-2",
+    // The miniature sits in a framed well of the canvas tint.
+    mediaWell:
+      "overflow-hidden rounded-[calc(var(--gallery-radius)-6px)] bg-gallery-canvas",
+    mediaText: "px-2 pt-3 pb-1.5",
+    name: "text-sm",
+    meta: "mt-1",
+    actions: "top-3.5 right-3.5",
+  },
+} as const;
+
 /** Compact grid tile: glyph or media, name, one meta line; lifts on hover. */
 export function ArtifactTile({
   to,
@@ -307,17 +406,15 @@ export function ArtifactTile({
   actions,
 }: ArtifactTileProps) {
   const Heading = headingLevel === 3 ? "h3" : "h2";
+  const style = TILE_STYLES[useCollectionSurface()];
   return (
-    <article className="group relative flex min-w-0 rounded-[var(--surface-radius)] bg-neutral-bg shadow-[var(--shadow-sm)] transition-shadow duration-150 hover:shadow-[var(--shadow-lg)] focus-within:shadow-[var(--shadow-lg)] motion-reduce:transition-none dark:bg-neutral-bg-subtle">
+    <article className={style.card}>
       <Link
         to={to as never}
-        className={`flex min-w-0 flex-1 flex-col rounded-[var(--surface-radius)] ${media ? "" : "p-4"} ${focusRing}`}
+        className={`flex min-w-0 flex-1 flex-col ${style.link} ${media ? style.mediaPadding : "p-3.5"} ${focusRing}`}
       >
         {media ? (
-          <div
-            aria-hidden="true"
-            className="overflow-hidden rounded-t-[var(--surface-radius)] bg-neutral-bg-muted dark:bg-neutral-bg"
-          >
+          <div aria-hidden="true" className={style.mediaWell}>
             {media}
           </div>
         ) : (
@@ -328,12 +425,16 @@ export function ArtifactTile({
             {glyph}
           </span>
         )}
-        <div className={media ? "px-4 pt-3 pb-3.5" : "mt-7"}>
-          <Heading className="truncate pr-6 font-medium text-neutral-fg">
+        <div className={media ? style.mediaText : "mt-6"}>
+          <Heading
+            className={`truncate pr-6 font-medium text-neutral-fg ${style.name}`}
+          >
             {name}
           </Heading>
           {meta && (
-            <span className="mt-0.5 block text-xs text-neutral-fg-subtle">
+            <span
+              className={`block truncate text-xs tabular-nums text-neutral-fg-subtle ${style.meta}`}
+            >
               {meta}
             </span>
           )}
@@ -345,7 +446,7 @@ export function ArtifactTile({
         // and tappable, since the menu holds Delete.
         <div
           data-slot="tile-actions"
-          className={`absolute top-2 right-2 ${revealedActions} ${media ? mediaActionBackdrop : ""}`}
+          className={`absolute ${style.actions} ${revealedActions} ${media ? mediaActionBackdrop : ""}`}
         >
           {actions}
         </div>
@@ -378,10 +479,10 @@ export function ArtifactRow({
 }: ArtifactRowProps) {
   const Heading = headingLevel === 3 ? "h3" : "h2";
   return (
-    <li className="group relative flex h-9 min-w-0 items-center rounded-md transition-colors duration-150 hover:bg-neutral-bg-muted focus-within:bg-neutral-bg-muted motion-reduce:transition-none dark:hover:bg-neutral-bg-subtle dark:focus-within:bg-neutral-bg-subtle">
+    <li className="group relative flex h-8 min-w-0 items-center rounded-md transition-colors duration-150 hover:bg-neutral-bg-muted focus-within:bg-neutral-bg-muted motion-reduce:transition-none dark:hover:bg-neutral-fg/[0.05] dark:focus-within:bg-neutral-fg/[0.05]">
       <Link
         to={to as never}
-        className={`flex h-full min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 text-sm ${focusRing}`}
+        className={`flex h-full min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 text-[13px] ${focusRing}`}
       >
         <span
           aria-hidden="true"
@@ -458,10 +559,15 @@ export function ArtifactRowGroups<T>({
   renderRow: (item: T, placement: ArtifactRowPlacement) => ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const gallery = useCollectionSurface() === "gallery";
+  // On the gallery canvas the list is one sheet of paper.
+  const sheet = gallery
+    ? "rounded-gallery bg-gallery-paper p-1.5 shadow-[var(--shadow-sm)]"
+    : "";
 
   if (groups.length < 2) {
     return (
-      <ul className="flex flex-col">
+      <ul className={`flex flex-col ${sheet}`}>
         {groups.flatMap((group) =>
           group.items.map((item) => renderRow(item, FLAT)),
         )}
@@ -478,19 +584,21 @@ export function ArtifactRowGroups<T>({
     });
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className={`flex flex-col gap-1.5 ${sheet}`}>
       {groups.map((group) => {
         const open = !collapsed.has(group.key);
         const bodyId = `artifact-group-${group.key}`;
         return (
           <section key={group.key}>
-            <h2 className="sticky top-0 z-10 bg-neutral-bg-subtle dark:bg-neutral-bg">
+            <h2
+              className={`sticky top-0 z-10 ${gallery ? "bg-gallery-paper" : "bg-neutral-bg"}`}
+            >
               <button
                 type="button"
                 aria-expanded={open}
                 aria-controls={bodyId}
                 onClick={() => toggle(group.key)}
-                className={`flex h-7.5 w-full items-center gap-1.5 rounded-md px-2 text-left text-xs font-medium text-neutral-fg-subtle transition-colors duration-150 hover:bg-neutral-bg-muted motion-reduce:transition-none dark:hover:bg-neutral-bg-subtle ${focusRing}`}
+                className={`flex h-7.5 w-full items-center gap-1.5 rounded-md px-2 text-left text-xs font-medium text-neutral-fg-subtle transition-colors duration-150 hover:bg-neutral-bg-muted motion-reduce:transition-none dark:hover:bg-neutral-fg/[0.05] ${focusRing}`}
               >
                 <ChevronDownIcon
                   aria-hidden

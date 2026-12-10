@@ -1,3 +1,4 @@
+import "@dashframe/app/fonts";
 import "@dashframe/app/globals.css";
 
 import { HostedAccessScreen } from "@/components/hosted-access/HostedAccessScreen";

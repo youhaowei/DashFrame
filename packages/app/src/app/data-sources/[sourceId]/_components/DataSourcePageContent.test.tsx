@@ -877,7 +877,7 @@ describe("DataSourcePageContent — connected GA4 source with no tables", () => 
     // Renewed here, for this source, not by adding a new one.
     screen.getByRole("button", { name: "Sign in with Google" });
     expect(
-      screen.queryByRole("button", { name: "Go to Data Sources" }),
+      screen.queryByRole("button", { name: "Go to Data sources" }),
     ).toBeNull();
     expect(screen.queryByText(CONNECTOR_SIGN_IN_EXPIRED)).toBeNull();
     screen.getByText("Account sign-in");

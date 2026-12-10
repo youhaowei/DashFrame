@@ -75,7 +75,7 @@ describe("report setting editors", () => {
     const user = userEvent.setup({ delay: null });
     const onChange = vi.fn().mockResolvedValue(undefined);
     render(<ReportResultOptions insight={insight} onChange={onChange} />);
-    await user.click(screen.getByRole("button", { name: "Limit & totals" }));
+    await user.click(screen.getByRole("button", { name: /^Limit & totals/ }));
     fireEvent.change(screen.getByLabelText("Row limit (blank for all)"), {
       target: { value: "5" },
     });
@@ -98,7 +98,7 @@ describe("report setting editors", () => {
     const user = userEvent.setup({ delay: null });
     const onChange = vi.fn().mockRejectedValue(new Error("write failed"));
     render(<ReportResultOptions insight={insight} onChange={onChange} />);
-    await user.click(screen.getByRole("button", { name: "Limit & totals" }));
+    await user.click(screen.getByRole("button", { name: /^Limit & totals/ }));
     fireEvent.change(screen.getByLabelText("Row limit (blank for all)"), {
       target: { value: "0" },
     });
@@ -138,7 +138,7 @@ it("prevents saving a comparison without a measure", async () => {
   );
   await user.click(screen.getByRole("button", { name: "Save", exact: true }));
   expect((await screen.findByRole("alert")).textContent).toContain(
-    "Add a measure before comparing periods.",
+    "Add a metric before comparing periods.",
   );
   expect(onChange).not.toHaveBeenCalled();
 });

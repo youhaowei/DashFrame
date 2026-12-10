@@ -43,7 +43,7 @@ export function MarkdownWidget({
 
   if (isEditing) {
     return (
-      <div className={cn("flex h-full flex-col gap-2 p-2", className)}>
+      <div className={cn("flex h-full flex-col gap-2 p-3", className)}>
         <textarea
           value={value}
           onChange={(e) => setValue(e.target.value)}
@@ -84,7 +84,7 @@ export function MarkdownWidget({
   if (!content.trim()) {
     // An empty note is blank space for readers; editors get a way in.
     return (
-      <div className={cn("h-full p-2", className)}>
+      <div className={cn("h-full p-3", className)}>
         {onStartEditing && (
           <button
             type="button"
@@ -101,11 +101,12 @@ export function MarkdownWidget({
   return (
     <div
       className={cn(
-        "prose prose-sm dark:prose-invert h-full max-w-none overflow-auto px-3.5 py-3 text-neutral-fg",
-        // Compact, working-instrument prose: no decorative quotes, italics or
-        // literal backticks; tight rhythm; legible list markers.
-        "prose-headings:mt-3 prose-headings:mb-1 prose-headings:font-semibold prose-headings:text-neutral-fg prose-h1:text-base prose-h2:text-[15px] prose-h3:text-sm",
-        "prose-p:my-1.5 prose-ul:my-1.5 prose-ol:my-1.5 prose-li:my-0.5 prose-li:marker:text-neutral-fg-subtle",
+        "prose prose-sm dark:prose-invert h-full max-w-none overflow-auto px-5 py-4 text-neutral-fg",
+        // A reading note on paper, but still a working instrument: a small
+        // muted label over body text with room to breathe; no decorative
+        // quotes, italics or literal backticks; legible list markers.
+        "prose-headings:mt-4 prose-headings:mb-1.5 prose-headings:font-semibold prose-headings:tracking-[-0.005em] prose-h1:text-[15px] prose-h1:text-neutral-fg prose-h2:text-[13px] prose-h2:text-neutral-fg-subtle prose-h3:text-[13px] prose-h3:text-neutral-fg-subtle",
+        "prose-p:my-2 prose-p:text-[14px] prose-p:leading-6 prose-ul:my-2 prose-ol:my-2 prose-li:my-0.5 prose-li:text-[14px] prose-li:marker:text-neutral-fg-subtle",
         "prose-blockquote:my-2 prose-blockquote:border-l-2 prose-blockquote:border-neutral-border prose-blockquote:pl-3 prose-blockquote:font-normal prose-blockquote:text-neutral-fg-subtle prose-blockquote:not-italic [&_blockquote_p]:before:content-none [&_blockquote_p]:after:content-none",
         "prose-code:rounded prose-code:bg-neutral-bg-muted prose-code:px-1 prose-code:py-0.5 prose-code:text-[0.85em] prose-code:font-normal prose-code:before:content-none prose-code:after:content-none",
         "[&>:first-child]:mt-0 [&>:last-child]:mb-0",

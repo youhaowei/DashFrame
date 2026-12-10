@@ -3,6 +3,7 @@ import { useArtifactList } from "@/data/artifact-lists";
 import { usePlatform } from "@/lib/platform";
 import { api } from "@dashframe/convex-backend/api";
 import { cmd, type UUID } from "@dashframe/types";
+import { CHART_ICONS } from "@dashframe/ui";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
   Command,
@@ -43,14 +44,21 @@ import {
   type PaletteTarget,
 } from "./command-palette-results";
 
-const ICON_CLASS = "text-neutral-fg-subtle";
+const ICON_CLASS = "size-4 shrink-0 text-neutral-fg-subtle";
 
 function ItemIcon({ item }: { item: PaletteItem }) {
   switch (item.kind) {
     case "report":
       return <GridIcon className={ICON_CLASS} aria-hidden />;
-    case "chart":
-      return <ChartIcon className={ICON_CLASS} aria-hidden />;
+    case "chart": {
+      // Each chart shows its own type's mark, so a bar chart reads as one.
+      const TypeIcon = item.chartType ? CHART_ICONS[item.chartType] : undefined;
+      return TypeIcon ? (
+        <TypeIcon size={16} className={ICON_CLASS} aria-hidden />
+      ) : (
+        <ChartIcon className={ICON_CLASS} aria-hidden />
+      );
+    }
     case "data-source":
       return <DatabaseIcon className={ICON_CLASS} aria-hidden />;
     case "table":
@@ -207,6 +215,9 @@ export function CommandPalette() {
             case "go-data-sources":
               await navigate({ to: "/data-sources" } as never);
               return;
+            case "go-data-frames":
+              await navigate({ to: "/data-frames" } as never);
+              return;
             case "go-drafts":
               await navigate({ to: "/drafts" } as never);
               return;
@@ -344,11 +355,16 @@ function PaletteRow({
   onRun: (target: PaletteTarget) => void;
 }) {
   return (
-    <CommandItem value={item.id} onSelect={() => onRun(item.target)}>
+    // 32px rows: the palette is chrome, as dense as the nav it searches.
+    <CommandItem
+      value={item.id}
+      onSelect={() => onRun(item.target)}
+      className="h-8 gap-2.5 py-0 text-[13px]"
+    >
       <ItemIcon item={item} />
       <span className="min-w-0 truncate">{item.label}</span>
       {item.detail ? (
-        <span className="ml-auto shrink-0 pl-4 text-xs text-neutral-fg-subtle">
+        <span className="ml-auto shrink-0 pl-4 text-xs tabular-nums text-neutral-fg-subtle">
           {item.detail}
         </span>
       ) : null}

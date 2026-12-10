@@ -10,7 +10,10 @@ test.describe("Reports", () => {
     await homePage();
 
     // Navigate to reports
-    await page.getByRole("link", { name: "Reports" }).click();
+    await page
+      .getByLabel("Primary navigation")
+      .getByRole("link", { name: "Reports" })
+      .click();
     await expect(page).toHaveURL(/\/dashboards/);
 
     // Verify reports page loads (use exact match to avoid "No reports yet" heading)

@@ -15,7 +15,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@wystack/ui-react";
-import { useEffect, useMemo, useState } from "react";
+import { PlusIcon } from "@wystack/ui-react/icons";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 export type MeasureOptions = Pick<
   InsightMetric,
@@ -79,12 +80,22 @@ export function MeasureCalculationFields({
   metrics,
   dataTable,
   onValidationErrorChange,
+  aggregate,
+  name,
 }: {
   value: MeasureOptions;
   onChange: (value: MeasureOptions) => void;
   metrics: InsightMetric[];
   dataTable: DataTable;
   onValidationErrorChange?: (error: string | null) => void;
+  /**
+   * The aggregation and column, shown right under Calculation while it
+   * aggregates a column, so the editor reads in the order a metric is built:
+   * how it is calculated, from what, under which name, in which format.
+   */
+  aggregate?: ReactNode;
+  /** The metric's name, between its definition and its format. */
+  name?: ReactNode;
 }) {
   const [filterDrafts, setFilterDrafts] = useState<Record<number, string>>({});
   const expression = value.expression;
@@ -123,11 +134,11 @@ export function MeasureCalculationFields({
       if (field?.type === "number") {
         const raw = filterDrafts[index] ?? String(filter.value ?? "");
         if (raw.trim() === "" || !Number.isFinite(Number(raw))) {
-          return `Measure filter ${index + 1} needs a valid number.`;
+          return `Metric filter ${index + 1} needs a valid number.`;
         }
       }
       if (field?.type === "boolean" && typeof filter.value !== "boolean") {
-        return `Measure filter ${index + 1} needs a true or false value.`;
+        return `Metric filter ${index + 1} needs a true or false value.`;
       }
     }
     return null;
@@ -149,7 +160,7 @@ export function MeasureCalculationFields({
         options={[
           { value: "aggregate", label: "Aggregate a column" },
           ...(metrics.length
-            ? [{ value: "calculated", label: "Calculate from measures" }]
+            ? [{ value: "calculated", label: "Calculate from metrics" }]
             : []),
         ]}
         onChange={(mode) => {
@@ -175,7 +186,7 @@ export function MeasureCalculationFields({
       {binary && (
         <div className="space-y-2">
           <Choice
-            label="First measure"
+            label="First metric"
             value={binary.left.kind === "measure" ? binary.left.measureId : ""}
             options={measureChoices}
             onChange={(measureId) =>
@@ -196,7 +207,7 @@ export function MeasureCalculationFields({
             }
           />
           <Choice
-            label="Second measure"
+            label="Second metric"
             value={
               binary.right.kind === "measure" ? binary.right.measureId : ""
             }
@@ -210,6 +221,7 @@ export function MeasureCalculationFields({
           </p>
         </div>
       )}
+      {!expression && aggregate}
       {!expression && (
         <div className="space-y-2">
           {(value.filters ?? []).map((filter, index) => (
@@ -218,7 +230,7 @@ export function MeasureCalculationFields({
               className="space-y-2 rounded-md bg-neutral-bg-muted p-2"
             >
               <Choice
-                label={`Measure filter ${index + 1} field`}
+                label={`Metric filter ${index + 1} field`}
                 value={filter.field}
                 options={(dataTable.fields ?? []).map((field) => ({
                   value: field.columnName ?? field.name,
@@ -230,7 +242,7 @@ export function MeasureCalculationFields({
                 }}
               />
               <Choice
-                label={`Measure filter ${index + 1} condition`}
+                label={`Metric filter ${index + 1} condition`}
                 value={filter.operator}
                 options={[
                   { value: "eq", label: "Equals" },
@@ -251,7 +263,7 @@ export function MeasureCalculationFields({
                   (candidate.columnName ?? candidate.name) === filter.field,
               )?.type === "boolean" ? (
                 <Choice
-                  label={`Measure filter ${index + 1} value`}
+                  label={`Metric filter ${index + 1} value`}
                   value={
                     typeof filter.value === "boolean"
                       ? String(filter.value)
@@ -268,7 +280,7 @@ export function MeasureCalculationFields({
                 />
               ) : (
                 <Input
-                  aria-label={`Measure filter ${index + 1} value`}
+                  aria-label={`Metric filter ${index + 1} value`}
                   inputMode={
                     dataTable.fields?.find(
                       (candidate) =>
@@ -281,7 +293,7 @@ export function MeasureCalculationFields({
                   value={filterDrafts[index] ?? String(filter.value ?? "")}
                   aria-invalid={
                     validationError?.startsWith(
-                      `Measure filter ${index + 1} `,
+                      `Metric filter ${index + 1} `,
                     ) || undefined
                   }
                   onChange={(event) => {
@@ -308,7 +320,7 @@ export function MeasureCalculationFields({
               <Button
                 size="sm"
                 variant="ghost"
-                label="Remove measure filter"
+                label="Remove metric filter"
                 onClick={() => {
                   setFilterDrafts((drafts) => removeFilterDraft(drafts, index));
                   onChange({
@@ -322,7 +334,9 @@ export function MeasureCalculationFields({
           <Button
             size="sm"
             variant="ghost"
-            label="Filter this measure"
+            icon={PlusIcon}
+            label="Filter this metric"
+            className="-ml-1.5 h-7 px-1.5 text-xs text-neutral-fg-subtle hover:text-neutral-fg"
             disabled={!dataTable.fields?.length}
             onClick={() =>
               onChange({
@@ -342,6 +356,7 @@ export function MeasureCalculationFields({
           />
         </div>
       )}
+      {name}
       <Choice
         label="Number format"
         value={format.style}

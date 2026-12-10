@@ -36,10 +36,19 @@ import { VirtualTable, type VirtualTableColumnConfig } from "@dashframe/ui";
 import { Chart, useVisualization } from "@dashframe/visualization";
 
 import { ErrorState, Spinner, Surface, Toggle } from "@wystack/ui-react";
-import { ChartIcon, LayersIcon, TableIcon } from "@wystack/ui-react/icons";
+import {
+  ChartIcon,
+  DatabaseIcon,
+  LayersIcon,
+  TableIcon,
+} from "@wystack/ui-react/icons";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EngineUnavailableState } from "./EngineUnavailableState";
-import { tileProvenance } from "./tile-provenance";
+import {
+  chartedRowCount,
+  tileProvenance,
+  tileSourceLabel,
+} from "./tile-provenance";
 import { VisualizationErrorBoundary } from "./VisualizationErrorBoundary";
 
 // Minimum visible rows needed to enable "Show Both" mode
@@ -183,7 +192,6 @@ function displayView(reportId: string | undefined, activeTab: string) {
 function DisplayHeader({
   name,
   insight,
-  sourceName,
   reportId,
   summary,
   colorDisplayName,
@@ -194,7 +202,6 @@ function DisplayHeader({
 }: {
   name: string;
   insight?: Insight;
-  sourceName?: string;
   reportId?: string;
   summary: string;
   colorDisplayName?: string;
@@ -204,7 +211,7 @@ function DisplayHeader({
   bothTooltip: string;
 }) {
   if (reportId !== undefined)
-    return <TileHeader name={name} insight={insight} sourceName={sourceName} />;
+    return <TileHeader name={name} insight={insight} />;
   return (
     <div className="flex flex-wrap items-center justify-between gap-4">
       <div>
@@ -392,6 +399,7 @@ function VisualizationDisplayContent({
     viewName: insightViewName,
     isReady: isInsightViewReady,
     error: insightViewError,
+    totalCount: chartFrameCount,
   } = useInsightView(!isPaginationReady ? null : insight, {
     runtime: effectiveRuntime,
     presentation: chartPresentation,
@@ -594,6 +602,25 @@ function VisualizationDisplayContent({
     presentationError: insightViewError,
   });
 
+  // A question's result with totals carries total rows; drawn without a
+  // regrouped presentation, the chart keeps only the detail rows.
+  const detailRowsOnly = Boolean(
+    !chartPresentation &&
+    displayInsight?.reporting?.totals &&
+    displayInsight.selectedFields.length &&
+    displayInsight.metrics.length,
+  );
+  const tileSource = tileSourceLabel(insight, insights, dataTables);
+  const chartRows = chartedRowCount({
+    isReady: isInsightViewReady,
+    error: insightViewError,
+    totalCount: chartFrameCount,
+    detailRowsOnly,
+    hasRequiredEncoding: Boolean(
+      tableName && resolvedEncoding.x && resolvedEncoding.y,
+    ),
+  });
+
   const view = displayView(reportId, activeTab);
   // Check if there's enough space to show both views
   const canShowBoth = visibleRows >= MIN_VISIBLE_ROWS_FOR_BOTH;
@@ -703,7 +730,7 @@ function VisualizationDisplayContent({
         className={
           reportId === undefined
             ? "border-b border-neutral-border/60 px-4 py-2"
-            : "px-3.5 pt-3 pb-1"
+            : "px-5 pt-4 pb-1"
         }
       >
         <ReportSwitchers
@@ -715,7 +742,6 @@ function VisualizationDisplayContent({
         <DisplayHeader
           name={activeViz.name}
           insight={insight}
-          sourceName={dataTable?.name}
           reportId={reportId}
           summary={`${totalCount.toLocaleString()} rows • ${columns.length} columns`}
           colorDisplayName={colorDisplayName}
@@ -731,16 +757,11 @@ function VisualizationDisplayContent({
           className={
             reportId === undefined
               ? "mt-3 min-h-0 flex-1 overflow-hidden px-4 pb-8"
-              : "min-h-0 flex-1 overflow-hidden px-2 pb-2"
+              : "min-h-0 flex-1 overflow-hidden px-3"
           }
         >
           <Chart
-            detailRowsOnly={Boolean(
-              !chartPresentation &&
-              displayInsight?.reporting?.totals &&
-              displayInsight.selectedFields.length &&
-              displayInsight.metrics.length,
-            )}
+            detailRowsOnly={detailRowsOnly}
             tableName={tableName}
             visualizationType={activeViz.visualizationType}
             encoding={resolvedEncoding}
@@ -749,6 +770,18 @@ function VisualizationDisplayContent({
             className="h-full w-full"
           />
         </div>
+      )}
+
+      {reportId !== undefined && (
+        <TileFooter
+          sourceName={tileSource}
+          rowCount={chartRows}
+          provenance={tileProvenance(
+            activeViz.name,
+            insight?.name,
+            dataTable?.name,
+          )}
+        />
       )}
 
       {view === "table" && (
@@ -774,12 +807,7 @@ function VisualizationDisplayContent({
           {/* Chart takes 60% of space */}
           <div className="h-[60%] min-h-[200px] overflow-hidden px-4 pb-4">
             <Chart
-              detailRowsOnly={Boolean(
-                !chartPresentation &&
-                displayInsight?.reporting?.totals &&
-                displayInsight.selectedFields.length &&
-                displayInsight.metrics.length,
-              )}
+              detailRowsOnly={detailRowsOnly}
               tableName={tableName}
               visualizationType={activeViz.visualizationType}
               encoding={resolvedEncoding}
@@ -818,25 +846,55 @@ function VisualizationDisplayContent({
 function TileHeader({
   name,
   insight,
-  sourceName,
 }: {
   name: string;
   insight: Insight | null | undefined;
-  sourceName?: string;
 }) {
-  const provenance = tileProvenance(name, insight?.name, sourceName);
   return (
     <div
       className="min-w-0"
       title={insight ? `${name} · from ${insight.name}` : name}
     >
-      <p className="truncate text-[13px] font-semibold text-neutral-fg">
+      <p className="truncate text-sm font-semibold tracking-[-0.005em] text-neutral-fg">
         {name}
       </p>
+    </div>
+  );
+}
+
+/**
+ * A report tile's provenance, quiet under the chart: the table it reads and
+ * how many rows the chart draws, and the insight it came from when that adds
+ * something the title does not already say (see `tileProvenance`).
+ */
+function TileFooter({
+  sourceName,
+  rowCount,
+  provenance,
+}: {
+  sourceName?: string;
+  /** Rows the chart draws; omitted while unknown. */
+  rowCount: number | undefined;
+  provenance: string | null;
+}) {
+  // Rows of the frame the chart draws, not table size: the table itself
+  // keeps no row count.
+  const rowNoun = rowCount === 1 ? "row" : "rows";
+  const rows =
+    rowCount === undefined
+      ? undefined
+      : `${rowCount.toLocaleString()} ${rowNoun} charted`;
+  const pill = [sourceName, rows].filter(Boolean).join(" · ");
+  return (
+    <div className="flex min-w-0 shrink-0 items-center gap-2 px-5 pt-1 pb-3.5 text-[11px] leading-4 text-neutral-fg-subtle">
+      {pill && (
+        <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-neutral-bg-muted/70 px-2 py-0.5 tabular-nums dark:bg-neutral-fg/[0.06]">
+          <DatabaseIcon aria-hidden className="size-3 shrink-0" />
+          <span className="truncate">{pill}</span>
+        </span>
+      )}
       {provenance && (
-        <p className="truncate text-xs text-neutral-fg-subtle">
-          from {provenance}
-        </p>
+        <span className="ml-auto min-w-0 truncate">from {provenance}</span>
       )}
     </div>
   );

@@ -4,6 +4,10 @@ import { useArtifactList } from "@/data/artifact-lists";
 import { ConnectorIcon } from "@/components/data-sources/renderers/ConnectorIcon";
 import { RoutedCardActionMenuTrigger } from "@/components/RoutedCardActionMenuTrigger";
 import {
+  sectionTrail,
+  useAppBreadcrumbs,
+} from "@/components/shell/app-breadcrumbs";
+import {
   ArtifactCollection,
   ArtifactGrid,
   ArtifactEmptyState,
@@ -116,6 +120,7 @@ export default function DataSourcesPage({
   onAddSourceOpenChange: setIsAddSourceOpen,
 }: DataSourcesPageProps) {
   const navigate = useNavigate();
+  useAppBreadcrumbs(sectionTrail("dataSources"));
 
   // Subscribe so a re-render fires once the connector registry hydrates from
   // the server catalog (getConnectorById reads a module-scope map, which is
@@ -330,13 +335,13 @@ export default function DataSourcesPage({
 
   return (
     <ArtifactCollection
-      title="Data Sources"
+      title="Data sources"
       count={allDataSources.length}
       actions={
         <Button
           size="sm"
           icon={PlusIcon}
-          label="Add Source"
+          label="Add source"
           onClick={() => setIsAddSourceOpen(true)}
         />
       }
@@ -368,7 +373,7 @@ export default function DataSourcesPage({
             ) : (
               <Button
                 icon={PlusIcon}
-                label="Add Source"
+                label="Add source"
                 onClick={() => setIsAddSourceOpen(true)}
               />
             )

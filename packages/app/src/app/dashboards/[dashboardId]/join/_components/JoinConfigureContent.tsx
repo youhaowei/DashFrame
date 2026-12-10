@@ -24,6 +24,11 @@ import {
   type VirtualTableColumn,
   type VirtualTableColumnConfig,
 } from "@dashframe/ui";
+import { PageHeader } from "@/components/shell/PageHeader";
+import {
+  APP_SECTIONS,
+  useAppBreadcrumbs,
+} from "@/components/shell/app-breadcrumbs";
 import { useNavigate } from "@tanstack/react-router";
 
 import {
@@ -39,11 +44,7 @@ import {
   Spinner,
   Surface,
 } from "@wystack/ui-react";
-import {
-  AlertCircleIcon,
-  ArrowLeftIcon,
-  MergeIcon,
-} from "@wystack/ui-react/icons";
+import { AlertCircleIcon, MergeIcon } from "@wystack/ui-react/icons";
 import { useCallback, useMemo, useState } from "react";
 import {
   findExistingJoinsToTable,
@@ -158,6 +159,20 @@ export function resolveJoinImmediateSourceInsight(
     : null;
 }
 
+/** Reports › report › "Join a table", once the report list has loaded. */
+function joinTrail(
+  dashboards: readonly { id: string; name: string }[] | undefined,
+  reportId: string,
+) {
+  if (!dashboards) return null;
+  const reportName = dashboards.find((d) => d.id === reportId)?.name;
+  return [
+    APP_SECTIONS.reports,
+    { label: reportName || "Untitled report", to: `/dashboards/${reportId}` },
+    { label: "Join a table" },
+  ];
+}
+
 /**
  * Join Configuration Page
  *
@@ -185,7 +200,11 @@ export default function JoinConfigureContent({
   const { data: allDataTables, isLoading: isTablesLoading } = queryStatus(
     useArtifactList({ query: api.app.listDataTables, args: {} }),
   );
+  const { data: allDashboards } = queryStatus(
+    useArtifactList({ query: api.app.listDashboards, args: {} }),
+  );
   const commitBatch = useMutation(api.app.commitBatch);
+  useAppBreadcrumbs(joinTrail(allDashboards, reportId));
 
   const isLoading = isInsightsLoading || isTablesLoading;
 
@@ -630,39 +649,32 @@ export default function JoinConfigureContent({
 
   return (
     <div className="flex h-full flex-col bg-neutral-bg">
-      {/* Header */}
-      <header className="sticky top-0 z-10 border-b bg-neutral-bg/90 backdrop-blur-sm">
-        <div className="container mx-auto px-6 py-4">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <Button
-                variant="ghost"
-                icon={ArrowLeftIcon}
-                label="Cancel"
-                size="sm"
-                onClick={backToReport}
-              />
-              <div>
-                <h1 className="text-xl font-semibold">
-                  {existingJoinsToThisTable.length > 0
-                    ? `Join ${existingJoinsToThisTable.length + 1}: ${leftSourceName} + ${joinTable.name}`
-                    : `Join: ${leftSourceName} + ${joinTable.name}`}
-                </h1>
-                <p className="text-sm text-neutral-fg-subtle">
-                  Configure how to combine these datasets
-                </p>
-              </div>
-            </div>
+      <PageHeader
+        title={
+          existingJoinsToThisTable.length > 0
+            ? `Join ${existingJoinsToThisTable.length + 1}: ${leftSourceName} + ${joinTable.name}`
+            : `Join: ${leftSourceName} + ${joinTable.name}`
+        }
+        meta="Configure how to combine these datasets"
+        actions={
+          <>
             <Button
+              variant="ghost"
+              label="Cancel"
+              size="sm"
+              onClick={backToReport}
+            />
+            <Button
+              size="sm"
               icon={MergeIcon}
               loading={isSubmitting}
               label={isSubmitting ? "Joining..." : "Join Tables"}
               onClick={handleExecuteJoin}
               disabled={!canJoin || isSubmitting}
             />
-          </div>
-        </div>
-      </header>
+          </>
+        }
+      />
 
       {/* Main Content */}
       <main className="flex-1 overflow-auto">

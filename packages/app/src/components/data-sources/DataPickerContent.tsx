@@ -77,13 +77,13 @@ export interface DataPickerContentProps {
    */
   onCancel?: () => void;
   /**
-   * Whether to show existing data sources (the "Start from Raw Data" section
+   * Whether to show existing data sources (the "Start from your data" section
    * and its table drill-down). Set false for a connect-only dialog.
    * @default true
    */
   showSources?: boolean;
   /**
-   * Only offer these kinds of connection under "Add New Data". A caller that
+   * Only offer these kinds of connection under "Add new data". A caller that
    * imports into one existing source passes its kind, so the picker cannot
    * create a different source and hand back a table from it.
    */
@@ -190,7 +190,6 @@ export function DataPickerContent({
         tableId: t.id,
         tableName: t.name,
         fieldCount: t.fields?.length || 0,
-        isLocal: getConnectorById(source?.type ?? "")?.sourceType === "file",
       };
     });
   }, [allDataTables, selectedSourceId, excludeTableIds, dataSources]);
@@ -441,7 +440,7 @@ export function DataPickerContent({
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto pr-2">
         {/* Section: Data Sources (Level 1) */}
         {!selectedSourceId && showSources && hasDataSources && (
-          <SectionList title="Start from Raw Data">
+          <SectionList title="Start from your data">
             <DataSourceList
               sources={dataSourcesInfo}
               onSourceClick={setSelectedSourceId}
@@ -459,7 +458,7 @@ export function DataPickerContent({
               onClick={() => setSelectedSourceId(null)}
               icon={ArrowLeftIcon}
             />
-            <SectionList title="Select Table">
+            <SectionList title="Choose a table">
               <DataTableList
                 tables={filteredTables}
                 onTableClick={handleTableClick}
@@ -470,7 +469,7 @@ export function DataPickerContent({
 
         {/* Section: Add New Source */}
         {!selectedSourceId && !remoteResourceState && (
-          <SectionList title="Add New Data">
+          <SectionList title="Add new data">
             <AddConnectionPanel
               error={error}
               onFileSelect={handleFileSelect}

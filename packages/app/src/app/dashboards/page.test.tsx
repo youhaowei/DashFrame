@@ -283,6 +283,42 @@ describe("DashboardsPage – delete confirmation", () => {
     screen.getByRole("link", { name: /Release notes 0 charts/ });
     screen.getByRole("link", { name: /Blank page Empty/ });
   });
+
+  it("shows a nonblocking notice when attention status cannot be determined", () => {
+    let insightsFailed = true;
+    mockUseQuery.mockImplementation((ref: { _path: string }) => {
+      if (ref._path === "listDashboards") {
+        return {
+          data: [
+            {
+              id: "dashboard-1",
+              name: "Quarterly plan",
+              items: [],
+              createdAt: 0,
+              updatedAt: 0,
+            },
+          ],
+          isLoading: false,
+        };
+      }
+      if (ref._path === "listInsights" && insightsFailed) {
+        return { isError: true, error: new Error("insights failed") };
+      }
+      return { data: [], isLoading: false };
+    });
+
+    const { rerender } = render(<DashboardsPage />);
+
+    // Report browsing stays available while pending-draft status is incomplete.
+    screen.getByRole("link", { name: /Quarterly plan/ });
+    expect(screen.getByRole("status").textContent).toMatch(
+      /Pending draft status is unavailable/,
+    );
+
+    insightsFailed = false;
+    rerender(<DashboardsPage />);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
 });
 
 describe("DashboardsPage – list view", () => {

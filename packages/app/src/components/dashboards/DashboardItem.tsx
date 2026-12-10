@@ -146,8 +146,9 @@ export function DashboardItem({
     <div
       data-dashframe-widget-id={item.id}
       className={cn(
-        // A calm tonal tile on the report panel: no border box, no shadow.
-        "group relative flex h-full w-full flex-col overflow-hidden rounded-lg bg-neutral-bg-subtle shadow-[0_0_0_0.5px_var(--neutral-border-subtle)]",
+        // A sheet of paper on the report's gallery canvas: lifted by
+        // elevation alone, no border box; hover lifts it a little further.
+        "group relative flex h-full w-full flex-col overflow-hidden rounded-gallery bg-gallery-paper shadow-[var(--shadow-sm)] transition-shadow duration-200 hover:shadow-[var(--shadow-md)] focus-within:shadow-[var(--shadow-md)] motion-reduce:transition-none",
         className,
       )}
       style={style}
@@ -161,7 +162,7 @@ export function DashboardItem({
       {isEditable && !isEditingContent && (
         <div
           className={cn(
-            "absolute top-2 right-2 z-20 flex items-center gap-0.5 rounded-md bg-neutral-bg-subtle/95 p-0.5",
+            "absolute top-3 right-3 z-20 flex items-center gap-0.5 rounded-md bg-gallery-paper/95 p-0.5 shadow-[var(--shadow-xs)]",
             groupHoverAndFocusWithinReveal,
           )}
         >

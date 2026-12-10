@@ -433,7 +433,7 @@ function FieldRenameEditor({
                     <SelectValue>
                       {measures.find(
                         (measure) => measure.id === grouping.rank?.measureId,
-                      )?.name ?? "Choose a measure"}
+                      )?.name ?? "Choose a metric"}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
