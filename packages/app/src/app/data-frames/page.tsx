@@ -4,10 +4,8 @@ import {
   useAppBreadcrumbs,
 } from "@/components/shell/app-breadcrumbs";
 import {
-  ArtifactCard,
   ArtifactCollection,
   ArtifactEmptyState,
-  ArtifactGrid,
 } from "@/components/artifacts/ArtifactCollection";
 import { useMutation } from "convex/react";
 import { queryStatus } from "@/data/query-status";
@@ -17,7 +15,11 @@ import {
   removeDataFrame,
   type DataFrameEntry,
 } from "@/lib/data-access/data-frames";
-import { formatRelativeTime } from "@/lib/format-relative-time";
+import {
+  formatAbsoluteDate,
+  formatAbsoluteDateTime,
+  formatRelativeTimeWithVerb,
+} from "@/lib/format-relative-time";
 import { useConfirmDialogStore } from "@/lib/stores/confirm-dialog-store";
 import { api } from "@dashframe/convex-backend/api";
 import type { Insight } from "@dashframe/types";
@@ -67,10 +69,22 @@ function resolveDefinitionName(
   definitionId: string | undefined,
   isLoadingDataTables: boolean,
   dataTableNameById: Map<string, string>,
-): string {
-  if (!definitionId) return "—";
+): string | null {
+  if (!definitionId) return null;
   if (isLoadingDataTables) return "…";
   return dataTableNameById.get(definitionId) ?? "Unknown table";
+}
+
+/** "800 rows × 7 cols"; unknown counts stay "?". */
+function formatDimensions(entry: DataFrameEntry): string {
+  const rows = entry.rowCount;
+  const cols = entry.columnCount;
+  return `${countText(rows, "row")} × ${countText(cols, "col")}`;
+}
+
+function countText(count: number | undefined, noun: string): string {
+  const word = count === 1 ? noun : noun + "s";
+  return `${count === undefined ? "?" : count.toLocaleString("en-US")} ${word}`;
 }
 
 /** The name the host gives an insight's saved result: `Insight <id>`. */
@@ -82,7 +96,26 @@ function isGeneratedInsightFrameName(entry: DataFrameEntry): boolean {
 interface FrameProvenance {
   name: string;
   source: string;
-  definition: string;
+  /** What the insight computes; null when it cannot be told truthfully. */
+  definition: string | null;
+}
+
+/**
+ * A workbench preview the host materialized for one session ("Live fetch").
+ * Older hosts wrote these without a lifecycle, so the generated name of a
+ * frame bound to nothing also counts.
+ */
+export function isLiveFetchFrame(entry: DataFrameEntry): boolean {
+  const lifecycle = (
+    entry.analysis as { lifecycle?: { kind?: unknown } } | null | undefined
+  )?.lifecycle;
+  if (lifecycle?.kind === "serverSession") return true;
+  return (
+    entry.name === "Live fetch" &&
+    !entry.insightId &&
+    !entry.definitionId &&
+    !entry.sourceId
+  );
 }
 
 /**
@@ -122,13 +155,13 @@ function insightFrameProvenance(
     return {
       name: frameName("Insight result"),
       source: "From Insight",
-      definition: "—",
+      definition: null,
     };
   if (!insight)
     return {
       name: frameName("Result of a deleted insight"),
       source: "Deleted insight",
-      definition: "—",
+      definition: null,
     };
   // Only the insight's current result — refreshed at or after the insight's
   // last edit — was computed from what the insight reads and computes now.
@@ -136,14 +169,14 @@ function insightFrameProvenance(
     return {
       name: frameName(`${insight.name} (previous result)`),
       source: `Previous result of insight “${insight.name}”`,
-      definition: "—",
+      definition: null,
     };
   const refreshedAt = entry.lastRefreshedAt ?? entry.createdAt;
   if (typeof insight.updatedAt === "number" && insight.updatedAt > refreshedAt)
     return {
       name: frameName(insight.name),
       source: `Result of insight “${insight.name}” (edited since refresh)`,
-      definition: "—",
+      definition: null,
     };
   return {
     name: frameName(insight.name),
@@ -202,6 +235,7 @@ export default function DataFramesPage() {
   const [initialEditedName, setInitialEditedName] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [sortValue, setSortValue] = useState<SortValue>("name-asc");
+  const [showLiveFetches, setShowLiveFetches] = useState(false);
 
   const now = useNow();
 
@@ -243,6 +277,17 @@ export default function DataFramesPage() {
   const displayName = (entry: DataFrameEntry) =>
     provenanceOf(entry)?.name ?? entry.name;
 
+  const liveFetchCount = (dataFrames ?? []).filter(isLiveFetchFrame).length;
+  const listedFrames = showLiveFetches
+    ? (dataFrames ?? [])
+    : (dataFrames ?? []).filter((entry) => !isLiveFetchFrame(entry));
+  let emptyDescription =
+    "Create visualizations from your data sources to generate data frames.";
+  if (searchQuery.trim())
+    emptyDescription = `No data frames match "${searchQuery}"`;
+  else if (liveFetchCount > 0)
+    emptyDescription = `Only temporary live fetches so far (${liveFetchCount}). Save an insight or import a table to keep a data frame.`;
+
   const filteredDataFrames = (() => {
     const query = searchQuery.trim().toLowerCase();
     const [sortKey, sortDirection] = sortValue.split("-") as [
@@ -250,7 +295,7 @@ export default function DataFramesPage() {
       "asc" | "desc",
     ];
 
-    return (dataFrames ?? [])
+    return listedFrames
       .map((entry) => ({ entry, name: displayName(entry) }))
       .filter(({ name }) => name.toLowerCase().includes(query))
       .sort((left, right) => {
@@ -296,46 +341,84 @@ export default function DataFramesPage() {
     });
   };
 
-  const renderDataFrameCard = (entry: DataFrameEntry) => {
+  const renderDataFrameRow = (entry: DataFrameEntry) => {
     const provenance = provenanceOf(entry);
+    const liveFetch = isLiveFetchFrame(entry);
     const name = provenance?.name ?? entry.name;
     const sourceName = resolveSourceName(
       entry.sourceId,
       isLoadingDataSources,
       dataSourceNameById,
     );
-    const definitionName = resolveDefinitionName(
+    const tableName = resolveDefinitionName(
       entry.definitionId,
       isLoadingDataTables,
       dataTableNameById,
     );
-    const sourceDisplayName = provenance?.source ?? sourceName ?? "Direct Load";
-    const dimensions = `${entry.rowCount ?? "?"} rows × ${entry.columnCount ?? "?"} columns`;
-    const lastRefreshed = entry.lastRefreshedAt
-      ? formatRelativeTime(now, entry.lastRefreshedAt)
-      : "—";
-    const storageType = entry.storage?.type ?? "Unknown";
+    const source =
+      provenance?.source ??
+      (liveFetch ? "Workbench preview" : (sourceName ?? "Direct load"));
+    const definition = provenance ? provenance.definition : null;
+    const refreshedAt = entry.lastRefreshedAt;
 
     return (
-      <ArtifactCard
+      <li
         key={entry.id}
-        name={name}
-        icon={<TableIcon aria-hidden className="h-5 w-5" />}
-        metadata={
-          <>
-            <span className="block">Source: {sourceDisplayName}</span>
-            <span className="block">
-              Definition: {provenance?.definition ?? definitionName}
+        className="group relative flex min-w-0 items-start gap-2.5 rounded-md px-2 py-2 transition-colors duration-150 hover:bg-neutral-bg-muted focus-within:bg-neutral-bg-muted motion-reduce:transition-none dark:hover:bg-neutral-fg/[0.05] dark:focus-within:bg-neutral-fg/[0.05]"
+      >
+        <TableIcon
+          aria-hidden
+          className="mt-0.5 h-4 w-4 shrink-0 text-neutral-fg-subtle"
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-baseline gap-2 text-[13px] leading-5">
+            <h2 className="min-w-0 truncate font-medium text-neutral-fg">
+              {name}
+            </h2>
+            {liveFetch && (
+              <span className="shrink-0 rounded-sm bg-neutral-bg-muted px-1.5 text-[11px] font-medium text-neutral-fg-subtle dark:bg-neutral-fg/[0.06]">
+                Temporary
+              </span>
+            )}
+            <span className="shrink-0 text-xs tabular-nums text-neutral-fg-subtle">
+              {formatDimensions(entry)}
             </span>
-            <span className="block">Dimensions: {dimensions}</span>
-            <span className="block">Last refreshed: {lastRefreshed}</span>
-            <span className="block capitalize">Storage: {storageType}</span>
-            <span className="block">
-              Created: {new Date(entry.createdAt).toLocaleDateString()}
-            </span>
-          </>
-        }
-        actions={
+          </div>
+          <p
+            data-slot="frame-provenance"
+            className="mt-0.5 truncate text-xs leading-4 text-neutral-fg-subtle"
+          >
+            <span className="text-neutral-fg-subtle">Source </span>
+            <span className="text-neutral-fg/80">{source}</span>
+            {!provenance && tableName && (
+              <>
+                <span aria-hidden="true"> · </span>
+                <span className="text-neutral-fg-subtle">Table </span>
+                <span className="text-neutral-fg/80">{tableName}</span>
+              </>
+            )}
+            {definition && (
+              <>
+                <span aria-hidden="true"> · </span>
+                <span className="text-neutral-fg-subtle">Definition </span>
+                <span className="text-neutral-fg/80">{definition}</span>
+              </>
+            )}
+          </p>
+        </div>
+        <span
+          className="mt-0.5 shrink-0 pr-8 text-xs leading-4 tabular-nums text-neutral-fg-subtle"
+          title={`Created ${formatAbsoluteDate(entry.createdAt)}${
+            refreshedAt
+              ? ` · refreshed ${formatAbsoluteDateTime(refreshedAt)}`
+              : ""
+          }`}
+        >
+          {refreshedAt
+            ? formatRelativeTimeWithVerb("Refreshed", now, refreshedAt)
+            : `Created ${formatAbsoluteDate(entry.createdAt)}`}
+        </span>
+        <div className="absolute top-1.5 right-1.5">
           <DropdownMenu>
             <RoutedCardActionMenuTrigger />
             <DropdownMenuContent align="end">
@@ -351,8 +434,8 @@ export default function DataFramesPage() {
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-        }
-      />
+        </div>
+      </li>
     );
   };
 
@@ -368,58 +451,73 @@ export default function DataFramesPage() {
   return (
     <ArtifactCollection
       title="Data frames"
-      count={dataFrames?.length ?? 0}
+      count={listedFrames.length}
       searchLabel="Search data frames"
       searchPlaceholder="Search data frames..."
-      itemCount={dataFrames?.length ?? 0}
+      itemCount={(dataFrames ?? []).length}
       searchQuery={searchQuery}
       onSearchQueryChange={setSearchQuery}
       tools={
-        <div className="flex items-center gap-2 text-[13px] text-neutral-fg-subtle">
-          <span>Sort</span>
-          <Select
-            value={sortValue}
-            onValueChange={(value) => {
-              if (value) setSortValue(value as SortValue);
-            }}
-          >
-            <SelectTrigger
-              aria-label="Sort data frames"
-              size="sm"
-              className="h-7 w-auto min-w-36 text-[13px]"
+        <>
+          {liveFetchCount > 0 && (
+            <button
+              type="button"
+              aria-pressed={showLiveFetches}
+              onClick={() => setShowLiveFetches((value) => !value)}
+              className={`inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-palette-primary motion-reduce:transition-none ${
+                showLiveFetches
+                  ? "bg-neutral-bg-emphasis text-neutral-fg"
+                  : "text-neutral-fg-subtle hover:bg-neutral-bg-muted hover:text-neutral-fg"
+              }`}
             >
-              <SelectValue>
-                {(value) =>
-                  SORT_OPTIONS.find((option) => option.value === value)
-                    ?.label ?? value
-                }
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {SORT_OPTIONS.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+              Show live fetches
+              <span className="text-xs tabular-nums text-neutral-fg-subtle">
+                {liveFetchCount}
+              </span>
+            </button>
+          )}
+          <div className="flex items-center gap-2 text-[13px] text-neutral-fg-subtle">
+            <span>Sort</span>
+            <Select
+              value={sortValue}
+              onValueChange={(value) => {
+                if (value) setSortValue(value as SortValue);
+              }}
+            >
+              <SelectTrigger
+                aria-label="Sort data frames"
+                size="sm"
+                className="h-7 w-auto min-w-36 text-[13px]"
+              >
+                <SelectValue>
+                  {(value) =>
+                    SORT_OPTIONS.find((option) => option.value === value)
+                      ?.label ?? value
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {SORT_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </>
       }
     >
       {filteredDataFrames.length > 0 ? (
-        <ArtifactGrid>
-          {filteredDataFrames.map(renderDataFrameCard)}
-        </ArtifactGrid>
+        <ul className="-mx-2 flex flex-col">
+          {filteredDataFrames.map(renderDataFrameRow)}
+        </ul>
       ) : (
         <ArtifactEmptyState
           title={
             searchQuery.trim() ? "No data frames found" : "No data frames yet"
           }
-          description={
-            searchQuery.trim()
-              ? `No data frames match "${searchQuery}"`
-              : "Create visualizations from your data sources to generate data frames."
-          }
+          description={emptyDescription}
           action={
             searchQuery.trim() ? (
               <Button
@@ -435,7 +533,7 @@ export default function DataFramesPage() {
       <Dialog open={!!editingFrame} onOpenChange={() => setEditingFrame(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Edit Data Frame</DialogTitle>
+            <DialogTitle>Rename data frame</DialogTitle>
             <DialogDescription>
               Update the name of this data frame.
             </DialogDescription>

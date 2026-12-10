@@ -50,7 +50,7 @@ export function ProjectSection({ hostUrl }: { hostUrl: string | undefined }) {
         )}
         {project && (
           <SettingsField label="Name">
-            <span className="text-sm text-neutral-fg">{project.name}</span>
+            <span className="text-[13px] text-neutral-fg">{project.name}</span>
           </SettingsField>
         )}
         {revealFolder && (
@@ -71,7 +71,7 @@ export function ProjectSection({ hostUrl }: { hostUrl: string | undefined }) {
         )}
         {hostUrl && (
           <SettingsField label="Host">
-            <span className="font-mono text-xs break-all text-neutral-fg">
+            <span className="font-mono text-xs break-all text-neutral-fg tabular-nums">
               {hostUrl}
             </span>
           </SettingsField>

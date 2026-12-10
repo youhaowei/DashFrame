@@ -420,12 +420,12 @@ export function ArtifactTile({
         ) : (
           <span
             aria-hidden="true"
-            className="flex h-9 w-12 items-start text-neutral-fg-subtle"
+            className="flex h-6 w-12 items-start text-neutral-fg-subtle"
           >
             {glyph}
           </span>
         )}
-        <div className={media ? style.mediaText : "mt-6"}>
+        <div className={media ? style.mediaText : "mt-3"}>
           <Heading
             className={`truncate pr-6 font-medium text-neutral-fg ${style.name}`}
           >

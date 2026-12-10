@@ -10,6 +10,7 @@ import {
   getConnectorById,
   useRegistryVersion,
 } from "@/lib/connectors/registry";
+import { formatAbsoluteDate } from "@/lib/format-relative-time";
 import { useToastStore } from "@/lib/stores";
 import { api } from "@dashframe/convex-backend/api";
 import type {
@@ -215,9 +216,9 @@ function CredentialRows({
         <SettingsListRow
           key={credential.id}
           name={credential.name}
-          meta={`${credential.tokenPrefix}… · issued ${new Date(
+          meta={`${credential.tokenPrefix}… · issued ${formatAbsoluteDate(
             credential.createdAt,
-          ).toLocaleDateString()}`}
+          )}`}
           actions={
             <Button
               variant="ghost"

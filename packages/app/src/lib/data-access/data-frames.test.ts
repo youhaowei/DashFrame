@@ -71,7 +71,9 @@ describe("server-owned DataFrame access", () => {
 
     await expect(
       ingestLocalDataFrame(DATA_TABLE_ID, oversized),
-    ).rejects.toThrow("Encoded local data exceeds the 100MB ingestion limit");
+    ).rejects.toThrow(
+      "This file is too large to store once imported (limit 100MB).",
+    );
     expect(mockMutate).not.toHaveBeenCalled();
   });
 });

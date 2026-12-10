@@ -78,9 +78,12 @@ export function DraftChangeList({
         {alert && (
           <div
             role="alert"
-            className="flex items-start gap-2 rounded-[var(--surface-radius)] bg-neutral-bg px-3 py-2.5 text-palette-warning shadow-[var(--surface-shadow)]"
+            className="flex items-start gap-2 rounded-[var(--inner-radius)] bg-palette-warning/10 px-3 py-2.5 text-neutral-fg"
           >
-            <AlertCircleIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
+            <AlertCircleIcon
+              aria-hidden
+              className="mt-0.5 size-4 shrink-0 text-palette-warning"
+            />
             <p className="min-w-0 flex-1 text-sm font-medium">{alert}</p>
             {reviewError && (
               <Button
@@ -97,10 +100,13 @@ export function DraftChangeList({
           {changes.map((change) => (
             <li
               key={change.key}
-              // The whole card reads as selected, fix control included.
+              // The whole card reads as selected, fix control included: a
+              // deeper tonal fill with a slim accent on its leading edge.
               className={cn(
-                "rounded-[var(--surface-radius)] bg-neutral-bg ring-palette-primary/60 transition-shadow duration-150 motion-reduce:transition-none",
-                change.key === selectedKey && "ring-1",
+                "rounded-[var(--inner-radius)] transition-[background-color,box-shadow] duration-150 motion-reduce:transition-none",
+                change.key === selectedKey
+                  ? "bg-neutral-bg-muted shadow-[inset_2px_0_0_var(--palette-primary)] dark:bg-neutral-fg/[0.08]"
+                  : "bg-neutral-bg-subtle hover:bg-neutral-bg-muted dark:bg-neutral-fg/[0.035] dark:hover:bg-neutral-fg/[0.06]",
               )}
             >
               <ChangeButton
@@ -135,7 +141,7 @@ export function DraftChangeList({
               {diff.affectedDownstream.map((node) => (
                 <li
                   key={`${node.kind}:${node.nodeId}`}
-                  className="flex items-center gap-2 rounded-md bg-neutral-bg/60 px-3 py-1.5"
+                  className="flex items-center gap-2 rounded-md px-3 py-1.5"
                 >
                   <span className="min-w-0 flex-1 truncate text-xs text-neutral-fg">
                     {node.name || node.nodeId}
@@ -176,15 +182,14 @@ function ChangeButton({
       aria-pressed={selected}
       onClick={onSelect}
       className={cn(
-        "flex w-full flex-col gap-1 rounded-[var(--surface-radius)] px-3 py-2 text-left transition-colors duration-150 motion-reduce:transition-none",
+        "flex w-full flex-col gap-1 rounded-[var(--inner-radius)] px-3 py-2 text-left",
         "focus-visible:ring-2 focus-visible:ring-palette-primary focus-visible:outline-none",
-        !selected && "hover:bg-neutral-bg-subtle",
       )}
     >
       {change.type === "node" ? (
         <>
           <span className="flex min-w-0 items-center gap-2">
-            <span className="min-w-0 truncate text-sm font-medium text-neutral-fg">
+            <span className="min-w-0 truncate text-[13px] font-medium text-neutral-fg">
               {change.node.name || change.node.nodeId}
             </span>
             <Badge
@@ -221,7 +226,7 @@ function ChangeButton({
         </>
       ) : (
         <span className="flex min-w-0 items-center gap-2">
-          <span className="min-w-0 truncate text-sm font-medium text-neutral-fg">
+          <span className="min-w-0 truncate text-[13px] font-medium text-neutral-fg">
             {describePath(change.path)}
           </span>
           <Badge

@@ -93,6 +93,13 @@ async function openFrameMenu(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("button", { name: "More options" }));
 }
 
+/** Each row's provenance line: "Source … · Definition …". */
+function provenanceLines() {
+  return [...document.querySelectorAll('[data-slot="frame-provenance"]')].map(
+    (line) => line.textContent ?? "",
+  );
+}
+
 function frameNamesInDocument(names: string[]) {
   const bodyText = document.body.textContent ?? "";
   return [...names].sort(
@@ -205,14 +212,14 @@ describe("DataFramesPage", () => {
     screen.getByText("Kept name");
     screen.getByText("Result of a deleted insight");
     expect(
-      screen.getAllByText(
-        "Source: Insight “Revenue by region” on table “Orders”",
+      provenanceLines().filter(
+        (line) =>
+          line ===
+          "Source Insight “Revenue by region” on table “Orders” · Definition Revenue, Orders · 1 filter",
       ),
     ).toHaveLength(2);
-    expect(
-      screen.getAllByText("Definition: Revenue, Orders · 1 filter"),
-    ).toHaveLength(2);
-    screen.getByText("Source: Deleted insight");
+    // A deleted insight's definition is unknown, so the row shows no Definition.
+    expect(provenanceLines()).toContain("Source Deleted insight");
   });
 
   it("labels an insight's earlier result as such, not with its current definition", () => {
@@ -242,8 +249,9 @@ describe("DataFramesPage", () => {
     render(<DataFramesPage />);
 
     screen.getByText("Revenue by region (previous result)");
-    screen.getByText("Source: Previous result of insight “Revenue by region”");
-    screen.getByText("Definition: —");
+    expect(provenanceLines()).toEqual([
+      "Source Previous result of insight “Revenue by region”",
+    ]);
     expect(document.body.textContent).not.toContain("Revenue ·");
     expect(document.body.textContent).not.toContain("table “Orders”");
   });
@@ -273,8 +281,9 @@ describe("DataFramesPage", () => {
     });
     render(<DataFramesPage />);
 
-    screen.getByText("Source: Insight “Old question”");
-    screen.getByText("Definition: No metrics");
+    expect(provenanceLines()).toEqual([
+      "Source Insight “Old question” · Definition No metrics",
+    ]);
   });
 
   it("does not attribute a newly edited insight definition to an older refreshed frame", () => {
@@ -306,11 +315,43 @@ describe("DataFramesPage", () => {
     });
     render(<DataFramesPage />);
 
-    screen.getByText(
-      "Source: Result of insight “Revenue by region” (edited since refresh)",
-    );
-    screen.getByText("Definition: —");
+    expect(provenanceLines()).toEqual([
+      "Source Result of insight “Revenue by region” (edited since refresh)",
+    ]);
     expect(document.body.textContent).not.toContain("table “Orders”");
+  });
+
+  it("hides live fetches until asked, and counts them", async () => {
+    configureQueries({
+      dataFrames: [
+        makeFrame(),
+        makeFrame({
+          id: "frame-live",
+          name: "Live fetch",
+          sourceId: undefined,
+          definitionId: undefined,
+          analysis: { lifecycle: { kind: "serverSession" } },
+        }),
+        // Written by an older host, before frames carried a lifecycle.
+        makeFrame({
+          id: "frame-legacy-live",
+          name: "Live fetch",
+          sourceId: undefined,
+          definitionId: undefined,
+        }),
+      ],
+    });
+    const user = userEvent.setup();
+    render(<DataFramesPage />);
+
+    expect(screen.queryByText("Live fetch")).toBeNull();
+    expect(provenanceLines()).toEqual(["Source Warehouse · Table Orders"]);
+    const toggle = screen.getByRole("button", { name: "Show live fetches 2" });
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+
+    await user.click(toggle);
+    expect(screen.getAllByText("Live fetch")).toHaveLength(2);
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
   });
 
   it("does not overwrite a derived display name when Save is clicked without changes", async () => {

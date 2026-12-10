@@ -9,8 +9,8 @@ export const MAX_LOCAL_SOURCE_BYTES = LOCAL_FILE_SOURCE_LIMIT_MB * 1024 * 1024;
 export const LOCAL_ARROW_LIMIT_MB = 100;
 export const MAX_LOCAL_ARROW_BYTES = LOCAL_ARROW_LIMIT_MB * 1024 * 1024;
 export const LOCAL_FILE_HELPER_TEXT =
-  `Supports CSV and JSON source files up to ${LOCAL_FILE_SOURCE_LIMIT_MB}MB; ` +
-  `encoded imports are limited to ${LOCAL_ARROW_LIMIT_MB}MB (stored locally)`;
+  `CSV or JSON, up to ${LOCAL_FILE_SOURCE_LIMIT_MB}MB per file. ` +
+  `Stored on this device, up to ${LOCAL_ARROW_LIMIT_MB}MB per table once imported.`;
 
 export function localArrowSizeIsAllowed(byteLength: number): boolean {
   return (

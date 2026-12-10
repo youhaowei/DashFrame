@@ -1,4 +1,3 @@
-import { KIND_LABELS } from "@/components/preview-diff/change-details";
 import type { PreviewDiff } from "@dashframe/types";
 import { OverlayScrollArea, WorkbenchPaneHeader } from "@dashframe/ui";
 import { cn } from "@wystack/ui-react";
@@ -32,9 +31,14 @@ function Setting({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** The channel the draft arrived through; it does not name who drove it. */
+/**
+ * The channel the draft arrived through; it does not name who drove it. A
+ * host-API draft without an access key (MCP over loopback, say) cannot be told
+ * apart from any other local client, so it is named by its channel only.
+ */
 const ORIGIN_COPY: Record<DraftSummary["createdBy"], string> = {
   user: "This app",
+  host: "MCP or the host API, without an access key",
   service: "The API, with an access key",
 };
 
@@ -42,26 +46,17 @@ export interface DraftConfigPaneProps {
   draft: DraftSummary;
   /** Undefined while the review loads; the list facts show meanwhile. */
   review: DraftReview | undefined;
-  /** How many changes the centre lists; undefined until the review loads. */
-  changeCount: number | undefined;
 }
 
 /**
  * The left pane of a draft: where it came from, what it touches, and whether
  * it can publish. Only facts that change the decision to publish are shown.
  */
-export function DraftConfigPane({
-  draft,
-  review,
-  changeCount,
-}: DraftConfigPaneProps) {
+export function DraftConfigPane({ draft, review }: DraftConfigPaneProps) {
   const status = review ? draftStatus(review) : null;
   const created = formatTime(draft.createdAt);
   const updated = formatTime(draft.updatedAt);
   const diff = review?.diff as PreviewDiff | undefined;
-  const kinds = [
-    ...new Set(diff?.directNodes.map((node) => KIND_LABELS[node.kind]) ?? []),
-  ];
   const affected = diff?.affectedDownstream.length ?? 0;
 
   return (
@@ -96,22 +91,12 @@ export function DraftConfigPane({
             </Setting>
           )}
 
-          <Setting label="Changes">
-            {/* Counts the cards the centre shows; the steps behind them are
-                what the inspector lists and removes. */}
-            {changeCount !== undefined && (
-              <span className="block">
-                {`${changeCount} change${changeCount === 1 ? "" : "s"}`}
-              </span>
-            )}
-            <span className="block">
+          {/* The header counts the changes; the steps behind them are what
+              the inspector lists and removes. */}
+          <Setting label="Steps">
+            <span className="tabular-nums">
               {`${draft.commandCount} step${draft.commandCount === 1 ? "" : "s"}`}
             </span>
-            {kinds.length > 0 && (
-              <span className="block text-neutral-fg-subtle">
-                {kinds.join(", ")}
-              </span>
-            )}
           </Setting>
 
           {affected > 0 && (

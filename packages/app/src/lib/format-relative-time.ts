@@ -34,3 +34,29 @@ export function formatRelativeTimeWithVerb(
   const time = formatRelativeTime(now, timestamp);
   return time === "—" ? time : `${verb} ${time}`;
 }
+
+const ABSOLUTE_DATE = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+
+const ABSOLUTE_DATE_TIME = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+/** An app timestamp (epoch ms) as a local calendar date: "Dec 9, 2026". */
+export function formatAbsoluteDate(timestamp: number): string {
+  const date = new Date(timestamp);
+  return Number.isNaN(date.getTime()) ? "—" : ABSOLUTE_DATE.format(date);
+}
+
+/** An app timestamp with its local time: "Dec 9, 2026, 3:04 PM". */
+export function formatAbsoluteDateTime(timestamp: number): string {
+  const date = new Date(timestamp);
+  return Number.isNaN(date.getTime()) ? "—" : ABSOLUTE_DATE_TIME.format(date);
+}

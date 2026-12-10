@@ -88,7 +88,7 @@ function fetchedLabel(item: DataSourceWithTables, now: number) {
 // registered) — adding a connector kind and registering it is all that's
 // needed to make it appear with the correct icon/label everywhere.
 // Marks stay neutral: brand colour on every tile would outshout the names.
-function getTypeIcon(type: string, className = "h-6 w-6") {
+function getTypeIcon(type: string, className = "h-5 w-5") {
   const connector = getConnectorById(type);
   if (!connector) return <DatabaseIcon className={className} />;
   return (
@@ -98,6 +98,18 @@ function getTypeIcon(type: string, className = "h-6 w-6") {
 
 function getTypeLabel(type: string) {
   return getConnectorById(type)?.name ?? type;
+}
+
+/**
+ * The provider for the meta line, unless the source's own name already says
+ * it ("Local Files" is both the source and its connector).
+ */
+function providerLabel(item: DataSourceWithTables): string | undefined {
+  const label = getTypeLabel(item.dataSource.type);
+  return label.trim().toLowerCase() ===
+    item.dataSource.name.trim().toLowerCase()
+    ? undefined
+    : label;
 }
 
 /**
@@ -238,11 +250,7 @@ export default function DataSourcesPage({
         to={`/data-sources/${item.dataSource.id}`}
         name={item.dataSource.name}
         glyph={getTypeIcon(item.dataSource.type)}
-        meta={[
-          getTypeLabel(item.dataSource.type),
-          tableCountLabel(item.tableCount),
-          fetched,
-        ]
+        meta={[providerLabel(item), tableCountLabel(item.tableCount), fetched]
           .filter(Boolean)
           .join(" · ")}
         actions={renderDataSourceMenu(item)}
@@ -260,7 +268,7 @@ export default function DataSourcesPage({
   ) => {
     const freshness = freshnessOf(item);
     const meta = [
-      grouped ? undefined : getTypeLabel(item.dataSource.type),
+      grouped ? undefined : providerLabel(item),
       tableCountLabel(item.tableCount),
       freshness?.kind === "partial"
         ? `${freshness.fetched} of ${freshness.total} fetched`

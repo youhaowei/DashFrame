@@ -360,7 +360,7 @@ export default function DataSourcePageContent({
         view={view}
         onViewChange={setView}
       />
-      <div className="min-h-0 flex-1 overflow-hidden rounded-[var(--surface-radius)] bg-neutral-bg">
+      <div className="min-h-0 flex-1 overflow-hidden">
         <TablePreview
           fields={selectedTable.fields}
           view={view}
@@ -396,6 +396,13 @@ export default function DataSourcePageContent({
             connector={connector}
             table={showTable ? selectedTable : null}
             lastRefreshedAt={dataFrameEntry?.lastRefreshedAt}
+            nameEditor={
+              <SourceNameInput
+                savedName={dataSource.name}
+                onRename={renameSource}
+                className="-mx-1.5 h-7 w-full px-1.5 text-xs"
+              />
+            }
           />
         }
         rightOpen={rightOpen && selectedField !== null}
@@ -424,9 +431,12 @@ export default function DataSourcePageContent({
             paneName="Source"
             onToggle={toggleLeft}
           />
-          {/* Where the source sits is in the app bar's breadcrumb. */}
-          <SourceNameInput
-            savedName={dataSource.name}
+          {/* Where the source sits is in the app bar's breadcrumb; with a
+              table open, the content is that table, so it names the page and
+              the source's name is edited in the Source pane. */}
+          <PageTitle
+            tableName={showTable ? selectedTable.name : null}
+            sourceName={dataSource.name}
             onRename={renameSource}
           />
           {showTable && (
@@ -455,7 +465,7 @@ export default function DataSourcePageContent({
           id={TABLE_PANEL_ID}
           role={showTable ? "tabpanel" : undefined}
           aria-label={showTable ? selectedTable.name : undefined}
-          className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[var(--surface-radius)] bg-neutral-bg-muted p-2 shadow-inner dark:bg-neutral-bg-dim"
+          className="flex min-h-0 flex-1 flex-col overflow-hidden px-1 pb-1"
         >
           {centre}
         </div>
@@ -653,7 +663,7 @@ function TableToolbar({
 }) {
   return (
     <div className="flex shrink-0 items-center gap-2 pb-2">
-      <div className="relative w-56 max-w-full min-w-0">
+      <div className="relative w-56 min-w-28 shrink">
         <SearchIcon
           aria-hidden
           className="pointer-events-none absolute top-1/2 left-2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-fg-subtle"
@@ -668,9 +678,10 @@ function TableToolbar({
           className="pl-7"
         />
       </div>
-      <span className="min-w-0 flex-1 truncate text-xs text-neutral-fg-subtle">
+      {/* The table's size never truncates; the find field gives way first. */}
+      <span className="flex-1 shrink-0 text-xs whitespace-nowrap tabular-nums text-neutral-fg-subtle">
         {rowCount === undefined ? "" : `${rowCount.toLocaleString()} rows · `}
-        {columnCount} columns
+        {columnCount} {columnCount === 1 ? "column" : "columns"}
       </span>
       <Toggle
         size="sm"
@@ -835,12 +846,39 @@ function SourceImportDialog({
  * The source's name, edited in place in the header. Saved when the field is
  * left; Escape or a failed save puts the saved name back.
  */
+/** The open table's name, or the source's editable name with no table open. */
+function PageTitle({
+  tableName,
+  sourceName,
+  onRename,
+}: {
+  tableName: string | null;
+  sourceName: string;
+  onRename: (name: string) => Promise<boolean>;
+}) {
+  if (tableName !== null)
+    return (
+      <h1 className="min-w-0 flex-1 truncate px-1.5 text-[13px] font-semibold text-neutral-fg">
+        {tableName}
+      </h1>
+    );
+  return (
+    <SourceNameInput
+      savedName={sourceName}
+      onRename={onRename}
+      className="w-auto min-w-16 flex-1 font-semibold"
+    />
+  );
+}
+
 function SourceNameInput({
   savedName,
   onRename,
+  className,
 }: {
   savedName: string;
   onRename: (name: string) => Promise<boolean>;
+  className?: string;
 }) {
   const [name, setName] = useState(savedName);
   const [shownSavedName, setShownSavedName] = useState(savedName);
@@ -883,8 +921,8 @@ function SourceNameInput({
         }
       }}
       placeholder="Untitled source"
-      // An inline title: the ghost well at title weight, shrinking with the header.
-      className="w-auto min-w-16 flex-1 truncate font-semibold motion-reduce:transition-none"
+      // A ghost well: reads as text until hovered or focused.
+      className={`truncate motion-reduce:transition-none ${className ?? ""}`}
     />
   );
 }

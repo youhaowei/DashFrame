@@ -1,6 +1,11 @@
 import type { LateBoundEntry } from "@/components/drafts/LateBoundFixControl";
 import type { api } from "@dashframe/convex-backend/api";
+import {
+  KIND_LABELS,
+  KIND_PLURALS,
+} from "@/components/preview-diff/change-details";
 import type {
+  ArtifactKind,
   PreviewDiff,
   PreviewDirectNode,
   PreviewDownstreamNode,
@@ -71,6 +76,41 @@ export function draftChanges(review: DraftReview): DraftChange[] {
   });
   return changes;
 }
+
+/**
+ * The draft at a glance: how many changes, and across which artifacts —
+ * "3 changes" and "1 insight, 2 charts and 1 report". Kinds keep the order
+ * data flows in (source → table → insight → chart → report).
+ */
+export function draftChangeSummary(changes: DraftChange[]): {
+  count: string;
+  across: string | null;
+} {
+  const count = `${changes.length} change${changes.length === 1 ? "" : "s"}`;
+  const byKind = new Map<ArtifactKind, number>();
+  for (const change of changes)
+    if (change.type === "node")
+      byKind.set(change.node.kind, (byKind.get(change.node.kind) ?? 0) + 1);
+  const parts = KIND_ORDER.filter((kind) => byKind.has(kind)).map((kind) => {
+    const n = byKind.get(kind)!;
+    return `${n} ${n === 1 ? KIND_LABELS[kind].toLowerCase() : KIND_PLURALS[kind]}`;
+  });
+  if (parts.length === 0) return { count, across: null };
+  const across =
+    parts.length === 1
+      ? parts[0]!
+      : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+  return { count, across };
+}
+
+const KIND_ORDER: readonly ArtifactKind[] = [
+  "dataSource",
+  "dataTable",
+  "dataFrame",
+  "insight",
+  "visualization",
+  "dashboard",
+];
 
 /** "setInsightFilter" → "Set insight filter", for a step with no summary. */
 export function describePath(path: string): string {

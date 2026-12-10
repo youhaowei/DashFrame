@@ -43,7 +43,7 @@ export async function ingestLocalDataFrame(
 ): Promise<{ dataFrameId: UUID; rowCount: number; columnCount: number }> {
   if (!localArrowSizeIsAllowed(arrowBuffer.byteLength)) {
     throw new Error(
-      `Encoded local data exceeds the ${LOCAL_ARROW_LIMIT_MB}MB ingestion limit.`,
+      `This file is too large to store once imported (limit ${LOCAL_ARROW_LIMIT_MB}MB).`,
     );
   }
   return requestHost("ingestLocalDataFrame", {

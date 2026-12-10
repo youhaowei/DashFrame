@@ -5,6 +5,7 @@ import {
   KIND_LABELS,
   formatValue,
   getChangeDetails,
+  type ChangeNames,
 } from "@/components/preview-diff/change-details";
 import { OverlayScrollArea, WorkbenchPaneHeader } from "@dashframe/ui";
 import { Badge, Button } from "@wystack/ui-react";
@@ -46,6 +47,8 @@ export interface ChangeInspectorProps {
   onRemoveStep: (commandIndex: number) => Promise<boolean>;
   /** Opens the changed artifact where it is edited, when it can be. */
   openAction?: ReactNode;
+  /** Resolves names a change refers to by id, such as a tile's chart. */
+  names?: ChangeNames;
 }
 
 /**
@@ -57,9 +60,11 @@ export function ChangeInspector({
   busy,
   onRemoveStep,
   openAction,
+  names,
 }: ChangeInspectorProps) {
   const [confirming, setConfirming] = useState<number | null>(null);
-  const details = change.type === "node" ? getChangeDetails(change.node) : [];
+  const details =
+    change.type === "node" ? getChangeDetails(change.node, names) : [];
   const steps = stepsOf(change);
 
   return (
@@ -94,20 +99,25 @@ export function ChangeInspector({
           )}
 
           {details.length > 0 && (
-            <Row label="Before → after">
-              <ul className="space-y-1.5">
+            <Row label="What changes">
+              <ul className="space-y-2">
                 {details.map((detail, index) => (
                   <li
                     key={`${detail.key}-${index}`}
                     className="[overflow-wrap:anywhere]"
                   >
-                    <span className="block text-neutral-fg-subtle">
-                      {detail.key}
+                    <span className="block text-[11px] font-medium text-neutral-fg-subtle">
+                      {detail.label}
                     </span>
-                    <span>
+                    <span className="block">
                       {detail.note ??
                         `${formatValue(detail.before)} → ${formatValue(detail.after)}`}
                     </span>
+                    {detail.meta && (
+                      <span className="block text-[11px] tabular-nums text-neutral-fg-subtle">
+                        {detail.meta}
+                      </span>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -149,13 +159,16 @@ export function ChangeInspector({
                     aria-label={step.summary}
                     className="space-y-1.5"
                   >
-                    <span className="flex items-center gap-2">
-                      <span className="min-w-0 flex-1">{step.summary}</span>
+                    <span className="flex items-start gap-2">
+                      <span className="min-w-0 flex-1 pt-0.5 leading-5">
+                        {step.summary}
+                      </span>
                       <Button
                         variant="ghost"
                         size="sm"
                         label="Remove"
                         disabled={busy}
+                        className="shrink-0 text-neutral-fg-subtle hover:text-palette-danger"
                         onClick={() => setConfirming(step.commandIndex)}
                       />
                     </span>

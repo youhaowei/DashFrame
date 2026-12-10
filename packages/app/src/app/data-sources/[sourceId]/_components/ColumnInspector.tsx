@@ -10,11 +10,12 @@ import {
 } from "@dashframe/types";
 import {
   OverlayScrollArea,
+  SegmentedControl,
   WorkbenchPaneHeader,
   formatDateValue,
   formatNumeric,
 } from "@dashframe/ui";
-import { Badge, Button, Input, Label } from "@wystack/ui-react";
+import { Input, Label } from "@wystack/ui-react";
 import { useId, useRef, useState, type ReactNode } from "react";
 
 /**
@@ -60,29 +61,20 @@ function describeRange(analysis: ColumnAnalysis): string | null {
 
 const SENSITIVITY_COPY: Record<
   "sensitive" | "likely" | "unclassified" | "cleared",
-  { label: string; color: "danger" | "warning" | "secondary"; line: string }
+  { line: string }
 > = {
-  sensitive: {
-    label: "Sensitive",
-    color: "danger",
-    line: "Restricted by privacy checks.",
-  },
-  likely: {
-    label: "Likely sensitive",
-    color: "warning",
-    line: "Restricted until you decide.",
-  },
-  unclassified: {
-    label: "Unclassified",
-    color: "secondary",
-    line: "Restricted until marked safe.",
-  },
-  cleared: {
-    label: "Not sensitive",
-    color: "secondary",
-    line: "Not restricted.",
-  },
+  sensitive: { line: "Restricted by privacy checks." },
+  likely: { line: "Restricted until you decide." },
+  unclassified: { line: "Restricted until marked safe." },
+  cleared: { line: "Not sensitive, so not restricted." },
 };
+
+/** The three decisions; "Safe" is the user's word for cleared. */
+const SENSITIVITY_OPTIONS = [
+  { value: "unclassified", label: "Unclassified" },
+  { value: "sensitive", label: "Sensitive" },
+  { value: "cleared", label: "Safe" },
+] as const satisfies readonly { value: FieldSensitivity; label: string }[];
 
 export interface ColumnInspectorProps {
   field: Field;
@@ -189,43 +181,34 @@ export function ColumnInspector({
             </Row>
 
             <Row label="Sensitivity">
-              <span className="block space-y-2">
-                <span className="flex items-center gap-1.5">
-                  <Badge
-                    variant={copy.color === "secondary" ? "outline" : "soft"}
-                    color={copy.color}
-                  >
-                    {copy.label}
-                  </Badge>
-                </span>
+              <span className="block space-y-1.5">
+                <SegmentedControl
+                  label="Sensitivity"
+                  value={sensitivity}
+                  options={SENSITIVITY_OPTIONS}
+                  onValueChange={(next) => {
+                    if (next === sensitivity) return;
+                    // Confirming a suggestion keeps the classifier's reasons.
+                    onSetSensitivity(
+                      next,
+                      next === "sensitive" && sensitivityState === "likely"
+                        ? suggestedReasons
+                        : undefined,
+                    );
+                  }}
+                />
                 <span className="block text-neutral-fg-subtle">
+                  {sensitivityState === "likely" && (
+                    <span className="mr-1 inline-flex items-center gap-1 font-medium text-neutral-fg">
+                      <span
+                        aria-hidden
+                        className="size-1.5 rounded-full bg-palette-warning"
+                      />
+                      Likely sensitive.
+                    </span>
+                  )}
                   {reason ? `${reason}. ` : ""}
                   {copy.line}
-                </span>
-                <span className="flex flex-wrap gap-1.5">
-                  {sensitivity !== "sensitive" && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      label="Mark sensitive"
-                      onClick={() =>
-                        onSetSensitivity(
-                          "sensitive",
-                          sensitivityState === "likely"
-                            ? suggestedReasons
-                            : undefined,
-                        )
-                      }
-                    />
-                  )}
-                  {sensitivity !== "cleared" && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      label="Mark safe"
-                      onClick={() => onSetSensitivity("cleared")}
-                    />
-                  )}
                 </span>
               </span>
             </Row>

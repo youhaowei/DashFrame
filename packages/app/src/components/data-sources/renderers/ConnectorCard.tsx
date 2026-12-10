@@ -1,8 +1,12 @@
 import type { BaseConnector, FileSourceConnector } from "@dashframe/engine";
-import { Button, FieldError } from "@wystack/ui-react";
+import { Button, cn, FieldError } from "@wystack/ui-react";
 import { GoogleSignInButton } from "../GoogleSignInButton";
-import { ChevronDownIcon, ChevronRightIcon } from "@wystack/ui-react/icons";
-import { lazy, Suspense } from "react";
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ImportIcon,
+} from "@wystack/ui-react/icons";
+import { lazy, Suspense, useState } from "react";
 
 const ConnectorIcon = lazy(() =>
   import("./ConnectorIcon").then((mod) => ({ default: mod.ConnectorIcon })),
@@ -97,15 +101,24 @@ export function ConnectorCard({
   );
 
   const Chevron = expanded ? ChevronDownIcon : ChevronRightIcon;
+  const [dragging, setDragging] = useState(false);
 
   return (
-    <div className="rounded-[var(--surface-radius)] bg-neutral-bg-muted/40">
+    <div
+      className={cn(
+        "rounded-[var(--inner-radius)]",
+        // A choice in the list is a flat row; once open, the row and its form
+        // share one tinted surface, never a box inside a box.
+        (expanded || !onToggle) &&
+          "bg-neutral-bg-subtle dark:bg-neutral-fg/[0.035]",
+      )}
+    >
       {onToggle ? (
         <button
           type="button"
           onClick={onToggle}
           aria-expanded={expanded}
-          className="flex w-full items-center gap-3 rounded-[var(--surface-radius)] px-3 py-2.5 text-left transition hover:bg-neutral-bg-muted"
+          className="flex w-full items-center gap-3 rounded-[var(--inner-radius)] px-3 py-2.5 text-left transition-colors duration-150 outline-none hover:bg-neutral-bg-subtle focus-visible:ring-2 focus-visible:ring-palette-primary motion-reduce:transition-none dark:hover:bg-neutral-fg/[0.05]"
         >
           {identity}
           <Chevron className="h-4 w-4 shrink-0 text-neutral-fg-subtle" />
@@ -123,17 +136,48 @@ export function ConnectorCard({
 
           {/* File input for file connectors */}
           {isFileConnector && (
-            <label className="flex cursor-pointer flex-col items-center justify-center rounded-[var(--surface-radius)] bg-neutral-bg p-6 text-center text-sm font-medium transition hover:bg-neutral-bg-subtle">
-              <span className="text-neutral-fg">Select {connector.name}</span>
+            // A drop target as well as a picker: a hairline-dashed well, the
+            // one place on the panel that takes a file.
+            <label
+              onDragOver={(event) => {
+                if (isLoading) return;
+                event.preventDefault();
+                setDragging(true);
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(event) => {
+                event.preventDefault();
+                setDragging(false);
+                const file = event.dataTransfer.files?.[0];
+                if (file && !isLoading) onFileSelect?.(file);
+              }}
+              className={cn(
+                "flex cursor-pointer flex-col items-center justify-center gap-1 rounded-[var(--inner-radius)] border border-dashed px-6 py-7 text-center text-[13px] transition-colors duration-150 has-focus-visible:ring-2 has-focus-visible:ring-palette-primary motion-reduce:transition-none",
+                dragging
+                  ? "border-palette-primary bg-neutral-bg-muted"
+                  : "border-neutral-border hover:bg-neutral-bg-muted dark:hover:bg-neutral-fg/[0.05]",
+              )}
+            >
+              <ImportIcon
+                aria-hidden
+                className="mb-1 size-5 text-neutral-fg-subtle"
+              />
+              <span className="font-medium text-neutral-fg">
+                Select {connector.name}
+              </span>
+              <span className="text-xs text-neutral-fg-subtle">
+                or drop a file here
+              </span>
               {fileConnector?.helperText && (
-                <span className="mt-2 text-xs font-normal text-neutral-fg-subtle">
+                <span className="mt-2 max-w-sm text-xs text-neutral-fg-subtle">
                   {fileConnector.helperText}
                 </span>
               )}
               <input
                 type="file"
+                aria-label={`Select ${connector.name}`}
                 accept={fileConnector?.accept}
-                className="hidden"
+                className="sr-only"
                 disabled={isLoading}
                 onChange={(e) => {
                   const file = e.target.files?.[0];

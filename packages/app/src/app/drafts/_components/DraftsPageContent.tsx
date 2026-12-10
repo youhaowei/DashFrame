@@ -12,6 +12,8 @@ import {
   useWorkbenchPanes,
 } from "@/components/workbench/Workbench";
 import { queryStatus } from "@/data/query-status";
+import { useArtifactList } from "@/data/artifact-lists";
+import type { PreviewDiff } from "@dashframe/types";
 import { getConvexClient } from "@/data/runtime";
 import { api } from "@dashframe/convex-backend/api";
 import { useNavigate } from "@tanstack/react-router";
@@ -45,6 +47,7 @@ import { DraftChangeList } from "./DraftChangeList";
 import { DraftConfigPane } from "./DraftConfigPane";
 import { OpenChartButton } from "./OpenChartButton";
 import {
+  draftChangeSummary,
   draftChanges,
   draftLabels,
   mostRecentDraft,
@@ -198,6 +201,15 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
   });
 
   const changes = review ? draftChanges(review) : [];
+  const { data: savedVisualizations } = queryStatus(
+    useArtifactList({ query: api.app.listVisualizations, args: {} }),
+  );
+  // A tile's chart may be one this draft creates, so the draft's own charts
+  // are named first, then the saved ones.
+  const visualizationName = (id: string): string | undefined =>
+    (review?.diff as PreviewDiff | undefined)?.directNodes.find(
+      (node) => node.kind === "visualization" && node.nodeId === id,
+    )?.name || savedVisualizations?.find((viz) => viz.id === id)?.name;
   const selectedChange =
     selection.draftId === selectedDraft?.draftId
       ? (changes.find((change) => change.key === selection.key) ?? null)
@@ -396,19 +408,14 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
   );
 
   const title = draftLabels(drafts).get(selectedDraft.draftId) ?? "";
+  const summary = review ? draftChangeSummary(changes) : null;
 
   return (
     <AppLayout pageHeader={null} childrenClassName="overflow-hidden">
       <Workbench
         data-dashframe-draft-id={selectedDraft.draftId}
         leftOpen={leftOpen}
-        left={
-          <DraftConfigPane
-            draft={selectedDraft}
-            review={review}
-            changeCount={review ? changes.length : undefined}
-          />
-        }
+        left={<DraftConfigPane draft={selectedDraft} review={review} />}
         rightOpen={rightOpen && selectedChange !== null}
         right={
           selectedChange ? (
@@ -420,6 +427,7 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
               onRemoveStep={(commandIndex) =>
                 runRevision({ type: "removeCommand", commandIndex })
               }
+              names={{ visualization: visualizationName }}
               openAction={
                 selectedChange.type === "node" &&
                 selectedChange.node.kind === "visualization" ? (
@@ -433,7 +441,7 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
         }
       >
         {/* Collapses by the header's own width, as the source header does. */}
-        <header className="@container flex h-10 shrink-0 items-center gap-1.5 overflow-x-auto px-1 whitespace-nowrap [scrollbar-width:thin] [&>*]:shrink-0 [&>h1]:shrink">
+        <header className="@container flex h-10 shrink-0 items-center gap-1.5 overflow-x-auto px-1 whitespace-nowrap [scrollbar-width:thin] [&>*]:shrink-0 [&>h1]:shrink [&>p]:shrink">
           <WorkbenchPaneToggle
             side="left"
             open={leftOpen}
@@ -443,10 +451,20 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
           {/* Where the draft sits is in the app bar's breadcrumb. */}
           <h1
             title={title}
-            className="min-w-0 flex-1 truncate px-1 text-sm font-semibold text-neutral-fg"
+            className="min-w-0 truncate px-1 text-[13px] font-semibold text-neutral-fg"
           >
             {title}
           </h1>
+          {/* The draft at a glance, beside its first step's title. The count
+              stays whole; the title, then the kinds, give way first. */}
+          {summary && (
+            <span className="text-xs text-neutral-fg-subtle tabular-nums">
+              {summary.count}
+            </span>
+          )}
+          <p className="min-w-0 flex-1 truncate text-xs text-neutral-fg-subtle">
+            {summary?.across && `across ${summary.across}`}
+          </p>
           <Button
             size="sm"
             icon={CheckIcon}
@@ -492,7 +510,7 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
           id={DRAFT_PANEL_ID}
           role="tabpanel"
           aria-label={title}
-          className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[var(--surface-radius)] bg-neutral-bg-muted p-2 shadow-inner dark:bg-neutral-bg-dim"
+          className="flex min-h-0 flex-1 flex-col overflow-hidden px-1 pb-1"
         >
           {centre}
         </div>

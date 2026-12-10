@@ -434,6 +434,15 @@ export function DataPickerContent({
   );
 
   const hasDataSources = dataSourcesInfo.length > 0;
+  const addConnectionPanel = (
+    <AddConnectionPanel
+      error={error}
+      onFileSelect={handleFileSelect}
+      onConnect={handleConnect}
+      onOAuthConnect={handleOAuthConnect}
+      sourceTypes={connectorSourceTypes}
+    />
+  );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-6">
@@ -467,18 +476,15 @@ export function DataPickerContent({
           </>
         )}
 
-        {/* Section: Add New Source */}
-        {!selectedSourceId && !remoteResourceState && (
-          <SectionList title="Add new data">
-            <AddConnectionPanel
-              error={error}
-              onFileSelect={handleFileSelect}
-              onConnect={handleConnect}
-              onOAuthConnect={handleOAuthConnect}
-              sourceTypes={connectorSourceTypes}
-            />
-          </SectionList>
-        )}
+        {/* Section: Add New Source. Alone in the dialog, the dialog's title
+            already names it, so it takes no heading of its own. */}
+        {!selectedSourceId &&
+          !remoteResourceState &&
+          (showSources && hasDataSources ? (
+            <SectionList title="Add new data">{addConnectionPanel}</SectionList>
+          ) : (
+            addConnectionPanel
+          ))}
 
         {remoteResourceState && !selectedSourceId && (
           <>

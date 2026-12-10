@@ -312,6 +312,24 @@ describe("DataSourcesPage collection content", () => {
     screen.getByText("Local Files · 2 tables · imported 1h ago");
   });
 
+  it("does not repeat the provider when the source is named after it", () => {
+    mockUseDataSources.mockReturnValue({
+      ...successfulQuery(mockRefetchDataSources),
+      data: [
+        {
+          id: "files",
+          name: "Local Files",
+          type: "local",
+          config: {},
+          createdAt: 0,
+        },
+      ],
+    });
+    render(<Page />);
+
+    screen.getByText("2 tables · imported 1h ago");
+  });
+
   it("finds a source by its provider's display name", async () => {
     const user = userEvent.setup();
     render(<Page />);
