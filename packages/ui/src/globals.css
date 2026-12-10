@@ -59,3 +59,39 @@
   --color-gallery-paper: var(--gallery-paper);
   --radius-gallery: var(--gallery-radius);
 }
+
+/* Table column origin: which side of a join a column came from. Drawn as a
+ * 2px accent along a header's top edge and a faint cell tint, never as a
+ * filled header band. Dark mode pulls the accents toward the panel so the
+ * info and success hues do not glow as cyan and lime. Mixed in oklab: the
+ * panel is achromatic, and an oklch mix would swing the hue toward its 0°.
+ * Built from existing tokens only. */
+:root {
+  --table-origin-base: var(--palette-info);
+  --table-origin-join: var(--palette-success);
+  --table-origin-both: var(--palette-warning);
+}
+
+.dark {
+  --table-origin-base: color-mix(
+    in oklab,
+    var(--palette-info) 72%,
+    var(--neutral-bg)
+  );
+  --table-origin-join: color-mix(
+    in oklab,
+    var(--palette-success) 62%,
+    var(--neutral-bg)
+  );
+  --table-origin-both: color-mix(
+    in oklab,
+    var(--palette-warning) 72%,
+    var(--neutral-bg)
+  );
+}
+
+@theme inline {
+  --color-table-origin-base: var(--table-origin-base);
+  --color-table-origin-join: var(--table-origin-join);
+  --color-table-origin-both: var(--table-origin-both);
+}

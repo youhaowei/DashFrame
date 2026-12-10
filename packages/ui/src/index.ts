@@ -93,6 +93,14 @@ export { Input as InputField } from "./fields/input";
 export { MultiSelect as MultiSelectField } from "./fields/multi-select";
 export { Select as SelectField } from "./fields/select";
 
+// -- Controls --
+
+export {
+  SegmentedControl,
+  type SegmentedControlOption,
+  type SegmentedControlProps,
+} from "./components/SegmentedControl";
+
 // -- Display-layer utilities --
 
 export { formatNumeric } from "./lib/format-numeric";
