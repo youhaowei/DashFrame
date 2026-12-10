@@ -8,8 +8,8 @@ import {
 } from "@wystack/ui-react/icons";
 import {
   useCallback,
-  useLayoutEffect,
   useState,
+  useSyncExternalStore,
   type ComponentProps,
   type ReactNode,
 } from "react";
@@ -73,20 +73,21 @@ export const CRAMPED_WORKBENCH_WIDTH = 256 + 240 + 480;
  * ResizeObserver (non-visual runtimes) it reports `false`.
  */
 export function useCramped(element: Element | null, minWidth: number) {
-  const [cramped, setCramped] = useState(false);
-  useLayoutEffect(() => {
-    if (!element || typeof ResizeObserver === "undefined") return;
-    // Seed synchronously before first paint so a narrow window does not flash
-    // the inspector open and then animate it shut.
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      if (!element || typeof ResizeObserver === "undefined") return () => {};
+      const observer = new ResizeObserver(onStoreChange);
+      observer.observe(element);
+      return () => observer.disconnect();
+    },
+    [element],
+  );
+  const getSnapshot = useCallback(() => {
+    if (!element || typeof ResizeObserver === "undefined") return false;
     const width = element.getBoundingClientRect().width;
-    if (width > 0) setCramped(width < minWidth);
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry) setCramped(entry.contentRect.width < minWidth);
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
+    return width > 0 && width < minWidth;
   }, [element, minWidth]);
-  return cramped;
+  return useSyncExternalStore(subscribe, getSnapshot, () => false);
 }
 
 /**
