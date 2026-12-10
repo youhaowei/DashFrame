@@ -120,6 +120,7 @@ export async function runHostDraft(
         createdAt: now,
         updatedAt: now,
         commandCount: 0,
+        channel: "host",
       });
     row = (await ctx.db.get(id))!;
   }

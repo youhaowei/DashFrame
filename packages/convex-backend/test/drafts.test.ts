@@ -418,6 +418,10 @@ it("rejects plaintext and borrowed refs at public writes and redacts staged refs
   });
   expect(dto?.config.hasApiKey).toBe(true);
   expect(JSON.stringify(dto)).not.toContain(ref);
+  // Started through the host without an access key, so not "made in the app".
+  expect(await user().query(api.app.listDrafts, {})).toContainEqual(
+    expect.objectContaining({ draftId, createdBy: "host" }),
+  );
   expect(
     JSON.stringify(await user().query(api.app.getDraftLog, { draftId })),
   ).not.toContain(ref);

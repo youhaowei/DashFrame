@@ -45,7 +45,7 @@ it("uses report-hierarchy terminology in deterministic intent summaries", () => 
     ),
   ).toEqual({
     command: "SetInsightRuntimeControls",
-    summary: "Update question controls",
+    summary: "Update insight controls",
   });
 
   expect(
@@ -59,6 +59,20 @@ it("uses report-hierarchy terminology in deterministic intent summaries", () => 
     command: "SetChartType",
     summary: "Change chart type to Horizontal bar",
   });
+
+  // An added tile is named by what it holds.
+  const tile = { id: uuid(), x: 0, y: 0, width: 6, height: 4 };
+  for (const [item, summary] of [
+    [
+      { ...tile, type: "visualization", visualizationId: uuid() },
+      "Add chart to report",
+    ],
+    [{ ...tile, type: "markdown", content: "Note" }, "Add note to report"],
+  ] as const)
+    expect(
+      describeCommand(cmd("AddDashboardItem", { dashboardId: uuid(), item }))
+        .summary,
+    ).toBe(summary);
 });
 
 it("attributes an atomic metric replacement preview to its insight", async () => {

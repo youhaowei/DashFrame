@@ -155,6 +155,14 @@ function nestedName(value: Json | undefined): string | null {
   return quotedName(value.name);
 }
 
+/** What an added report tile holds: a chart, a note, or (unknown) a tile. */
+function addedTileNoun(item: Json | undefined): string {
+  if (!item || typeof item !== "object" || Array.isArray(item)) return "tile";
+  if (item.type === "visualization") return "chart";
+  if (item.type === "markdown") return "note";
+  return "tile";
+}
+
 /**
  * Deterministic, credential-free intent copy for detailed review. This
  * describes the typed command rather than exposing registry paths or
@@ -172,6 +180,7 @@ export function describeCommand(
   const fieldName = nestedName(args.field);
   const metricName = nestedName(args.metric);
   const updatedFieldName = nestedName(args.updates);
+  const addedTile = addedTileNoun(args.item);
 
   const summaryByPath: Record<CommandRegistryPath, string> = {
     getOrCreateDataSource: name
@@ -196,22 +205,20 @@ export function describeCommand(
       : "Update metric",
     removeMetric: "Remove metric",
     getOrCreateInsightDraft: name
-      ? `Use or create question ${name}`
-      : "Use or create question",
-    createInsightCmd: name ? `Create question ${name}` : "Create question",
-    setInsightSource: "Change question source",
+      ? `Use or create insight ${name}`
+      : "Use or create insight",
+    createInsightCmd: name ? `Create insight ${name}` : "Create insight",
+    setInsightSource: "Change insight source",
     selectFields: "Update selected fields",
     setInsightMetrics: "Update metrics",
     setInsightFilter: "Update filters",
     setInsightSort: "Update sorting",
     setInsightReporting: "Update report grouping and totals",
-    setInsightRuntimeControls: "Update question controls",
+    setInsightRuntimeControls: "Update insight controls",
     addJoin: "Add join",
     updateJoin: "Update join",
     removeJoin: "Remove join",
-    createVisualizationCmd: name
-      ? `Create saved view ${name}`
-      : "Create saved view",
+    createVisualizationCmd: name ? `Create chart ${name}` : "Create chart",
     setChartType:
       typeof args.visualizationType === "string" &&
       args.visualizationType in CHART_TYPE_METADATA
@@ -219,13 +226,14 @@ export function describeCommand(
         : "Change chart type",
     setChartEncoding: "Update chart encoding",
     createDashboardCmd: name ? `Create report ${name}` : "Create report",
-    addDashboardItemCmd: "Add report item",
-    updateDashboardItemCmd: "Update report item",
+    addDashboardItemCmd: `Add ${addedTile} to report`,
+    updateDashboardItemCmd: "Update report tile",
     setDashboardLayout: "Update report layout",
-    removeDashboardItemCmd: "Remove report item",
-    patchDashboardItemOverrideCmd: "Update report item settings",
+    // Removal names only the tile's id, not what it holds.
+    removeDashboardItemCmd: "Remove tile from report",
+    patchDashboardItemOverrideCmd: "Update report tile settings",
     setDashboardControls: "Update report controls",
-    fanOutDashboardItemsCmd: "Repeat report item by value",
+    fanOutDashboardItemsCmd: "Repeat report tile by value",
     renameNode: name ? `Rename to ${name}` : "Rename artifact",
     deleteNode: "Delete artifact",
   };
