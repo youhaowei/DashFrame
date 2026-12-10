@@ -1,17 +1,15 @@
 /* React UI styles include Tailwind, core tokens, base layers, and component sources. */
 @import "@wystack/ui-react/styles";
-/* Bundled product faces (see Product typography below). */
-@import "@fontsource-variable/inter";
-@import "@fontsource-variable/jetbrains-mono";
 
 /* Scan DashFrame UI package for Tailwind classes */
 @source "./**/*.{ts,tsx}";
 
 /* Product typography. stdui has no opinion on typography yet, so DashFrame
  * ships its own faces: Inter for UI text and JetBrains Mono for code, file
- * names and sample values. Both are bundled woff2 files resolved by Vite, so
- * the web build and the offline Electron renderer render the same glyphs and
- * never fetch a font over the network. The stacks keep platform faces as
+ * names and sample values. Both are bundled woff2 files imported from JS
+ * (src/fonts.ts, so Vite emits them), so the web build and the offline
+ * Electron renderer render the same glyphs and never fetch a font over the
+ * network. The stacks keep platform faces as
  * fallbacks (CJK text falls through to the system's CJK face). */
 @theme {
   --font-sans:

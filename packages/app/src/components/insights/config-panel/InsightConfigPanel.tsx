@@ -217,6 +217,7 @@ export function InsightConfigPanel({
     toggleAll,
     registerSection,
     viewportRef,
+    jumpBarRef,
     overflowing,
   } = useWorkbenchPaneSections(CONFIG_SECTION_IDS);
   const [deleteDialog, setDeleteDialog] = useState<DeleteDialogState>(
@@ -1295,7 +1296,7 @@ export function InsightConfigPanel({
 
   return (
     <div className="flex h-full flex-col bg-neutral-bg text-xs">
-      <WorkbenchPaneHeader title="Insight">
+      <WorkbenchPaneHeader title="Insight" jumpBarRef={jumpBarRef}>
         {(overflowing || allCollapsed) && (
           <WorkbenchJumpBar
             items={CONFIG_SECTIONS}

@@ -103,10 +103,17 @@ function touchedAt(row: { createdAt: number; updatedAt?: number }) {
 
 /**
  * The reports each pending draft would change, read from the drafts' command
- * logs. Empty until the drafts load; a draft whose log fails to load is
- * simply not counted.
+ * logs and traced through the charts and questions each report depends on.
+ * Empty until the drafts load; a draft whose log fails to load is simply not
+ * counted.
  */
-function usePendingReportDrafts(dashboards: readonly Dashboard[]) {
+function usePendingReportDrafts(
+  dashboards: readonly Dashboard[],
+  visualizations: readonly Visualization[],
+) {
+  const insights = queryStatus(
+    useArtifactList({ query: api.app.listInsights, args: {} }),
+  ).data;
   const drafts = queryStatus(
     useQuery({ query: api.app.listDrafts, args: {} }),
   ).data;
@@ -132,10 +139,10 @@ function usePendingReportDrafts(dashboards: readonly Dashboard[]) {
         : [];
     });
     return pendingDraftsByReport(
-      new Set(dashboards.map((dashboard) => dashboard.id)),
+      { reports: dashboards, visualizations, insights: insights ?? [] },
       loaded,
     );
-  }, [dashboards, drafts, logs]);
+  }, [dashboards, visualizations, insights, drafts, logs]);
 }
 
 function pendingDraftLabel(draft: PendingReportDraft) {
@@ -439,7 +446,7 @@ export default function DashboardsPage() {
   const [newDashboardName, setNewDashboardName] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [sort, setSort] = useState<ReportSort>("recent");
-  const pendingDrafts = usePendingReportDrafts(dashboards);
+  const pendingDrafts = usePendingReportDrafts(dashboards, visualizations);
   const view = useCollectionView("report");
   const setCollectionView = useShellStore((state) => state.setCollectionView);
   const now = useNow();
@@ -553,8 +560,13 @@ export default function DashboardsPage() {
     const missing = contentsOf(dashboard).missingCharts;
     if (missing > 0)
       return (
-        <span className="inline-flex max-w-full items-center gap-1 text-palette-warning">
-          <AlertCircleIcon aria-hidden className="size-3 shrink-0" />
+        // Body-colour text keeps AA contrast on the gallery paper; the
+        // warning hue stays on the icon as the signal.
+        <span className="inline-flex max-w-full items-center gap-1 text-neutral-fg">
+          <AlertCircleIcon
+            aria-hidden
+            className="size-3 shrink-0 text-palette-warning"
+          />
           <span className="truncate">{missingChartsLabel(missing)}</span>
         </span>
       );

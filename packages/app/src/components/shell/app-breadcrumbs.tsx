@@ -133,15 +133,21 @@ function CrumbLabel({
 }) {
   if (item.to) {
     return (
-      <BreadcrumbLink asChild className="truncate">
-        <Link to={item.to as never}>{item.label}</Link>
+      <BreadcrumbLink asChild className="min-w-0 truncate">
+        <Link to={item.to as never} title={item.label}>
+          {item.label}
+        </Link>
       </BreadcrumbLink>
     );
   }
   if (isCurrent) {
     return <BreadcrumbPage className="truncate">{item.label}</BreadcrumbPage>;
   }
-  return <span className="truncate text-neutral-fg">{item.label}</span>;
+  return (
+    <span className="min-w-0 truncate text-neutral-fg" title={item.label}>
+      {item.label}
+    </span>
+  );
 }
 
 /**
@@ -167,7 +173,9 @@ export function AppBreadcrumbs({
           const isCurrent = isLast && !beforeTabs && !item.to;
           return (
             <Fragment key={`${index}:${item.label}`}>
-              <BreadcrumbItem className={cn("min-w-0", !isLast && "shrink-0")}>
+              {/* An ancestor (a long report name above Join, say) truncates
+                  at a cap instead of pushing the trail off the bar. */}
+              <BreadcrumbItem className={cn("min-w-0", !isLast && "max-w-48")}>
                 <CrumbLabel item={item} isCurrent={isCurrent} />
               </BreadcrumbItem>
               {(!isLast || beforeTabs) && <BreadcrumbSeparator />}

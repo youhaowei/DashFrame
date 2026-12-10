@@ -27,24 +27,33 @@ import {
 } from "react";
 
 /**
- * Whether a scroll viewport's content is taller than the viewport. Watches
- * both, so opening a section or resizing the window updates it. Without
+ * Whether a scroll viewport's content is taller than the viewport would be
+ * without the jump bar. The bar takes its height from the viewport, so
+ * comparing against the shrunken viewport alone would keep the bar showing
+ * once the sections fit without it. Watches the viewport, its content and the
+ * bar, so opening a section or resizing the window updates it. Without
  * ResizeObserver (non-visual runtimes) it reports `false`.
  */
 function useViewportOverflow() {
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+  const [jumpBar, setJumpBar] = useState<HTMLDivElement | null>(null);
   const [overflowing, setOverflowing] = useState(false);
   useEffect(() => {
     if (!viewport || typeof ResizeObserver === "undefined") return;
-    const measure = () =>
-      setOverflowing(viewport.scrollHeight > viewport.clientHeight + 1);
+    const measure = () => {
+      const barHeight = jumpBar?.offsetHeight ?? 0;
+      setOverflowing(
+        viewport.scrollHeight > viewport.clientHeight + barHeight + 1,
+      );
+    };
     const observer = new ResizeObserver(measure);
     observer.observe(viewport);
     for (const child of Array.from(viewport.children)) observer.observe(child);
+    if (jumpBar) observer.observe(jumpBar);
     measure();
     return () => observer.disconnect();
-  }, [viewport]);
-  return { viewportRef: setViewport, overflowing };
+  }, [viewport, jumpBar]);
+  return { viewportRef: setViewport, jumpBarRef: setJumpBar, overflowing };
 }
 
 export function useWorkbenchPaneSections<const T extends string>(
@@ -64,6 +73,11 @@ export function useWorkbenchPaneSections<const T extends string>(
     setOpenSections((current) => ({ ...current, [id]: open }));
   }, []);
   const jumpToSection = useCallback((id: T) => {
+    // Move focus to the section's header first: opening the section can fit
+    // the pane and unmount the jump bar, which would drop focus to the page.
+    sectionRefs.current[id]
+      ?.querySelector<HTMLElement>("[data-workbench-section-trigger]")
+      ?.focus({ preventScroll: true });
     setOpenSections((current) => ({ ...current, [id]: true }));
     requestAnimationFrame(() =>
       sectionRefs.current[id]?.scrollIntoView({
@@ -92,9 +106,9 @@ export function useWorkbenchPaneSections<const T extends string>(
     [],
   );
   // The jump bar earns its place only once the sections no longer fit: give
-  // `viewportRef` to the pane's scroll viewport and show the bar while
-  // `overflowing`.
-  const { viewportRef, overflowing } = useViewportOverflow();
+  // `viewportRef` to the pane's scroll viewport and `jumpBarRef` to the
+  // header (`WorkbenchPaneHeader`), and show the bar while `overflowing`.
+  const { viewportRef, jumpBarRef, overflowing } = useViewportOverflow();
   return {
     openSections,
     allCollapsed,
@@ -103,6 +117,7 @@ export function useWorkbenchPaneSections<const T extends string>(
     toggleAll,
     registerSection,
     viewportRef,
+    jumpBarRef,
     overflowing,
   };
 }
@@ -130,6 +145,7 @@ export const WorkbenchPaneSection = forwardRef<
           render={
             <button
               type="button"
+              data-workbench-section-trigger
               className="flex h-7 w-full items-center gap-2 rounded-md px-1.5 text-left text-[13px] text-neutral-fg transition-colors duration-150 hover:bg-neutral-bg-muted focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:outline-none motion-reduce:transition-none"
             >
               <Icon
@@ -167,9 +183,12 @@ export const WorkbenchPaneSection = forwardRef<
  */
 export function WorkbenchPaneHeader({
   title,
+  jumpBarRef,
   children,
 }: {
   title: string;
+  /** `useWorkbenchPaneSections().jumpBarRef`, so the bar's height is measured. */
+  jumpBarRef?: (node: HTMLDivElement | null) => void;
   children?: ReactNode;
 }) {
   return (
@@ -177,7 +196,11 @@ export function WorkbenchPaneHeader({
       <h2 className="flex h-6 items-center px-1.5 text-[13px] font-semibold">
         {title}
       </h2>
-      {children && <div className="mt-0.5 pb-1">{children}</div>}
+      {children && (
+        <div ref={jumpBarRef} className="pt-0.5 pb-1">
+          {children}
+        </div>
+      )}
     </div>
   );
 }

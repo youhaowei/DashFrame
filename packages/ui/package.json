@@ -39,7 +39,8 @@
     "vite-plus": "catalog:"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./fonts": "./src/fonts.ts"
   },
   "main": "src/index.ts",
   "name": "@dashframe/ui",

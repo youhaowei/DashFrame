@@ -99,6 +99,36 @@ describe("measure library in the metric editor", () => {
     );
   });
 
+  it("returns focus to the menu trigger when saving to the source fails", async () => {
+    const user = userEvent.setup({ delay: null });
+    let fail!: (cause: Error) => void;
+    const onSaveToSource = vi.fn(
+      () =>
+        new Promise<void>((_, reject) => {
+          fail = reject;
+        }),
+    );
+    render(section({ onSaveToSource }));
+
+    await user.click(screen.getByRole("button", { name: "Edit Revenue" }));
+    await user.click(moreActions());
+    await user.click(
+      await screen.findByRole("menuitem", { name: /Save to source/ }),
+    );
+    // A browser drops focus from the trigger once it is disabled for the
+    // save; jsdom keeps it there, so drop it the way a browser does.
+    await waitFor(() =>
+      expect(moreActions().hasAttribute("disabled")).toBe(true),
+    );
+    (document.activeElement as HTMLElement | null)?.blur();
+    fail(new Error("write failed"));
+
+    expect(
+      await screen.findByText("Failed to save metric to source. Try again."),
+    ).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(moreActions()));
+  });
+
   it("keeps the editor open and explains a failed import", async () => {
     const user = userEvent.setup({ delay: null });
     const onReuse = vi.fn().mockRejectedValue(new Error("write failed"));

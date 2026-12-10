@@ -39,7 +39,14 @@ import {
   isGeneratedColumnLabel,
 } from "@dashframe/engine";
 import { Sigma } from "lucide-react";
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   MeasureCalculationFields,
   type MeasureOptions,
@@ -402,6 +409,16 @@ function MetricEditor({
   const [activeAction, setActiveAction] = useState<"reuse" | "source" | null>(
     null,
   );
+  // The overflow trigger is disabled while Save to source runs, so the menu
+  // closing hands focus to nothing. After a failure the editor stays open;
+  // focus goes back to the trigger once it is enabled again, ready to retry.
+  const moreActionsRef = useRef<HTMLButtonElement>(null);
+  const refocusMoreActions = useRef(false);
+  useEffect(() => {
+    if (!refocusMoreActions.current || isSaving) return;
+    refocusMoreActions.current = false;
+    moreActionsRef.current?.focus();
+  }, [isSaving]);
   const runAction = async (
     kind: "reuse" | "source",
     action: () => Promise<void>,
@@ -418,6 +435,7 @@ function MetricEditor({
       // it can be a WASM/Emscripten or other low-level runtime string.
       console.error(`${failure}:`, cause);
       setError(`${failure}. Try again.`);
+      if (kind === "source") refocusMoreActions.current = true;
     } finally {
       setIsSaving(false);
       setActiveAction(null);
@@ -641,6 +659,7 @@ function MetricEditor({
               // A rarer action than Save, kept out of the button row.
               <DropdownMenu>
                 <DropdownMenuTrigger
+                  ref={moreActionsRef}
                   render={
                     <Button
                       label="More metric actions"

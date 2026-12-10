@@ -6,7 +6,8 @@
   "main": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./globals.css": "./src/globals.css"
+    "./globals.css": "./src/globals.css",
+    "./fonts": "./src/fonts.ts"
   },
   "scripts": {
     "lint": "vp lint .",

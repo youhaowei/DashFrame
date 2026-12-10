@@ -264,6 +264,7 @@ export function VisualizationConfigPanel({
     toggleAll,
     registerSection,
     viewportRef,
+    jumpBarRef,
     overflowing,
   } = useWorkbenchPaneSections(VISUALIZATION_SECTION_IDS);
   const handleEncodingUpdateError = useCallback(
@@ -356,7 +357,7 @@ export function VisualizationConfigPanel({
 
   return (
     <div className="flex h-full min-w-0 flex-col bg-neutral-bg text-xs">
-      <WorkbenchPaneHeader title="Visualization">
+      <WorkbenchPaneHeader title="Visualization" jumpBarRef={jumpBarRef}>
         {(overflowing || allCollapsed) && (
           <WorkbenchJumpBar
             items={VISUALIZATION_SECTIONS}

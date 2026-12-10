@@ -1,8 +1,19 @@
 import { useShellStore } from "@/lib/stores/shell-store";
-import { fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+} from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { Workbench, WorkbenchPaneToggle, useWorkbenchPanes } from "./Workbench";
+import {
+  Workbench,
+  WorkbenchPaneToggle,
+  useCrampedPane,
+  useWorkbenchPanes,
+} from "./Workbench";
 
 function Page({ artifactType }: { artifactType: string }) {
   const panes = useWorkbenchPanes(artifactType);
@@ -73,5 +84,30 @@ describe("Workbench", () => {
     // …while another kind of artifact keeps its own layout.
     render(<Page artifactType="data-source" />);
     expect(paneOf("Inspector control").className).toContain("w-60");
+  });
+});
+
+describe("useCrampedPane", () => {
+  it("opens a pane on a narrow window without changing the saved choice", () => {
+    const toggle = vi.fn();
+    const { result, rerender } = renderHook(
+      ({ cramped }) =>
+        useCrampedPane({ cramped, available: true, open: false, toggle }),
+      { initialProps: { cramped: true } },
+    );
+
+    expect(result.current.shown).toBe(false);
+    act(() => result.current.toggle());
+    expect(result.current.shown).toBe(true);
+    act(() => result.current.toggle());
+    expect(result.current.shown).toBe(false);
+    act(() => result.current.toggle());
+    expect(toggle).not.toHaveBeenCalled();
+
+    // Widening restores the saved (closed) choice; there it is written.
+    rerender({ cramped: false });
+    expect(result.current.shown).toBe(false);
+    act(() => result.current.toggle());
+    expect(toggle).toHaveBeenCalledTimes(1);
   });
 });

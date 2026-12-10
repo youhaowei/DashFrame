@@ -44,7 +44,11 @@ import {
 } from "@wystack/ui-react/icons";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EngineUnavailableState } from "./EngineUnavailableState";
-import { tileProvenance } from "./tile-provenance";
+import {
+  chartedRowCount,
+  tileProvenance,
+  tileSourceLabel,
+} from "./tile-provenance";
 import { VisualizationErrorBoundary } from "./VisualizationErrorBoundary";
 
 // Minimum visible rows needed to enable "Show Both" mode
@@ -395,6 +399,7 @@ function VisualizationDisplayContent({
     viewName: insightViewName,
     isReady: isInsightViewReady,
     error: insightViewError,
+    totalCount: chartFrameCount,
   } = useInsightView(!isPaginationReady ? null : insight, {
     runtime: effectiveRuntime,
     presentation: chartPresentation,
@@ -597,6 +602,22 @@ function VisualizationDisplayContent({
     presentationError: insightViewError,
   });
 
+  // A question's result with totals carries total rows; drawn without a
+  // regrouped presentation, the chart keeps only the detail rows.
+  const detailRowsOnly = Boolean(
+    !chartPresentation &&
+    displayInsight?.reporting?.totals &&
+    displayInsight.selectedFields.length &&
+    displayInsight.metrics.length,
+  );
+  const tileSource = tileSourceLabel(insight, insights, dataTables);
+  const chartRows = chartedRowCount({
+    isReady: isInsightViewReady,
+    error: insightViewError,
+    totalCount: chartFrameCount,
+    detailRowsOnly,
+  });
+
   const view = displayView(reportId, activeTab);
   // Check if there's enough space to show both views
   const canShowBoth = visibleRows >= MIN_VISIBLE_ROWS_FOR_BOTH;
@@ -737,12 +758,7 @@ function VisualizationDisplayContent({
           }
         >
           <Chart
-            detailRowsOnly={Boolean(
-              !chartPresentation &&
-              displayInsight?.reporting?.totals &&
-              displayInsight.selectedFields.length &&
-              displayInsight.metrics.length,
-            )}
+            detailRowsOnly={detailRowsOnly}
             tableName={tableName}
             visualizationType={activeViz.visualizationType}
             encoding={resolvedEncoding}
@@ -755,8 +771,8 @@ function VisualizationDisplayContent({
 
       {reportId !== undefined && (
         <TileFooter
-          sourceName={dataTable?.name}
-          rowCount={totalCount}
+          sourceName={tileSource}
+          rowCount={chartRows}
           provenance={tileProvenance(
             activeViz.name,
             insight?.name,
@@ -788,12 +804,7 @@ function VisualizationDisplayContent({
           {/* Chart takes 60% of space */}
           <div className="h-[60%] min-h-[200px] overflow-hidden px-4 pb-4">
             <Chart
-              detailRowsOnly={Boolean(
-                !chartPresentation &&
-                displayInsight?.reporting?.totals &&
-                displayInsight.selectedFields.length &&
-                displayInsight.metrics.length,
-              )}
+              detailRowsOnly={detailRowsOnly}
               tableName={tableName}
               visualizationType={activeViz.visualizationType}
               encoding={resolvedEncoding}
@@ -859,19 +870,26 @@ function TileFooter({
   provenance,
 }: {
   sourceName?: string;
-  rowCount: number;
+  /** Rows the chart draws; omitted while unknown. */
+  rowCount: number | undefined;
   provenance: string | null;
 }) {
-  // Result rows, not table size: the table itself keeps no row count.
-  const rows = `${rowCount.toLocaleString()} ${rowCount === 1 ? "row" : "rows"} charted`;
+  // Rows of the frame the chart draws, not table size: the table itself
+  // keeps no row count.
+  const rowNoun = rowCount === 1 ? "row" : "rows";
+  const rows =
+    rowCount === undefined
+      ? undefined
+      : `${rowCount.toLocaleString()} ${rowNoun} charted`;
+  const pill = [sourceName, rows].filter(Boolean).join(" · ");
   return (
     <div className="flex min-w-0 shrink-0 items-center gap-2 px-5 pt-1 pb-3.5 text-[11px] leading-4 text-neutral-fg-subtle">
-      <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-neutral-bg-muted/70 px-2 py-0.5 tabular-nums dark:bg-neutral-fg/[0.06]">
-        <DatabaseIcon aria-hidden className="size-3 shrink-0" />
-        <span className="truncate">
-          {sourceName ? `${sourceName} · ${rows}` : rows}
+      {pill && (
+        <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-neutral-bg-muted/70 px-2 py-0.5 tabular-nums dark:bg-neutral-fg/[0.06]">
+          <DatabaseIcon aria-hidden className="size-3 shrink-0" />
+          <span className="truncate">{pill}</span>
         </span>
-      </span>
+      )}
       {provenance && (
         <span className="ml-auto min-w-0 truncate">from {provenance}</span>
       )}

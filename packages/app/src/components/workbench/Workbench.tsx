@@ -85,6 +85,39 @@ export function useCramped(element: Element | null, minWidth: number) {
   return cramped;
 }
 
+/**
+ * A pane that folds away by itself while the workbench is cramped. While
+ * cramped, the pane toggle opens and closes it for this visit only; the
+ * remembered (wide-window) choice is never written, so widening the window
+ * brings back exactly what the user last chose there.
+ */
+export function useCrampedPane({
+  cramped,
+  available,
+  open,
+  toggle,
+}: {
+  cramped: boolean;
+  /** Whether the pane applies at all to what the canvas shows. */
+  available: boolean;
+  /** The remembered choice. */
+  open: boolean;
+  /** Writes the remembered choice. */
+  toggle: () => void;
+}) {
+  const [openedWhileCramped, setOpenedWhileCramped] = useState(false);
+  // Each cramped stretch starts folded (adjusted during render).
+  const [wasCramped, setWasCramped] = useState(cramped);
+  if (wasCramped !== cramped) {
+    setWasCramped(cramped);
+    setOpenedWhileCramped(false);
+  }
+  return {
+    shown: available && (cramped ? openedWhileCramped : open),
+    toggle: cramped ? () => setOpenedWhileCramped((opened) => !opened) : toggle,
+  };
+}
+
 export interface WorkbenchProps extends Omit<
   ComponentProps<"div">,
   "children"

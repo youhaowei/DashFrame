@@ -18,6 +18,7 @@ import {
   Workbench,
   WorkbenchPaneToggle,
   useCramped,
+  useCrampedPane,
   useWorkbenchPanes,
 } from "@/components/workbench/Workbench";
 import { VisualizationPreview } from "@/components/visualizations/VisualizationPreview";
@@ -660,29 +661,21 @@ export function InsightWorkbench({
     visualizationPaneOpen,
   );
   // On a narrow window the Visualization pane folds away by itself, so the
-  // canvas keeps a readable width; the remembered choice is left alone, and
-  // the pane toggle still opens it for this visit.
+  // canvas keeps a readable width; the pane toggle opens it for this visit
+  // without touching the remembered choice.
   const [workbenchRoot, setWorkbenchRoot] = useState<HTMLDivElement | null>(
     null,
   );
   const cramped = useCramped(workbenchRoot, CRAMPED_WORKBENCH_WIDTH);
-  const [openedWhileCramped, setOpenedWhileCramped] = useState(false);
-  // Widening the window ends the visit's override (adjusted during render).
-  const [wasCramped, setWasCramped] = useState(cramped);
-  if (wasCramped !== cramped) {
-    setWasCramped(cramped);
-    if (!cramped) setOpenedWhileCramped(false);
-  }
-  const visualizationPaneShown =
-    visualizationPane.attached && (!cramped || openedWhileCramped);
-  const toggleShownVisualizationPane = () => {
-    if (cramped && visualizationPane.attached) {
-      setOpenedWhileCramped((opened) => !opened);
-      return;
-    }
-    if (cramped) setOpenedWhileCramped(true);
-    toggleVisualizationPane();
-  };
+  const {
+    shown: visualizationPaneShown,
+    toggle: toggleShownVisualizationPane,
+  } = useCrampedPane({
+    cramped,
+    available: visualizationPane.available,
+    open: visualizationPaneOpen,
+    toggle: toggleVisualizationPane,
+  });
 
   // Data table not found - check after all hooks are called
   if (!dataTable || !authoringTable) {

@@ -60,7 +60,11 @@ export function PageHeader({
       </div>
       {tools}
       {actions && (
-        <div className="flex shrink-0 items-center gap-1.5">{actions}</div>
+        // Wraps its own buttons on a window too narrow for the row (a report
+        // in edit mode carries several), instead of overflowing it.
+        <div className="flex max-w-full min-w-0 flex-wrap items-center gap-1.5">
+          {actions}
+        </div>
       )}
     </header>
   );
