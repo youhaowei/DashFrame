@@ -365,7 +365,7 @@ function SuggestionCard({
         aria-label={title}
         aria-describedby={ruleId}
         // Flat: the thumbnail is the card's one well; hover fills the card.
-        className="flex min-w-0 flex-1 flex-col gap-1.5 rounded-lg p-1.5 pb-2 text-left transition-colors duration-150 hover:bg-neutral-bg-muted focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60 motion-reduce:transition-none"
+        className="flex min-w-0 flex-1 flex-col gap-1.5 rounded-lg p-1.5 pb-2 text-left transition-colors duration-150 hover:bg-neutral-bg-muted focus-visible:ring-2 focus-visible:ring-palette-primary focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60 motion-reduce:transition-none"
       >
         <span className="block h-[74px] rounded-md bg-neutral-bg-subtle px-2 py-1.5 shadow-[0_0_0_0.5px_var(--neutral-border)]">
           {points.status === "ready" && (
@@ -393,7 +393,7 @@ function SuggestionCard({
             type="button"
             onClick={points.retry}
             aria-label={`Retry the preview of ${title}`}
-            className="rounded-sm px-1.5 py-0.5 text-neutral-fg underline-offset-2 transition-colors duration-150 hover:underline focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:outline-none motion-reduce:transition-none"
+            className="rounded-sm px-1.5 py-0.5 text-neutral-fg underline-offset-2 transition-colors duration-150 hover:underline focus-visible:ring-2 focus-visible:ring-palette-primary focus-visible:outline-none motion-reduce:transition-none"
           >
             Retry
           </button>

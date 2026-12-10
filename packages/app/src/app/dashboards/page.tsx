@@ -104,19 +104,21 @@ function touchedAt(row: { createdAt: number; updatedAt?: number }) {
 /**
  * The reports each pending draft would change, read from the drafts' command
  * logs and traced through the charts and questions each report depends on.
- * Empty until the drafts load; a draft whose log fails to load is simply not
- * counted.
+ * Reports whether any query needed for that mapping failed so the page can
+ * flag incomplete attention status without blocking browsing.
  */
 function usePendingReportDrafts(
   dashboards: readonly Dashboard[],
   visualizations: readonly Visualization[],
 ) {
-  const insights = queryStatus(
+  const insightsQuery = queryStatus(
     useArtifactList({ query: api.app.listInsights, args: {} }),
-  ).data;
-  const drafts = queryStatus(
+  );
+  const draftsQuery = queryStatus(
     useQuery({ query: api.app.listDrafts, args: {} }),
-  ).data;
+  );
+  const insights = insightsQuery.data;
+  const drafts = draftsQuery.data;
   // One stable request per set of drafts: `useQueries` resubscribes whenever
   // it is handed a new request object.
   const draftIdsKey = (drafts ?? []).map((draft) => draft.draftId).join(",");
@@ -131,7 +133,10 @@ function usePendingReportDrafts(
     [draftIdsKey],
   );
   const logs = useQueries(requests);
-  return useMemo(() => {
+  const draftLogFailed = Object.values(logs).some(
+    (entry) => entry instanceof Error,
+  );
+  const pendingDrafts = useMemo(() => {
     const loaded = (drafts ?? []).flatMap((draft) => {
       const commands = logs[draft.draftId];
       return Array.isArray(commands)
@@ -143,6 +148,11 @@ function usePendingReportDrafts(
       loaded,
     );
   }, [dashboards, visualizations, insights, drafts, logs]);
+
+  return {
+    pendingDrafts,
+    unavailable: insightsQuery.isError || draftsQuery.isError || draftLogFailed,
+  };
 }
 
 function pendingDraftLabel(draft: PendingReportDraft) {
@@ -446,7 +456,8 @@ export default function DashboardsPage() {
   const [newDashboardName, setNewDashboardName] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [sort, setSort] = useState<ReportSort>("recent");
-  const pendingDrafts = usePendingReportDrafts(dashboards, visualizations);
+  const { pendingDrafts, unavailable: attentionUnavailable } =
+    usePendingReportDrafts(dashboards, visualizations);
   const view = useCollectionView("report");
   const setCollectionView = useShellStore((state) => state.setCollectionView);
   const now = useNow();
@@ -748,6 +759,21 @@ export default function DashboardsPage() {
           />
         }
       >
+        {attentionUnavailable && (
+          <div
+            role="status"
+            className="mb-4 flex items-center gap-2 rounded-lg bg-neutral-bg-subtle px-3 py-2 text-xs text-neutral-fg-subtle"
+          >
+            <AlertCircleIcon
+              aria-hidden
+              className="size-3.5 shrink-0 text-palette-warning"
+            />
+            <span>
+              Pending draft status is unavailable; some reports needing review
+              may not be highlighted.
+            </span>
+          </div>
+        )}
         {view === "list" ? (
           <ArtifactRowGroups
             groups={
