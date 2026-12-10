@@ -6,7 +6,13 @@ import {
   PanelRightCloseIcon,
   PanelRightOpenIcon,
 } from "@wystack/ui-react/icons";
-import { useCallback, type ComponentProps, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 
 export interface WorkbenchPanes {
   leftOpen: boolean;
@@ -55,6 +61,28 @@ export function useWorkbenchPanes(artifactType: string): WorkbenchPanes {
       [setRightOpen, rightOpen],
     ),
   };
+}
+
+/** Both panes' widths (`w-64` + `w-60`) plus the narrowest useful canvas. */
+export const CRAMPED_WORKBENCH_WIDTH = 256 + 240 + 480;
+
+/**
+ * Whether `element` is narrower than `minWidth`: on a small window, a
+ * workbench this narrow would squeeze its canvas until titles truncate and
+ * legends drop entries, so it folds its inspector away instead. Without
+ * ResizeObserver (non-visual runtimes) it reports `false`.
+ */
+export function useCramped(element: Element | null, minWidth: number) {
+  const [cramped, setCramped] = useState(false);
+  useEffect(() => {
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setCramped(entry.contentRect.width < minWidth);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element, minWidth]);
+  return cramped;
 }
 
 export interface WorkbenchProps extends Omit<

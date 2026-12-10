@@ -118,7 +118,7 @@ describe("Navigation", () => {
 
     fireEvent.click(
       within(screen.getByTestId("mobile-drawer")).getByRole("link", {
-        name: "Data Sources",
+        name: "Data sources",
       }),
     );
     expect(screen.queryByTestId("mobile-drawer")).toBeNull();

@@ -168,7 +168,7 @@ export function DataSourceSelector({
 
   return (
     <ItemSelector
-      title="Data Sources"
+      title="Data sources"
       items={items}
       onItemSelect={onSelect}
       actions={actions}

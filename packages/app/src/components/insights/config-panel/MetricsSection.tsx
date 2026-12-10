@@ -28,8 +28,12 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Tooltip,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
 } from "@wystack/ui-react";
+import { MoreIcon } from "@wystack/ui-react/icons";
 import {
   fieldIdToColumnAlias,
   isGeneratedColumnLabel,
@@ -494,7 +498,9 @@ function MetricEditor({
       <PopoverContent
         aria-label={metric ? "Edit metric" : "Add metric"}
         align="start"
-        className="w-80 space-y-3"
+        // Never taller than the room the positioner finds, so a long editor
+        // scrolls inside itself instead of running off the window's edge.
+        className="max-h-[min(var(--available-height),36rem)] w-80 space-y-3 overflow-y-auto"
       >
         {error && (
           <Alert color="danger">
@@ -505,7 +511,7 @@ function MetricEditor({
           <>
             <div className="space-y-1.5">
               <Label htmlFor="metric-reuse-saved">
-                Start from a saved measure
+                Start from a saved metric
               </Label>
               <Select
                 value={null}
@@ -515,14 +521,14 @@ function MetricEditor({
                     void runAction(
                       "reuse",
                       () => onReuse(id),
-                      "Failed to add saved measure",
+                      "Failed to add saved metric",
                     );
                 }}
               >
                 {/* Always unset: picking imports a new metric, so the well
                     shows its dashed empty outline and the slot reads as a choice. */}
                 <SelectTrigger id="metric-reuse-saved">
-                  <SelectValue placeholder="Choose a measure" />
+                  <SelectValue placeholder="Choose a metric" />
                 </SelectTrigger>
                 <SelectContent>
                   {savedMeasures.map((saved) => (
@@ -541,80 +547,82 @@ function MetricEditor({
           metrics={metrics.filter((candidate) => candidate.id !== metric?.id)}
           dataTable={dataTable}
           onValidationErrorChange={setMeasureValidationError}
+          aggregate={
+            <div className="flex gap-2">
+              <Select
+                value={aggregation}
+                onValueChange={(value) => {
+                  const next = value as AggregationType;
+                  setAggregation(next);
+                  const nextFields =
+                    next === "sum" || next === "avg"
+                      ? fields.filter(isNumericMetricField)
+                      : fields;
+                  if (
+                    next === "count" ||
+                    !nextFields.some((field) => field.columnName === columnName)
+                  ) {
+                    setColumnName("");
+                  }
+                }}
+              >
+                <SelectTrigger aria-label="Aggregation" className="w-32">
+                  <SelectValue>
+                    {AGGREGATION_OPTIONS.find(
+                      (item) => item.value === aggregation,
+                    )?.label ?? aggregation}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {AGGREGATION_OPTIONS.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select
+                value={columnName}
+                onValueChange={(value) => {
+                  setColumnName(value ?? "");
+                }}
+                disabled={!needsField}
+              >
+                <SelectTrigger aria-label="Column" className="min-w-0 flex-1">
+                  <SelectValue placeholder={needsField ? "Column" : "All rows"}>
+                    {columnName
+                      ? (metricFieldLabel(
+                          columnName,
+                          fields,
+                          columnDisplayNames,
+                        ) ?? columnName)
+                      : undefined}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {filteredFields.map((field) => (
+                    <SelectItem key={field.id} value={field.columnName!}>
+                      {field.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          }
+          name={
+            <div className="space-y-1.5">
+              <Label htmlFor={`metric-name-${metric?.id ?? "new"}`}>Name</Label>
+              <Input
+                id={`metric-name-${metric?.id ?? "new"}`}
+                value={name}
+                onChange={(event) => {
+                  setNameEdited(true);
+                  setNameDraft(event.target.value);
+                }}
+              />
+            </div>
+          }
         />
-        {!options.expression && (
-          <div className="flex gap-2">
-            <Select
-              value={aggregation}
-              onValueChange={(value) => {
-                const next = value as AggregationType;
-                setAggregation(next);
-                const nextFields =
-                  next === "sum" || next === "avg"
-                    ? fields.filter(isNumericMetricField)
-                    : fields;
-                if (
-                  next === "count" ||
-                  !nextFields.some((field) => field.columnName === columnName)
-                ) {
-                  setColumnName("");
-                }
-              }}
-            >
-              <SelectTrigger aria-label="Aggregation" className="w-32">
-                <SelectValue>
-                  {AGGREGATION_OPTIONS.find(
-                    (item) => item.value === aggregation,
-                  )?.label ?? aggregation}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {AGGREGATION_OPTIONS.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select
-              value={columnName}
-              onValueChange={(value) => {
-                setColumnName(value ?? "");
-              }}
-              disabled={!needsField}
-            >
-              <SelectTrigger aria-label="Column" className="min-w-0 flex-1">
-                <SelectValue placeholder={needsField ? "Column" : "All rows"}>
-                  {columnName
-                    ? (metricFieldLabel(
-                        columnName,
-                        fields,
-                        columnDisplayNames,
-                      ) ?? columnName)
-                    : undefined}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {filteredFields.map((field) => (
-                  <SelectItem key={field.id} value={field.columnName!}>
-                    {field.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
-        <div className="space-y-1.5">
-          <Label htmlFor={`metric-name-${metric?.id ?? "new"}`}>Name</Label>
-          <Input
-            id={`metric-name-${metric?.id ?? "new"}`}
-            value={name}
-            onChange={(event) => {
-              setNameEdited(true);
-              setNameDraft(event.target.value);
-            }}
-          />
-        </div>
         {inheritedContractDescription && (
           <p className="text-xs text-neutral-fg-subtle">
             {inheritedContractDescription}
@@ -628,30 +636,47 @@ function MetricEditor({
           />
         )}
         <div className="flex items-center justify-end gap-2">
-          {metric && onSaveToSource && (
-            <Tooltip
-              content={
-                hasUnsavedChanges
-                  ? "Save your changes first"
-                  : "Keep a copy on the source for other reports"
-              }
-            >
-              <Button
-                label="Save to source"
-                variant="ghost"
-                size="sm"
-                loading={activeAction === "source"}
-                disabled={isSaving || hasUnsavedChanges}
-                onClick={() =>
-                  void runAction(
-                    "source",
-                    () => onSaveToSource(metric.id),
-                    "Failed to save measure to source",
-                  )
-                }
-              />
-            </Tooltip>
-          )}
+          {metric &&
+            onSaveToSource && (
+              // A rarer action than Save, kept out of the button row.
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      label="More metric actions"
+                      icon={MoreIcon}
+                      iconOnly
+                      variant="ghost"
+                      size="sm"
+                      loading={activeAction === "source"}
+                      disabled={isSaving}
+                      className="h-7 w-7 text-neutral-fg-subtle hover:text-neutral-fg"
+                    />
+                  }
+                />
+                <DropdownMenuContent align="start">
+                  <DropdownMenuItem
+                    disabled={hasUnsavedChanges}
+                    onClick={() =>
+                      void runAction(
+                        "source",
+                        () => onSaveToSource(metric.id),
+                        "Failed to save metric to source",
+                      )
+                    }
+                  >
+                    <span className="flex flex-col">
+                      <span>Save to source</span>
+                      <span className="text-[11px] text-neutral-fg-subtle">
+                        {hasUnsavedChanges
+                          ? "Save your changes first"
+                          : "Keep a copy on the source for other reports"}
+                      </span>
+                    </span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
           <span className="flex-1" />
           <Button
             label="Cancel"

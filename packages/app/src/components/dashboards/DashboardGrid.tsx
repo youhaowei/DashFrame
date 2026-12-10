@@ -251,7 +251,7 @@ export function DashboardGrid({
         onBreakpointChange={setActiveBreakpoint}
         onDragStop={persistCanonicalLayout}
         onResizeStop={persistCanonicalLayout}
-        margin={[10, 10]}
+        margin={[16, 16]}
         resizeHandle={
           canArrange ? (
             // Tucked inside the tile's rounded corner, shown on hover.

@@ -64,5 +64,7 @@ describe("resolveReportContents", () => {
       "view-1",
     ]);
     expect(contents.questionIds).toEqual(["question-1"]);
+    // The tile whose saved view is gone is the one that cannot load.
+    expect(contents.missingCharts).toBe(1);
   });
 });

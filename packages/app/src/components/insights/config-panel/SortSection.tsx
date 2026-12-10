@@ -39,6 +39,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useId,
   useState,
   type KeyboardEvent,
   type ReactNode,
@@ -132,6 +133,7 @@ export function SortSection({
   onPivotRetry,
   onChange,
   onRuntimeChange,
+  limitRow,
 }: {
   sorts: InsightSort[];
   pivotOptions?: PivotSortOption[];
@@ -144,8 +146,11 @@ export function SortSection({
   onRuntimeChange: (
     value: InsightRuntimeDeclaration | undefined,
   ) => boolean | void | Promise<boolean | void>;
+  /** The author's limit and totals, at the bottom of the sort list. */
+  limitRow?: ReactNode;
 }) {
   const [addOpen, setAddOpen] = useState(false);
+  const viewerOptionsId = useId();
   const options = useMemo<SortOption[]>(
     () => [
       ...fields.map((field) => ({
@@ -445,8 +450,22 @@ export function SortSection({
         </PopoverContent>
       </Popover>
 
-      <div className="space-y-2 border-t border-neutral-border/60 pt-2">
-        <label className="flex cursor-pointer items-center justify-between gap-3 text-xs">
+      {limitRow}
+
+      <div
+        role="group"
+        aria-labelledby={viewerOptionsId}
+        className="mt-1 space-y-1.5 border-t border-neutral-border-subtle pt-2"
+      >
+        {/* Named, so the switches read as what the viewer may do with this
+            sort rather than as stray rows under it. */}
+        <div
+          id={viewerOptionsId}
+          className="px-1.5 text-[11px] font-medium text-neutral-fg-subtle"
+        >
+          For viewers
+        </div>
+        <label className="flex min-h-6 cursor-pointer items-center justify-between gap-3 px-1.5 text-xs">
           <span>Viewers can change sort</span>
           <WorkbenchSwitch
             checked={sortEnabled}
@@ -484,7 +503,7 @@ export function SortSection({
             })}
           </div>
         )}
-        <label className="flex cursor-pointer items-center justify-between gap-3 text-xs">
+        <label className="flex min-h-6 cursor-pointer items-center justify-between gap-3 px-1.5 text-xs">
           <span>Viewers can set a limit</span>
           <WorkbenchSwitch
             checked={Boolean(runtimeDraft?.limit)}

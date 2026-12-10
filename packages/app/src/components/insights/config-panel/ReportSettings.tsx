@@ -17,6 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@wystack/ui-react";
+import { ChevronRightIcon } from "@wystack/ui-react/icons";
 import { useState, type ReactNode } from "react";
 
 function Choice({
@@ -89,12 +90,15 @@ export function NumberField({
 
 function SettingEditor({
   label,
+  value,
   reporting,
   validate,
   onSave,
   children,
 }: {
   label: string;
+  /** The setting's current value, read at a glance on the row. */
+  value: string;
   reporting: InsightReporting | undefined;
   validate: (draft: InsightReporting) => void;
   onSave: (draft: InsightReporting) => Promise<void>;
@@ -138,11 +142,21 @@ function SettingEditor({
     >
       <PopoverTrigger
         render={
+          // A setting row, as the switches above it read: name on the left,
+          // current value and a chevron on the right.
           <button
             type="button"
-            className="mt-2 w-full rounded-md bg-neutral-bg-subtle px-3 py-2 text-left text-xs transition-colors hover:bg-neutral-bg-muted focus-visible:outline-2 focus-visible:outline-palette-primary"
+            aria-label={`${label} · ${value}`}
+            className="group mt-1 flex h-7 w-full items-center gap-2 rounded-md px-1.5 text-left text-xs transition-colors duration-150 hover:bg-neutral-bg-muted focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:outline-none data-[popup-open]:bg-neutral-bg-muted motion-reduce:transition-none"
           >
-            {label}
+            <span className="shrink-0 text-neutral-fg">{label}</span>
+            <span className="ml-auto min-w-0 truncate text-neutral-fg-subtle group-hover:text-neutral-fg">
+              {value}
+            </span>
+            <ChevronRightIcon
+              aria-hidden
+              className="size-3.5 shrink-0 text-neutral-fg-subtle"
+            />
           </button>
         }
       />
@@ -151,7 +165,7 @@ function SettingEditor({
         align="start"
         className="max-h-[70vh] w-80 space-y-4 overflow-auto p-4"
       >
-        <div className="text-sm font-medium">{label}</div>
+        <div className="text-[13px] font-medium">{label}</div>
         {open &&
           children(draft, (patch) =>
             setDraft((current) => ({ ...current, ...patch })),
@@ -248,15 +262,17 @@ export function ReportPeriodControl({
   const dates = fields.filter((field) => field.type === "date");
   if (!dates.length) return null;
   const rangeType = insight.reporting?.dateRange?.range.type ?? "none";
-  const label = `Period · ${PERIODS.find((period) => period.value === rangeType)?.label ?? "All dates"}`;
+  const period =
+    PERIODS.find((option) => option.value === rangeType)?.label ?? "All dates";
   return (
     <SettingEditor
-      label={label}
+      label="Period"
+      value={period}
       reporting={insight.reporting}
       validate={(draft) => {
         validatePeriod(draft);
         if (draft.dateRange && draft.comparison && !insight.metrics.length)
-          throw new Error("Add a measure before comparing periods.");
+          throw new Error("Add a metric before comparing periods.");
       }}
       onSave={(draft) =>
         onChange({
@@ -386,6 +402,14 @@ function validateResults(draft: InsightReporting) {
       "Limit must be a whole number from 1 to 100,000, or blank for all rows.",
     );
 }
+function limitSummary(reporting: InsightReporting | undefined) {
+  const rows =
+    reporting?.limit === undefined
+      ? "All rows"
+      : `${reporting.limit.toLocaleString()} rows`;
+  return reporting?.totals ? `${rows} · totals` : rows;
+}
+
 export function ReportResultOptions({
   insight,
   onChange,
@@ -396,6 +420,7 @@ export function ReportResultOptions({
   return (
     <SettingEditor
       label="Limit & totals"
+      value={limitSummary(insight.reporting)}
       reporting={insight.reporting}
       validate={validateResults}
       onSave={(draft) => onChange({ limit: draft.limit, totals: draft.totals })}

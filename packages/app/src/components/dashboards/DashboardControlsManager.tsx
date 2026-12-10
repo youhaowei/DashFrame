@@ -277,6 +277,7 @@ export function DashboardControlsManager({
       <PopoverTrigger
         render={
           <Button
+            size="sm"
             variant="outline"
             icon={SettingsIcon}
             label="Shared controls"

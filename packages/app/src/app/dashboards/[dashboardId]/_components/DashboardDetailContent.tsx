@@ -1,7 +1,10 @@
 import { ArtifactEmptyState } from "@/components/artifacts/ArtifactCollection";
-import { ArtifactPageHeader } from "@/components/artifacts/ArtifactPageHeader";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { DataPickerModal } from "@/components/data-sources/DataPickerModal";
-import { useAppBreadcrumbs } from "@/components/shell/app-breadcrumbs";
+import {
+  APP_SECTIONS,
+  useAppBreadcrumbs,
+} from "@/components/shell/app-breadcrumbs";
 import { queryStatus } from "@/data/query-status";
 import { useArtifactList } from "@/data/artifact-lists";
 import { useCreateInsight } from "@/hooks/useCreateInsight";
@@ -65,7 +68,10 @@ import {
   PlusIcon,
 } from "@wystack/ui-react/icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BookmarkIcon } from "lucide-react";
 import { toast } from "sonner";
+
+const REPORT_TRAIL = [APP_SECTIONS.reports];
 
 interface DashboardDetailContentProps {
   dashboardId: string;
@@ -134,14 +140,9 @@ export default function DashboardDetailContent({
     [dashboards, dashboardId],
   );
   const questionMetadataAvailable = !insightsLoading && !insightsLoadError;
-  useAppBreadcrumbs(
-    dashboard
-      ? [
-          { label: "Reports", to: "/dashboards" },
-          { label: dashboard.name || "Untitled report" },
-        ]
-      : null,
-  );
+  // The report's own tab, first in the top-bar strip, stands in for its name:
+  // the trail stops at the section so the name is not shown twice.
+  useAppBreadcrumbs(REPORT_TRAIL);
 
   // ── Chart tabs ───────────────────────────────────────────────────────────
   const storedChartTabs =
@@ -563,11 +564,14 @@ export default function DashboardDetailContent({
       id={REPORT_PANEL_ID}
       role="tabpanel"
       aria-label="Report"
-      className="flex h-full flex-col"
+      // The report reads as a gallery: paper tiles on a tinted canvas.
+      className="flex h-full flex-col bg-gallery-canvas"
     >
-      <ArtifactPageHeader
-        title={dashboard.name}
-        description={
+      <PageHeader
+        // On the gallery canvas the header is part of the page, not a bar.
+        className="border-transparent"
+        title={dashboard.name || "Untitled report"}
+        meta={
           dashboard.items.length === 0
             ? "Nothing on it yet"
             : formatReportContentsCount(dashboard.items)
@@ -576,12 +580,14 @@ export default function DashboardDetailContent({
           <>
             {isEditable ? (
               <Button
+                size="sm"
                 icon={CheckIcon}
                 label="Done editing"
                 onClick={() => setIsEditable(false)}
               />
             ) : (
               <Button
+                size="sm"
                 variant="ghost"
                 icon={EditIcon}
                 label="Edit report"
@@ -601,7 +607,12 @@ export default function DashboardDetailContent({
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
-                  <Button variant="outline" icon={PlusIcon} label="Add item" />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    icon={PlusIcon}
+                    label="Add item"
+                  />
                 }
               />
               <DropdownMenuContent align="end">
@@ -610,7 +621,7 @@ export default function DashboardDetailContent({
                   Chart
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setIsSavedViewOpen(true)}>
-                  <ChartIcon className="mr-2 h-4 w-4" />
+                  <BookmarkIcon aria-hidden className="mr-2 h-4 w-4" />
                   Saved view
                 </DropdownMenuItem>
                 <DropdownMenuItem
@@ -638,7 +649,7 @@ export default function DashboardDetailContent({
 
       {/* The report is the grid. An empty report is one invitation, not a
           set of zero counts. */}
-      <div className="flex-1 overflow-y-auto px-2.5 pt-1 pb-6">
+      <div className="flex-1 overflow-y-auto px-2 pt-1 pb-8 sm:px-3">
         {dashboard.items.length === 0 ? (
           <div className="flex h-full items-center justify-center">
             <ArtifactEmptyState

@@ -1,6 +1,11 @@
 import { useSignOut } from "@/bootstrap/sign-out";
 import { useAccessCapabilities } from "@/data";
 import { getRuntimeConfig } from "@/data/runtime";
+import { PageHeader } from "@/components/shell/PageHeader";
+import {
+  sectionTrail,
+  useAppBreadcrumbs,
+} from "@/components/shell/app-breadcrumbs";
 import { cn } from "@wystack/ui-react";
 import { useState } from "react";
 
@@ -42,6 +47,7 @@ export default function SettingsPage() {
   const [{ hostUrl, mode }] = useState(readRuntime);
   const signOut = useSignOut();
   const capabilities = useAccessCapabilities().data;
+  useAppBreadcrumbs(sectionTrail("settings"));
 
   const sections: JumpTarget[] = [
     { id: "appearance", title: "Appearance" },
@@ -57,19 +63,17 @@ export default function SettingsPage() {
   ];
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-neutral-bg">
-      <header className="shrink-0 px-4 pt-5 pb-2.5 sm:px-6">
-        <h1 className="text-xl font-semibold text-neutral-fg">Settings</h1>
-      </header>
+    <div className="flex h-full min-h-0 flex-col">
+      <PageHeader title="Settings" />
       <nav
         aria-label="Jump to section"
-        className="flex shrink-0 gap-1 overflow-x-auto px-4 pt-0.5 pb-2 [scrollbar-width:none] sm:flex-wrap sm:px-6"
+        className="flex shrink-0 gap-1 overflow-x-auto px-4 pt-3 pb-2 [scrollbar-width:none] sm:flex-wrap sm:px-5"
       >
         {sections.map((section) => (
           <JumpChip key={section.id} target={section} />
         ))}
       </nav>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-1 pb-20 sm:px-6 sm:pb-8">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-1 pb-20 sm:px-5 sm:pb-8">
         <div className="max-w-[720px]">
           <AppearanceSection />
           <ProjectSection hostUrl={hostUrl} />

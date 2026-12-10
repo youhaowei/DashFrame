@@ -83,26 +83,13 @@ interface VisualizationConfigPanelProps {
 }
 
 /**
- * Encodings laid out where they land on the chart: legend channels on top,
- * Y at the head of the vertical axis, X under the baseline. Every control
- * keeps its label above it, so no position depends on the pane's width.
+ * Encodings as one flat grid: a short fixed label column (X, Y, Color, Size)
+ * beside compact controls, so every channel lines up whatever the pane width.
  */
-function EncodingMap({
-  legend,
-  y,
-  x,
-}: {
-  legend: React.ReactNode;
-  y: React.ReactNode;
-  x: React.ReactNode;
-}) {
+function EncodingGrid({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-w-0 space-y-2">
-      <div className="grid grid-cols-2 gap-1.5 [&>*]:min-w-0">{legend}</div>
-      <div className="ml-1 border-b border-l border-neutral-border pb-8 pl-2">
-        <div className="w-4/5 min-w-0">{y}</div>
-      </div>
-      <div className="ml-auto w-4/5 min-w-0">{x}</div>
+    <div className="grid min-w-0 grid-cols-[72px_minmax(0,1fr)] items-start gap-x-2 gap-y-1.5">
+      {children}
     </div>
   );
 }
@@ -179,73 +166,69 @@ function SavedEncodings({
 
   return (
     <>
-      <EncodingMap
-        legend={
-          <>
-            <SelectField
-              label="Color"
-              value={visualization.encoding?.color || ""}
-              onChange={(value) => onEncodingChange("color", value)}
-              onClear={() => onEncodingChange("color", "")}
-              options={options}
-              placeholder={pivotLabel ?? "None"}
-              disabled={!encodingsReady}
-            />
-            {visualization.visualizationType === "dot" && (
-              <SelectField
-                label="Size"
-                value={visualization.encoding?.size || ""}
-                onChange={(value) => onEncodingChange("size", value)}
-                onClear={() => onEncodingChange("size", "")}
-                options={options}
-                placeholder="None"
-                disabled={!encodingsReady}
-              />
-            )}
-            {pivotLabel && !visualization.encoding?.color && (
-              <p className="col-span-2 text-xs text-neutral-fg-subtle">
-                Color follows the {pivotLabel} pivot.
-              </p>
-            )}
-          </>
-        }
-        y={
-          <AxisSelectField
-            label="Y"
-            value={visualization.encoding?.y || ""}
-            onChange={(value) => onEncodingChange("y", value)}
+      <EncodingGrid>
+        <AxisSelectField
+          layout="inline"
+          label="X"
+          value={visualization.encoding?.x || ""}
+          onChange={(value) => onEncodingChange("x", value)}
+          placeholder="None"
+          disabled={!encodingsReady}
+          axis="x"
+          chartType={visualization.visualizationType}
+          columnAnalysis={columnAnalysis}
+          compiledInsight={compiledInsight}
+          availableFields={availableFields}
+          metricLabelFields={metricLabelFields}
+          availableColumns={availableColumns}
+          columnDisplayNames={columnDisplayNames}
+          otherAxisColumn={visualization.encoding?.y}
+        />
+        <AxisSelectField
+          layout="inline"
+          label="Y"
+          value={visualization.encoding?.y || ""}
+          onChange={(value) => onEncodingChange("y", value)}
+          placeholder="None"
+          disabled={!encodingsReady}
+          axis="y"
+          chartType={visualization.visualizationType}
+          columnAnalysis={columnAnalysis}
+          compiledInsight={compiledInsight}
+          availableFields={availableFields}
+          metricLabelFields={metricLabelFields}
+          availableColumns={availableColumns}
+          columnDisplayNames={columnDisplayNames}
+          otherAxisColumn={visualization.encoding?.x}
+        />
+        <SelectField
+          layout="inline"
+          label="Color"
+          value={visualization.encoding?.color || ""}
+          onChange={(value) => onEncodingChange("color", value)}
+          onClear={() => onEncodingChange("color", "")}
+          options={options}
+          placeholder={pivotLabel ?? "None"}
+          disabled={!encodingsReady}
+        />
+        {pivotLabel && !visualization.encoding?.color && (
+          <p className="col-start-2 -mt-0.5 text-[11px] leading-4 text-neutral-fg-subtle">
+            Color follows the {pivotLabel} pivot.
+          </p>
+        )}
+        {visualization.visualizationType === "dot" && (
+          <SelectField
+            layout="inline"
+            label="Size"
+            value={visualization.encoding?.size || ""}
+            onChange={(value) => onEncodingChange("size", value)}
+            onClear={() => onEncodingChange("size", "")}
+            options={options}
             placeholder="None"
             disabled={!encodingsReady}
-            axis="y"
-            chartType={visualization.visualizationType}
-            columnAnalysis={columnAnalysis}
-            compiledInsight={compiledInsight}
-            availableFields={availableFields}
-            metricLabelFields={metricLabelFields}
-            availableColumns={availableColumns}
-            columnDisplayNames={columnDisplayNames}
-            otherAxisColumn={visualization.encoding?.x}
           />
-        }
-        x={
-          <AxisSelectField
-            label="X"
-            value={visualization.encoding?.x || ""}
-            onChange={(value) => onEncodingChange("x", value)}
-            placeholder="None"
-            disabled={!encodingsReady}
-            axis="x"
-            chartType={visualization.visualizationType}
-            columnAnalysis={columnAnalysis}
-            compiledInsight={compiledInsight}
-            availableFields={availableFields}
-            metricLabelFields={metricLabelFields}
-            availableColumns={availableColumns}
-            columnDisplayNames={columnDisplayNames}
-            otherAxisColumn={visualization.encoding?.y}
-          />
-        }
-      />
+        )}
+      </EncodingGrid>
       {!encodingsReady && (
         <p className="mt-2 text-[11px] leading-4 text-neutral-fg-subtle">
           Loading encoding options…
@@ -280,6 +263,8 @@ export function VisualizationConfigPanel({
     jumpToSection,
     toggleAll,
     registerSection,
+    viewportRef,
+    overflowing,
   } = useWorkbenchPaneSections(VISUALIZATION_SECTION_IDS);
   const handleEncodingUpdateError = useCallback(
     () => toast.error("Failed to update chart encodings"),
@@ -372,64 +357,73 @@ export function VisualizationConfigPanel({
   return (
     <div className="flex h-full min-w-0 flex-col bg-neutral-bg text-xs">
       <WorkbenchPaneHeader title="Visualization">
-        <WorkbenchJumpBar
-          items={VISUALIZATION_SECTIONS}
-          onJump={(id) => jumpToSection(id as VisualizationSection)}
-          allCollapsed={allCollapsed}
-          onToggleAll={toggleAll}
-        />
+        {(overflowing || allCollapsed) && (
+          <WorkbenchJumpBar
+            items={VISUALIZATION_SECTIONS}
+            onJump={(id) => jumpToSection(id as VisualizationSection)}
+            allCollapsed={allCollapsed}
+            onToggleAll={toggleAll}
+          />
+        )}
       </WorkbenchPaneHeader>
-      <OverlayScrollArea className="min-h-0 flex-1">
+      <OverlayScrollArea className="min-h-0 flex-1" viewportRef={viewportRef}>
         <div className="px-3 pb-3">
           {renderSection(
             "chart-type",
             selectedMetadata.displayName,
             <>
-              <div className="grid grid-cols-4 gap-1.5">
+              {/* One segmented control: the chosen type is a lifted fill, an
+                  unavailable one recedes to 30% and its tooltip says why. */}
+              <div
+                role="group"
+                aria-label="Chart type"
+                className="grid grid-cols-4 gap-0.5 rounded-lg bg-neutral-bg-muted p-0.5"
+              >
                 {INSIGHT_CANVAS_CHART_TYPES.map((chartType) => {
                   const Icon = CHART_ICONS[chartType];
                   const selected = chartType === activeChartType;
                   const available = availableChartTypes.has(chartType);
+                  const name = CHART_TYPE_METADATA[chartType].displayName;
                   const tooltip = available
-                    ? CHART_TYPE_METADATA[chartType].displayName
-                    : "No suitable fields are available for this chart type.";
+                    ? name
+                    : `${name}: no suitable fields for this chart type`;
                   return (
                     <Tooltip key={chartType} content={tooltip}>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        label={CHART_TYPE_METADATA[chartType].displayName}
-                        active={selected}
+                      <button
+                        type="button"
+                        aria-label={name}
+                        aria-description={
+                          available ? undefined : "No suitable fields"
+                        }
                         aria-pressed={selected}
+                        aria-disabled={!available && !selected}
                         onClick={() => handleChartTypeChange(chartType)}
                         className={cn(
-                          "aspect-square h-auto w-full",
+                          "grid h-8 w-full place-items-center rounded-md transition-[background-color,color,box-shadow] duration-150 focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:outline-none motion-reduce:transition-none",
                           selected
-                            ? "bg-neutral-bg-emphasis text-neutral-fg hover:bg-neutral-bg-emphasis"
-                            : "bg-neutral-bg-subtle text-neutral-fg-subtle hover:bg-neutral-bg-muted hover:text-neutral-fg",
+                            ? "bg-neutral-bg text-neutral-fg shadow-[var(--shadow-xs)] dark:bg-neutral-bg-bold"
+                            : "text-neutral-fg-subtle hover:bg-neutral-bg/60 hover:text-neutral-fg dark:hover:bg-neutral-fg/[0.06]",
                           !available &&
                             !selected &&
-                            "cursor-not-allowed opacity-40 hover:bg-neutral-bg-subtle hover:text-neutral-fg-subtle",
+                            "cursor-not-allowed opacity-30 hover:bg-transparent hover:text-neutral-fg-subtle dark:hover:bg-transparent",
                         )}
                       >
-                        <Icon size={20} aria-hidden />
-                        <span className="sr-only">
-                          {CHART_TYPE_METADATA[chartType].displayName}
-                          {!available && ", no suitable fields"}
-                        </span>
-                      </Button>
+                        <Icon size={16} aria-hidden />
+                      </button>
                     </Tooltip>
                   );
                 })}
               </div>
-              <div className="flex items-start justify-between gap-2 px-0.5 pt-2">
+              <p
+                className="truncate px-0.5 pt-2 text-[11px] leading-4 text-neutral-fg-subtle"
+                title={selectedMetadata.description}
+              >
                 <span className="font-medium text-neutral-fg">
                   {selectedMetadata.displayName}
                 </span>
-                <span className="text-right text-[11px] leading-4 text-neutral-fg-subtle">
-                  {selectedMetadata.description}
-                </span>
-              </div>
+                <span aria-hidden="true"> · </span>
+                {selectedMetadata.description}
+              </p>
             </>,
           )}
           {renderSection(

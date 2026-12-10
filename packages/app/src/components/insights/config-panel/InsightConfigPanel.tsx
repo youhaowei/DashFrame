@@ -216,6 +216,8 @@ export function InsightConfigPanel({
     jumpToSection,
     toggleAll,
     registerSection,
+    viewportRef,
+    overflowing,
   } = useWorkbenchPaneSections(CONFIG_SECTION_IDS);
   const [deleteDialog, setDeleteDialog] = useState<DeleteDialogState>(
     initialDeleteDialogState,
@@ -1052,7 +1054,7 @@ export function InsightConfigPanel({
             if (dependent) {
               const removed = metrics.find((metric) => metric.id === itemId);
               throw new Error(
-                `Cannot remove "${removed?.name ?? "measure"}" because "${dependent.name}" depends on it. Remove or update "${dependent.name}" first.`,
+                `Cannot remove "${removed?.name ?? "metric"}" because "${dependent.name}" depends on it. Remove or update "${dependent.name}" first.`,
               );
             }
             return metrics.filter((metric) => metric.id !== itemId);
@@ -1085,7 +1087,7 @@ export function InsightConfigPanel({
         ).catch((error: unknown) => {
           if (signature) rollbackRuntimeControls(signature);
           toast.error(
-            error instanceof Error ? error.message : "Unable to remove measure",
+            error instanceof Error ? error.message : "Unable to remove metric",
           );
         });
       }
@@ -1294,19 +1296,21 @@ export function InsightConfigPanel({
   return (
     <div className="flex h-full flex-col bg-neutral-bg text-xs">
       <WorkbenchPaneHeader title="Insight">
-        <WorkbenchJumpBar
-          items={CONFIG_SECTIONS}
-          onJump={(id) => jumpToSection(id as ConfigSection)}
-          allCollapsed={allCollapsed}
-          onToggleAll={toggleAll}
-        />
+        {(overflowing || allCollapsed) && (
+          <WorkbenchJumpBar
+            items={CONFIG_SECTIONS}
+            onJump={(id) => jumpToSection(id as ConfigSection)}
+            allCollapsed={allCollapsed}
+            onToggleAll={toggleAll}
+          />
+        )}
       </WorkbenchPaneHeader>
       {note && (
         <p className="shrink-0 px-3.5 pb-2 text-xs text-neutral-fg-subtle">
           {note}
         </p>
       )}
-      <OverlayScrollArea className="min-h-0 flex-1">
+      <OverlayScrollArea className="min-h-0 flex-1" viewportRef={viewportRef}>
         <div className="px-3 pb-3">
           {renderSection(
             "tables",
@@ -1406,15 +1410,17 @@ export function InsightConfigPanel({
                 runtimeControls={localRuntimeControls}
                 onChange={handleSortsChange}
                 onRuntimeChange={handleRuntimeControlsChange}
-              />
-              <ReportResultOptions
-                insight={insight}
-                onChange={async (patch) => {
-                  const current = latestInsightRef.current;
-                  await updateInsight(current.id, {
-                    reporting: { ...current.reporting, ...patch },
-                  });
-                }}
+                limitRow={
+                  <ReportResultOptions
+                    insight={insight}
+                    onChange={async (patch) => {
+                      const current = latestInsightRef.current;
+                      await updateInsight(current.id, {
+                        reporting: { ...current.reporting, ...patch },
+                      });
+                    }}
+                  />
+                }
               />
             </>,
           )}

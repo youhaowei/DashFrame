@@ -22,6 +22,7 @@ export type PaletteActionId =
   | "add-data-source"
   | "go-reports"
   | "go-data-sources"
+  | "go-data-frames"
   | "go-drafts"
   | "go-settings";
 
@@ -52,6 +53,8 @@ export interface PaletteItem {
   /** Extra words a query may match without them appearing in copy. */
   keywords: string[];
   target: PaletteTarget;
+  /** A chart's type, so its row shows the chart's own mark. */
+  chartType?: Visualization["visualizationType"];
 }
 
 export type PaletteGroupId =
@@ -75,6 +78,7 @@ export interface PaletteSources {
   reports?: readonly (Pick<Dashboard, "id" | "name" | "items" | "createdAt"> &
     WithUpdatedAt)[];
   charts?: readonly (Pick<Visualization, "id" | "name" | "createdAt"> &
+    Partial<Pick<Visualization, "visualizationType">> &
     WithUpdatedAt)[];
   dataSources?: readonly (Pick<DataSource, "id" | "name" | "createdAt"> &
     WithUpdatedAt)[];
@@ -123,6 +127,7 @@ const ACTIONS: PaletteItem[] = [
   action("add-data-source", "Add data source", ["import", "connect"]),
   action("go-reports", "Go to Reports", []),
   action("go-data-sources", "Go to Data sources", []),
+  action("go-data-frames", "Go to Data frames", ["frames", "cache"]),
   action("go-drafts", "Go to Drafts", []),
   action("go-settings", "Go to Settings", [
     "preferences",
@@ -245,6 +250,7 @@ function artifactItems(
           kind: "chart" as const,
           label: chart.name || "Untitled chart",
           detail: `On ${reportName}`,
+          chartType: chart.visualizationType,
           keywords: ["chart"],
           target: {
             kind: "chart" as const,

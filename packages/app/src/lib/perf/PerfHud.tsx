@@ -193,13 +193,13 @@ function PerfHudInner() {
         type="button"
         onClick={() => setOpen((v) => !v)}
         className={cn(
-          "flex w-full items-center gap-2 text-xs text-neutral-fg-subtle transition-colors hover:text-neutral-fg",
+          "flex h-6 w-full items-center gap-2 rounded-md px-2 text-xs text-neutral-fg-subtle transition-colors hover:text-neutral-fg",
           open && "text-neutral-fg",
         )}
         title="Toggle perf HUD (⌥⇧P)"
         aria-pressed={open}
       >
-        <span className="flex h-4 w-4 items-center justify-center" aria-hidden>
+        <span className="flex size-3.5 items-center justify-center" aria-hidden>
           <span
             className={cn(
               "size-2 rounded-full",

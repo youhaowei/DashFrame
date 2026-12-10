@@ -1,4 +1,8 @@
-import { useMutation } from "convex/react";
+import {
+  useMutation,
+  useQueries,
+  useQuery_experimental as useQuery,
+} from "convex/react";
 import { queryStatus } from "@/data/query-status";
 import { useArtifactList } from "@/data/artifact-lists";
 import { useConfirmDialogStore, useToastStore } from "@/lib/stores";
@@ -13,6 +17,10 @@ import {
   resolveReportContents,
 } from "@/lib/reports/report-contents";
 import {
+  pendingDraftsByReport,
+  type PendingReportDraft,
+} from "@/lib/reports/report-attention";
+import {
   ArtifactCard,
   ArtifactCollection,
   ArtifactEmptyState,
@@ -20,11 +28,19 @@ import {
   ArtifactRow,
   ArtifactRowGroups,
   ArtifactRowOpen,
+  ArtifactSection,
   ArtifactTile,
 } from "@/components/artifacts/ArtifactCollection";
-import { groupByRecency } from "@/components/artifacts/collection-groups";
+import {
+  groupByRecency,
+  type CollectionGroup,
+} from "@/components/artifacts/collection-groups";
 import { ReportMiniature } from "@/components/artifacts/ReportMiniature";
 import { RoutedCardActionMenuTrigger } from "@/components/RoutedCardActionMenuTrigger";
+import {
+  sectionTrail,
+  useAppBreadcrumbs,
+} from "@/components/shell/app-breadcrumbs";
 import { resolveInsightSourceDataTable } from "@/hooks/useInsightPagination";
 import { api } from "@dashframe/convex-backend/api";
 import {
@@ -45,9 +61,14 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
   Input,
 } from "@wystack/ui-react";
 import {
+  AlertCircleIcon,
+  ArrowUpDownIcon,
   DashboardIcon,
   DeleteIcon,
   ExternalLinkIcon,
@@ -69,8 +90,61 @@ type CreateReport = (
   },
 ) => Promise<boolean>;
 
+type ReportSort = "recent" | "name";
+
+const SORT_LABELS: Record<ReportSort, string> = {
+  recent: "Recent",
+  name: "Name",
+};
+
 function touchedAt(row: { createdAt: number; updatedAt?: number }) {
   return Math.max(row.createdAt, row.updatedAt ?? 0);
+}
+
+/**
+ * The reports each pending draft would change, read from the drafts' command
+ * logs. Empty until the drafts load; a draft whose log fails to load is
+ * simply not counted.
+ */
+function usePendingReportDrafts(dashboards: readonly Dashboard[]) {
+  const drafts = queryStatus(
+    useQuery({ query: api.app.listDrafts, args: {} }),
+  ).data;
+  // One stable request per set of drafts: `useQueries` resubscribes whenever
+  // it is handed a new request object.
+  const draftIdsKey = (drafts ?? []).map((draft) => draft.draftId).join(",");
+  const requests = useMemo(
+    () =>
+      Object.fromEntries(
+        (draftIdsKey ? draftIdsKey.split(",") : []).map((draftId) => [
+          draftId,
+          { query: api.app.getDraftLog, args: { draftId } },
+        ]),
+      ),
+    [draftIdsKey],
+  );
+  const logs = useQueries(requests);
+  return useMemo(() => {
+    const loaded = (drafts ?? []).flatMap((draft) => {
+      const commands = logs[draft.draftId];
+      return Array.isArray(commands)
+        ? [{ draftId: draft.draftId, commands }]
+        : [];
+    });
+    return pendingDraftsByReport(
+      new Set(dashboards.map((dashboard) => dashboard.id)),
+      loaded,
+    );
+  }, [dashboards, drafts, logs]);
+}
+
+function pendingDraftLabel(draft: PendingReportDraft) {
+  return `Draft · ${draft.changes} change${draft.changes === 1 ? "" : "s"} to review`;
+}
+
+/** "1 chart can't load": a report's actionable failure, worded once. */
+function missingChartsLabel(count: number) {
+  return `${count} chart${count === 1 ? "" : "s"} can't load`;
 }
 
 /**
@@ -206,7 +280,7 @@ function ReportsStart({
             {/* Creating a report needs no question, so the action stays; the
                 notice says why no recent question is offered. */}
             {questionsLoadError && (
-              <p role="alert" className="text-sm text-palette-danger">
+              <p role="alert" className="text-[13px] text-palette-danger">
                 Couldn't load your recent questions. Check your connection and
                 reload.
               </p>
@@ -224,9 +298,10 @@ function ReportsStart({
               }
             />
             {hasNoDataSources && (
+              // Reads as a link at rest, not only on hover.
               <Link
                 to="/data-sources"
-                className="text-sm text-neutral-fg-subtle underline-offset-4 transition-colors hover:text-neutral-fg hover:underline motion-reduce:transition-none"
+                className="rounded-sm text-[13px] text-neutral-fg-subtle underline decoration-neutral-fg/25 underline-offset-4 transition-colors hover:text-neutral-fg hover:decoration-neutral-fg/60 focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:outline-none motion-reduce:transition-none"
               >
                 or connect data first
               </Link>
@@ -240,10 +315,13 @@ function ReportsStart({
   return (
     <section aria-labelledby="reports-start-title" className="space-y-4">
       <div>
-        <h2 id="reports-start-title" className="text-lg font-semibold">
+        <h2
+          id="reports-start-title"
+          className="text-[15px] font-semibold tracking-[-0.01em]"
+        >
           No reports yet
         </h2>
-        <p className="mt-1 text-sm text-neutral-fg-subtle">
+        <p className="mt-1 text-[13px] text-neutral-fg-subtle">
           Start one from a recent question, or from a blank page.
         </p>
       </div>
@@ -253,7 +331,7 @@ function ReportsStart({
             key={insight.id}
             name={insight.name}
             headingLevel={3}
-            icon={<FileIcon className="h-5 w-5" />}
+            icon={<FileIcon className="size-4" />}
             metadata={
               <>
                 {tableName || "Unknown table"}
@@ -282,9 +360,9 @@ function ReportsStart({
           type="button"
           disabled={isCreating}
           onClick={() => onCreate(UNTITLED_REPORT)}
-          className="flex min-h-30 items-center justify-center gap-2 rounded-lg border border-dashed border-neutral-border p-4 text-sm text-neutral-fg-subtle transition-colors hover:bg-neutral-bg-subtle hover:text-neutral-fg focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:ring-offset-2 focus-visible:ring-offset-neutral-bg focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none"
+          className="flex min-h-24 items-center justify-center gap-2 rounded-[var(--inner-radius)] border border-dashed border-neutral-fg/[0.16] p-4 text-[13px] text-neutral-fg-subtle transition-colors hover:bg-neutral-bg-subtle hover:text-neutral-fg focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none"
         >
-          <PlusIcon aria-hidden className="h-4 w-4" />
+          <PlusIcon aria-hidden className="size-3.5" />
           Blank report
         </button>
       </ArtifactGrid>
@@ -339,6 +417,7 @@ function ReportsCollectionContent({
 
 export default function DashboardsPage() {
   const navigate = useNavigate();
+  useAppBreadcrumbs(sectionTrail("reports"));
   const {
     data: dashboards = [],
     isLoading: dashboardsLoading,
@@ -359,6 +438,8 @@ export default function DashboardsPage() {
   const [isCreating, setIsCreating] = useState(false);
   const [newDashboardName, setNewDashboardName] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [sort, setSort] = useState<ReportSort>("recent");
+  const pendingDrafts = usePendingReportDrafts(dashboards);
   const view = useCollectionView("report");
   const setCollectionView = useShellStore((state) => state.setCollectionView);
   const now = useNow();
@@ -433,7 +514,8 @@ export default function DashboardsPage() {
     setNewDashboardName("");
   };
 
-  // Newest first: the report worked on last is the likeliest one to reopen.
+  // Newest first by default: the report worked on last is the likeliest one
+  // to reopen.
   const filteredDashboards = (
     searchQuery.trim()
       ? dashboards.filter((dashboard) =>
@@ -442,17 +524,82 @@ export default function DashboardsPage() {
             .includes(searchQuery.trim().toLowerCase()),
         )
       : [...dashboards]
-  ).sort((a, b) => touchedAt(b) - touchedAt(a));
+  ).sort((a, b) =>
+    sort === "name"
+      ? a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
+      : touchedAt(b) - touchedAt(a),
+  );
   const reportContentIndexes = useMemo(
     () => indexReportContents(visualizations),
     [visualizations],
   );
   const hasLoadError = dashboardsLoadError || visualizationsLoadError;
+  const contentsOf = (dashboard: Dashboard) =>
+    resolveReportContents(dashboard, reportContentIndexes);
   const reportContentLabel = (dashboard: Dashboard) =>
     contentLabel(
       dashboard.items.length,
-      resolveReportContents(dashboard, reportContentIndexes).savedViews.length,
+      contentsOf(dashboard).savedViews.length,
     );
+  // Reports with a chart that can't load lead the page; routine healthy
+  // reports stay quiet below them.
+  const needsAttentionFor = (dashboard: Dashboard) =>
+    contentsOf(dashboard).missingCharts > 0 || pendingDrafts.has(dashboard.id);
+  const needsAttention = filteredDashboards.filter(needsAttentionFor);
+  const healthy = filteredDashboards.filter(
+    (dashboard) => !needsAttentionFor(dashboard),
+  );
+  const reportMeta = (dashboard: Dashboard) => {
+    const missing = contentsOf(dashboard).missingCharts;
+    if (missing > 0)
+      return (
+        <span className="inline-flex max-w-full items-center gap-1 text-palette-warning">
+          <AlertCircleIcon aria-hidden className="size-3 shrink-0" />
+          <span className="truncate">{missingChartsLabel(missing)}</span>
+        </span>
+      );
+    const draft = pendingDrafts.get(dashboard.id);
+    if (draft)
+      return (
+        <span className="rounded-full bg-neutral-bg-muted px-1.5 py-px text-neutral-fg dark:bg-neutral-fg/[0.08]">
+          {pendingDraftLabel(draft)}
+        </span>
+      );
+    return reportContentLabel(dashboard);
+  };
+  const listGroups: CollectionGroup<Dashboard>[] = [
+    ...(needsAttention.length
+      ? [{ key: "attention", label: "Needs attention", items: needsAttention }]
+      : []),
+    ...(sort === "name"
+      ? [{ key: "reports", label: "Other reports", items: healthy }].filter(
+          (group) => needsAttention.length > 0 && group.items.length > 0,
+        )
+      : groupByRecency(healthy, now, touchedAt)),
+  ];
+  const renderTile = (dashboard: Dashboard, headingLevel: 2 | 3) => (
+    <ArtifactTile
+      key={dashboard.id}
+      to={`/dashboards/${dashboard.id}`}
+      headingLevel={headingLevel}
+      media={
+        <ReportMiniature
+          items={dashboard.items}
+          visualizationById={reportContentIndexes.visualizationById}
+          controls={dashboard.controls}
+        />
+      }
+      name={dashboard.name}
+      meta={
+        <>
+          {reportMeta(dashboard)}
+          <span aria-hidden="true"> · </span>
+          {formatRelativeTimeWithVerb("updated", now, touchedAt(dashboard))}
+        </>
+      }
+      actions={renderReportMenu(dashboard)}
+    />
+  );
 
   const renderReportMenu = (dashboard: Dashboard) => (
     <DropdownMenu>
@@ -467,6 +614,19 @@ export default function DashboardsPage() {
           <ExternalLinkIcon className="mr-2 h-4 w-4" />
           Open
         </DropdownMenuItem>
+        {pendingDrafts.has(dashboard.id) && (
+          <DropdownMenuItem
+            onClick={(event) => {
+              event.stopPropagation();
+              navigate({
+                to: `/drafts/${pendingDrafts.get(dashboard.id)!.draftId}`,
+              } as never);
+            }}
+          >
+            <FileIcon className="mr-2 h-4 w-4" />
+            Review draft
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem
           className="text-palette-danger"
           onClick={(event) => {
@@ -489,10 +649,63 @@ export default function DashboardsPage() {
     );
   }
 
+  // Grid view: actionable reports first, only when there are some.
+  const gridView =
+    needsAttention.length > 0 ? (
+      <>
+        <ArtifactSection title="Needs attention" count={needsAttention.length}>
+          <ArtifactGrid compact>
+            {needsAttention.map((dashboard) => renderTile(dashboard, 3))}
+          </ArtifactGrid>
+        </ArtifactSection>
+        {healthy.length > 0 && (
+          <ArtifactSection title="Other reports" count={healthy.length}>
+            <ArtifactGrid compact>
+              {healthy.map((dashboard) => renderTile(dashboard, 3))}
+            </ArtifactGrid>
+          </ArtifactSection>
+        )}
+      </>
+    ) : (
+      <ArtifactGrid compact>
+        {healthy.map((dashboard) => renderTile(dashboard, 2))}
+      </ArtifactGrid>
+    );
+
   return (
     <ArtifactCollection
       title="Reports"
+      surface="gallery"
       count={hasLoadError ? undefined : dashboards.length}
+      tools={
+        dashboards.length > 1 && !hasLoadError ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={ArrowUpDownIcon}
+                  label={SORT_LABELS[sort]}
+                  aria-label={`Sort reports: ${SORT_LABELS[sort]}`}
+                  className="h-7 text-[13px] text-neutral-fg-subtle hover:text-neutral-fg"
+                />
+              }
+            />
+            <DropdownMenuContent align="end">
+              <DropdownMenuRadioGroup
+                value={sort}
+                onValueChange={(value) => setSort(value as ReportSort)}
+              >
+                <DropdownMenuRadioItem value="recent">
+                  Recently updated
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="name">Name</DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : undefined
+      }
       actions={
         <Button
           size="sm"
@@ -525,7 +738,11 @@ export default function DashboardsPage() {
       >
         {view === "list" ? (
           <ArtifactRowGroups
-            groups={groupByRecency(filteredDashboards, now, touchedAt)}
+            groups={
+              listGroups.length
+                ? listGroups
+                : [{ key: "reports", label: "Reports", items: healthy }]
+            }
             renderRow={(dashboard, { headingLevel }) => (
               <ArtifactRow
                 key={dashboard.id}
@@ -533,7 +750,7 @@ export default function DashboardsPage() {
                 headingLevel={headingLevel}
                 glyph={<DashboardIcon className="h-4 w-4" />}
                 name={dashboard.name}
-                meta={reportContentLabel(dashboard)}
+                meta={reportMeta(dashboard)}
                 time={formatRelativeTime(now, touchedAt(dashboard))}
                 actions={
                   <>
@@ -545,34 +762,7 @@ export default function DashboardsPage() {
             )}
           />
         ) : (
-          <ArtifactGrid compact>
-            {filteredDashboards.map((dashboard) => (
-              <ArtifactTile
-                key={dashboard.id}
-                to={`/dashboards/${dashboard.id}`}
-                media={
-                  <ReportMiniature
-                    items={dashboard.items}
-                    visualizationById={reportContentIndexes.visualizationById}
-                    controls={dashboard.controls}
-                  />
-                }
-                name={dashboard.name}
-                meta={
-                  <>
-                    {reportContentLabel(dashboard)}
-                    <span aria-hidden="true"> · </span>
-                    {formatRelativeTimeWithVerb(
-                      "updated",
-                      now,
-                      touchedAt(dashboard),
-                    )}
-                  </>
-                }
-                actions={renderReportMenu(dashboard)}
-              />
-            ))}
-          </ArtifactGrid>
+          gridView
         )}
       </ReportsCollectionContent>
 

@@ -10,7 +10,6 @@ export interface DataTableInfo {
   sourceId: string;
   sourceName: string;
   fieldCount: number;
-  isLocal: boolean;
 }
 
 export interface DataTableListProps {
@@ -48,7 +47,8 @@ export function DataTableList({ tables, onTableClick }: DataTableListProps) {
           key={`${table.sourceId}-${table.tableId}`}
           icon={<DatabaseIcon className="h-4 w-4" />}
           title={table.tableName}
-          subtitle={`${table.sourceName} • ${table.fieldCount} fields${table.isLocal ? " • Local" : ""}`}
+          // The source name already says where the table lives.
+          subtitle={`${table.sourceName} · ${table.fieldCount} ${table.fieldCount === 1 ? "field" : "fields"}`}
           onClick={() => onTableClick(table.tableId, table.tableName)}
         />
       ))}

@@ -54,10 +54,8 @@ describe("measure filter values", () => {
   it("keeps an incomplete numeric draft, blocks save, and emits a finite number", async () => {
     const onAdd = renderMetrics(table("number"));
     fireEvent.click(screen.getByRole("button", { name: "Add metric" }));
-    fireEvent.click(
-      screen.getByRole("button", { name: "Filter this measure" }),
-    );
-    const input = screen.getByLabelText("Measure filter 1 value");
+    fireEvent.click(screen.getByRole("button", { name: "Filter this metric" }));
+    const input = screen.getByLabelText("Metric filter 1 value");
 
     fireEvent.change(input, { target: { value: "-" } });
     expect((input as HTMLInputElement).value).toBe("-");
@@ -67,7 +65,7 @@ describe("measure filter values", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
 
     expect(
-      await screen.findByText("Measure filter 1 needs a valid number."),
+      await screen.findByText("Metric filter 1 needs a valid number."),
     ).toBeTruthy();
     expect(onAdd).not.toHaveBeenCalled();
 
@@ -89,9 +87,9 @@ describe("measure filter values", () => {
     const onAdd = renderMetrics(table("boolean"));
     await user.click(screen.getByRole("button", { name: "Add metric" }));
     await user.click(
-      screen.getByRole("button", { name: "Filter this measure" }),
+      screen.getByRole("button", { name: "Filter this metric" }),
     );
-    await user.click(screen.getByLabelText("Measure filter 1 value"));
+    await user.click(screen.getByLabelText("Metric filter 1 value"));
     await user.click(await screen.findByRole("option", { name: "True" }));
     await user.click(screen.getByRole("button", { name: "Add" }));
 
@@ -124,17 +122,17 @@ describe("measure filter values", () => {
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Edit Orders" }));
-    const firstInput = screen.getByLabelText("Measure filter 1 value");
+    const firstInput = screen.getByLabelText("Metric filter 1 value");
     fireEvent.change(firstInput, { target: { value: "-" } });
     fireEvent.click(
-      screen.getAllByRole("button", { name: "Remove measure filter" })[1]!,
+      screen.getAllByRole("button", { name: "Remove metric filter" })[1]!,
     );
 
     expect((firstInput as HTMLInputElement).value).toBe("-");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     expect(
-      await screen.findByText("Measure filter 1 needs a valid number."),
+      await screen.findByText("Metric filter 1 needs a valid number."),
     ).toBeTruthy();
     expect(onEdit).not.toHaveBeenCalled();
   });
@@ -161,25 +159,25 @@ it("discards stale filter drafts when calculation mode replaces the filter list"
     />,
   );
   await user.click(screen.getByRole("button", { name: "Add metric" }));
-  await user.click(screen.getByRole("button", { name: "Filter this measure" }));
-  fireEvent.change(screen.getByLabelText("Measure filter 1 value"), {
+  await user.click(screen.getByRole("button", { name: "Filter this metric" }));
+  fireEvent.change(screen.getByLabelText("Metric filter 1 value"), {
     target: { value: "10" },
   });
   await user.click(screen.getByRole("combobox", { name: "Calculation" }));
   await user.click(
-    await screen.findByRole("option", { name: "Calculate from measures" }),
+    await screen.findByRole("option", { name: "Calculate from metrics" }),
   );
   await user.click(screen.getByRole("combobox", { name: "Calculation" }));
   await user.click(
     await screen.findByRole("option", { name: "Aggregate a column" }),
   );
-  await user.click(screen.getByRole("button", { name: "Filter this measure" }));
+  await user.click(screen.getByRole("button", { name: "Filter this metric" }));
   expect(
-    (screen.getByLabelText("Measure filter 1 value") as HTMLInputElement).value,
+    (screen.getByLabelText("Metric filter 1 value") as HTMLInputElement).value,
   ).toBe("");
   await user.click(screen.getByRole("button", { name: "Add", exact: true }));
   expect(
-    await screen.findByText("Measure filter 1 needs a valid number."),
+    await screen.findByText("Metric filter 1 needs a valid number."),
   ).toBeTruthy();
   expect(onAdd).not.toHaveBeenCalled();
 });

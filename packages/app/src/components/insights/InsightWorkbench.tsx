@@ -14,8 +14,10 @@ import { useMutation } from "convex/react";
 import { queryStatus } from "@/data/query-status";
 import { useArtifactList } from "@/data/artifact-lists";
 import {
+  CRAMPED_WORKBENCH_WIDTH,
   Workbench,
   WorkbenchPaneToggle,
+  useCramped,
   useWorkbenchPanes,
 } from "@/components/workbench/Workbench";
 import { VisualizationPreview } from "@/components/visualizations/VisualizationPreview";
@@ -657,6 +659,30 @@ export function InsightWorkbench({
     activeVisualization?.visualizationType,
     visualizationPaneOpen,
   );
+  // On a narrow window the Visualization pane folds away by itself, so the
+  // canvas keeps a readable width; the remembered choice is left alone, and
+  // the pane toggle still opens it for this visit.
+  const [workbenchRoot, setWorkbenchRoot] = useState<HTMLDivElement | null>(
+    null,
+  );
+  const cramped = useCramped(workbenchRoot, CRAMPED_WORKBENCH_WIDTH);
+  const [openedWhileCramped, setOpenedWhileCramped] = useState(false);
+  // Widening the window ends the visit's override (adjusted during render).
+  const [wasCramped, setWasCramped] = useState(cramped);
+  if (wasCramped !== cramped) {
+    setWasCramped(cramped);
+    if (!cramped) setOpenedWhileCramped(false);
+  }
+  const visualizationPaneShown =
+    visualizationPane.attached && (!cramped || openedWhileCramped);
+  const toggleShownVisualizationPane = () => {
+    if (cramped && visualizationPane.attached) {
+      setOpenedWhileCramped((opened) => !opened);
+      return;
+    }
+    if (cramped) setOpenedWhileCramped(true);
+    toggleVisualizationPane();
+  };
 
   // Data table not found - check after all hooks are called
   if (!dataTable || !authoringTable) {
@@ -677,9 +703,10 @@ export function InsightWorkbench({
 
   return (
     <Workbench
+      ref={setWorkbenchRoot}
       data-dashframe-insight-id={insightId}
       leftOpen={insightPaneOpen}
-      rightOpen={visualizationPane.attached}
+      rightOpen={visualizationPaneShown}
       left={
         <InsightConfigPanel
           pivotSortOptions={pivotSortOptions}
@@ -738,9 +765,9 @@ export function InsightWorkbench({
         {visualizationPane.available && (
           <WorkbenchPaneToggle
             side="right"
-            open={visualizationPane.attached}
+            open={visualizationPaneShown}
             paneName="Visualization"
-            onToggle={toggleVisualizationPane}
+            onToggle={toggleShownVisualizationPane}
           />
         )}
       </header>
