@@ -68,5 +68,7 @@ describe("columnDecimalFormatter", () => {
     expect(format!(0.00001)).toBe("0.00001");
     expect(format!(0)).toBe("0.0000");
     expect(format!(-0)).toBe("0.0000");
+    // Float noise around a midpoint rounds from the normalized decimal value.
+    expect(format!(1.2344499999999998)).toBe("1.2345");
   });
 });

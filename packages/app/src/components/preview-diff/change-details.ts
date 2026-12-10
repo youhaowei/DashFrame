@@ -351,14 +351,20 @@ function formatMeasureExpression(value: unknown, depth = 0): string | null {
  * One list item as a reviewer recognises it: its name, else what it is. A
  * report tile reads as its chart's name, or a note's opening words.
  */
-function itemLabel(item: IdentifiedItem, names?: ChangeNames): string {
+function itemLabel(
+  item: IdentifiedItem,
+  names?: ChangeNames,
+  options?: { fallbackId?: boolean },
+): string {
   if (typeof item.name === "string" && item.name) return `“${item.name}”`;
   if (item.type === "visualization") {
-    const name =
+    const id =
       typeof item.visualizationId === "string"
-        ? names?.visualization?.(item.visualizationId)
+        ? item.visualizationId
         : undefined;
-    return name ? `chart “${name}”` : "a chart";
+    const name = id ? names?.visualization?.(id) : undefined;
+    if (name) return `chart “${name}”`;
+    return options?.fallbackId && id ? `chart ${shortId(id)}` : "a chart";
   }
   if (item.type === "markdown") {
     const preview = textPreview(item.content);
@@ -441,10 +447,15 @@ function listItemDetails(
       });
       continue;
     }
-    // A tile already reads as what it holds ("chart “Revenue”").
+    // A tile already reads as what it holds ("chart “Revenue”"). Keep a short
+    // chart id fallback so field rows stay distinguishable if names are loading.
     const prefix = key === "items" ? "" : `${noun} `;
     details.push(
-      ...changedFieldRows(prefix + itemLabel(previous, names), previous, item),
+      ...changedFieldRows(
+        prefix + itemLabel(previous, names, { fallbackId: true }),
+        previous,
+        item,
+      ),
     );
   }
   for (const item of beforeItems)
@@ -494,7 +505,9 @@ function orderDetail(
   if (keptBefore.every((item, index) => item.id === keptAfter[index]?.id))
     return null;
   const order = (items: IdentifiedItem[]) =>
-    items.map((item) => itemLabel(item, names)).join(", ");
+    items
+      .map((item) => itemLabel(item, names, { fallbackId: true }))
+      .join(", ");
   return {
     key: `${noun} order`,
     before: keptBefore.map((item) => item.id),

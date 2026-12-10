@@ -476,15 +476,20 @@ export function DataPickerContent({
           </>
         )}
 
-        {/* Section: Add New Source. Alone in the dialog, the dialog's title
-            already names it, so it takes no heading of its own. */}
-        {!selectedSourceId &&
-          !remoteResourceState &&
-          (showSources && hasDataSources ? (
-            <SectionList title="Add new data">{addConnectionPanel}</SectionList>
-          ) : (
-            addConnectionPanel
-          ))}
+        {/* Section: Add New Source. Keep the wrapper stable so creating the
+            first source mid-import does not unmount AddConnectionPanel and
+            reset its pending-import lock; only the heading appears when
+            sources are shown above it. */}
+        {!selectedSourceId && !remoteResourceState && (
+          <section className="space-y-3">
+            {showSources && hasDataSources && (
+              <h4 className="text-sm font-medium text-neutral-fg-subtle">
+                Add new data
+              </h4>
+            )}
+            <div className="grid gap-3">{addConnectionPanel}</div>
+          </section>
+        )}
 
         {remoteResourceState && !selectedSourceId && (
           <>

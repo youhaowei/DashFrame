@@ -58,9 +58,10 @@ export function columnDecimalFormatter(
     // Keep scientific notation when the value is exponential or fixed padding
     // would erase a small nonzero magnitude (e.g. `1e-7` → `0.0000`).
     if (/[eE]/.test(normalized)) return normalized;
-    const fixed = Object.is(value, -0)
+    const normalizedNumber = Number(normalized);
+    const fixed = Object.is(normalizedNumber, -0)
       ? (0).toFixed(decimals)
-      : value.toFixed(decimals);
+      : normalizedNumber.toFixed(decimals);
     if (value !== 0 && Number(fixed) === 0) return normalized;
     return fixed;
   };

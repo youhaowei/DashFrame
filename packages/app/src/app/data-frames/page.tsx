@@ -386,7 +386,7 @@ export default function DataFramesPage() {
           </div>
           <p
             data-slot="frame-provenance"
-            className="mt-0.5 truncate text-xs leading-4 text-neutral-fg-subtle"
+            className="mt-0.5 text-xs leading-4 break-words text-neutral-fg-subtle"
           >
             <span className="text-neutral-fg-subtle">Source </span>
             <span className="text-neutral-fg/80">{source}</span>

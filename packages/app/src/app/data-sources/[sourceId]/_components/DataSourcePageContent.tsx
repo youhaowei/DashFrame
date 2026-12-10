@@ -662,7 +662,7 @@ function TableToolbar({
   onViewChange: (view: TablePreviewView) => void;
 }) {
   return (
-    <div className="flex shrink-0 items-center gap-2 pb-2">
+    <div className="flex shrink-0 flex-wrap items-center gap-2 pb-2">
       <div className="relative w-56 min-w-28 shrink">
         <SearchIcon
           aria-hidden

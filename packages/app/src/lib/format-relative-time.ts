@@ -35,28 +35,48 @@ export function formatRelativeTimeWithVerb(
   return time === "—" ? time : `${verb} ${time}`;
 }
 
-const ABSOLUTE_DATE = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-});
+let cachedTimeZone: string | undefined;
+let cachedAbsoluteDate: Intl.DateTimeFormat | undefined;
+let cachedAbsoluteDateTime: Intl.DateTimeFormat | undefined;
 
-const ABSOLUTE_DATE_TIME = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-});
+function getLocalFormatters() {
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (
+    !cachedAbsoluteDate ||
+    !cachedAbsoluteDateTime ||
+    cachedTimeZone !== timeZone
+  ) {
+    cachedTimeZone = timeZone;
+    cachedAbsoluteDate = new Intl.DateTimeFormat("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      timeZone,
+    });
+    cachedAbsoluteDateTime = new Intl.DateTimeFormat("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone,
+    });
+  }
+  return { date: cachedAbsoluteDate, dateTime: cachedAbsoluteDateTime };
+}
 
 /** An app timestamp (epoch ms) as a local calendar date: "Dec 9, 2026". */
 export function formatAbsoluteDate(timestamp: number): string {
   const date = new Date(timestamp);
-  return Number.isNaN(date.getTime()) ? "—" : ABSOLUTE_DATE.format(date);
+  return Number.isNaN(date.getTime())
+    ? "—"
+    : getLocalFormatters().date.format(date);
 }
 
 /** An app timestamp with its local time: "Dec 9, 2026, 3:04 PM". */
 export function formatAbsoluteDateTime(timestamp: number): string {
   const date = new Date(timestamp);
-  return Number.isNaN(date.getTime()) ? "—" : ABSOLUTE_DATE_TIME.format(date);
+  return Number.isNaN(date.getTime())
+    ? "—"
+    : getLocalFormatters().dateTime.format(date);
 }
