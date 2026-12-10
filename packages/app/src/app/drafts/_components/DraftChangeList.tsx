@@ -102,9 +102,10 @@ export function DraftChangeList({
               key={change.key}
               // The whole card reads as selected, fix control included: a
               // deeper tonal fill with a crisp straight accent bar on its
-              // leading edge (avoids rounded-corner inset shadow curl).
+              // leading edge (no overflow-hidden so keyboard focus rings stay
+              // unclipped).
               className={cn(
-                "relative overflow-hidden rounded-[var(--inner-radius)] transition-colors duration-150 motion-reduce:transition-none",
+                "relative rounded-[var(--inner-radius)] transition-colors duration-150 motion-reduce:transition-none",
                 change.key === selectedKey
                   ? "bg-neutral-bg-muted dark:bg-neutral-fg/[0.08]"
                   : "bg-neutral-bg-subtle hover:bg-neutral-bg-muted dark:bg-neutral-fg/[0.035] dark:hover:bg-neutral-fg/[0.06]",

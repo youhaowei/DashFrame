@@ -16,7 +16,14 @@ import {
   formatNumeric,
 } from "@dashframe/ui";
 import { Input, Label } from "@wystack/ui-react";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 
 /**
  * A value as the grid shows it, short enough for a pane row. Dates arrive as
@@ -76,6 +83,81 @@ const SENSITIVITY_OPTIONS = [
   { value: "cleared", label: "Safe" },
 ] as const satisfies readonly { value: FieldSensitivity; label: string }[];
 
+interface SensitivitySaveQueue {
+  saving: boolean;
+  inFlightValue: FieldSensitivity | null;
+  pending: {
+    value: FieldSensitivity;
+    reasons?: string[];
+    save: (
+      sensitivity: FieldSensitivity,
+      reasons?: string[],
+    ) => Promise<void> | void;
+  } | null;
+  listeners: Set<() => void>;
+}
+
+// Keyed by field id so remounting the inspector across column switches shares
+// one serialized latest-wins queue per column and never lets an unmounted
+// instance overwrite a newer decision.
+const sensitivitySaveQueues = new Map<string, SensitivitySaveQueue>();
+
+function notifySensitivityListeners(fieldId: string) {
+  const entry = sensitivitySaveQueues.get(fieldId);
+  if (!entry) return;
+  for (const listener of entry.listeners) listener();
+}
+
+function enqueueSensitivitySave(
+  fieldId: string,
+  value: FieldSensitivity,
+  reasons: string[] | undefined,
+  save: (
+    sensitivity: FieldSensitivity,
+    reasons?: string[],
+  ) => Promise<void> | void,
+) {
+  let entry = sensitivitySaveQueues.get(fieldId);
+  if (!entry) {
+    entry = {
+      saving: false,
+      inFlightValue: null,
+      pending: null,
+      listeners: new Set(),
+    };
+    sensitivitySaveQueues.set(fieldId, entry);
+  }
+  entry.pending = { value, reasons, save };
+  notifySensitivityListeners(fieldId);
+  if (entry.saving) return;
+
+  entry.saving = true;
+  void (async () => {
+    try {
+      while (entry.pending) {
+        const req = entry.pending;
+        entry.pending = null;
+        entry.inFlightValue = req.value;
+        notifySensitivityListeners(fieldId);
+        await req.save(req.value, req.reasons);
+      }
+    } finally {
+      entry.saving = false;
+      entry.inFlightValue = null;
+      notifySensitivityListeners(fieldId);
+      if (!entry.pending && entry.listeners.size === 0) {
+        sensitivitySaveQueues.delete(fieldId);
+      }
+    }
+  })();
+}
+
+function getQueuedSensitivity(fieldId: string): FieldSensitivity | null {
+  const entry = sensitivitySaveQueues.get(fieldId);
+  if (!entry) return null;
+  return entry.pending?.value ?? entry.inFlightValue;
+}
+
 export interface ColumnInspectorProps {
   field: Field;
   /** Cached profile of the column; absent until the table is analysed. */
@@ -127,35 +209,42 @@ export function ColumnInspector({
     if (!(await onRename(next))) setName(field.name);
   };
 
-  const [pendingSensitivity, setPendingSensitivity] = useState<{
-    fieldId: string;
-    value: FieldSensitivity;
-  } | null>(null);
-  const fieldIdRef = useRef(field.id);
-  const mountedRef = useRef(true);
-  const savingSensitivityRef = useRef(false);
-  const queuedSensitivityRef = useRef<{
-    fieldId: string;
-    value: FieldSensitivity;
-    reasons?: string[];
-  } | null>(null);
-
-  useEffect(() => {
-    fieldIdRef.current = field.id;
-  }, [field.id]);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
+  const subscribeQueue = useCallback(
+    (onStoreChange: () => void) => {
+      let entry = sensitivitySaveQueues.get(field.id);
+      if (!entry) {
+        entry = {
+          saving: false,
+          inFlightValue: null,
+          pending: null,
+          listeners: new Set(),
+        };
+        sensitivitySaveQueues.set(field.id, entry);
+      }
+      entry.listeners.add(onStoreChange);
+      return () => {
+        const current = sensitivitySaveQueues.get(field.id);
+        if (!current) return;
+        current.listeners.delete(onStoreChange);
+        if (
+          !current.saving &&
+          !current.pending &&
+          current.listeners.size === 0
+        ) {
+          sensitivitySaveQueues.delete(field.id);
+        }
+      };
+    },
+    [field.id],
+  );
+  const queuedSensitivity = useSyncExternalStore(
+    subscribeQueue,
+    () => getQueuedSensitivity(field.id),
+    () => null,
+  );
 
   const sensitivity = getFieldSensitivity(field);
-  const activeSensitivity =
-    pendingSensitivity?.fieldId === field.id
-      ? pendingSensitivity.value
-      : sensitivity;
+  const activeSensitivity = queuedSensitivity ?? sensitivity;
   const suggestedReasons =
     activeSensitivity === "unclassified"
       ? suggestSensitivityReasons({ name: field.name, analysis })
@@ -169,42 +258,15 @@ export function ColumnInspector({
   if (sensitivityState === "likely") reason = suggestedReasons.join("; ");
   else if (activeSensitivity === "sensitive") reason = field.sensitivityReason;
 
-  // Serialize rapid keyboard/click changes so the latest choice is always
-  // persisted rather than dropped while an earlier save is still in flight.
+  // Serialize rapid keyboard/click changes per field id so the latest choice
+  // always wins, even across column switches that remount this inspector.
   const handleSensitivityChange = (next: FieldSensitivity) => {
     if (next === activeSensitivity) return;
-    const requestFieldId = field.id;
     const reasons =
       next === "sensitive" && sensitivityState === "likely"
         ? suggestedReasons
         : undefined;
-    setPendingSensitivity({ fieldId: requestFieldId, value: next });
-    queuedSensitivityRef.current = {
-      fieldId: requestFieldId,
-      value: next,
-      reasons,
-    };
-    if (savingSensitivityRef.current) return;
-    savingSensitivityRef.current = true;
-    void (async () => {
-      let lastFieldId = requestFieldId;
-      try {
-        while (queuedSensitivityRef.current) {
-          const req = queuedSensitivityRef.current;
-          queuedSensitivityRef.current = null;
-          if (req.fieldId !== fieldIdRef.current) continue;
-          lastFieldId = req.fieldId;
-          await onSetSensitivity(req.value, req.reasons);
-        }
-      } finally {
-        savingSensitivityRef.current = false;
-        if (mountedRef.current) {
-          setPendingSensitivity((cur) =>
-            cur && cur.fieldId === lastFieldId ? null : cur,
-          );
-        }
-      }
-    })();
+    enqueueSensitivitySave(field.id, next, reasons, onSetSensitivity);
   };
   const range = analysis ? describeRange(analysis) : null;
   const sourceColumn =
