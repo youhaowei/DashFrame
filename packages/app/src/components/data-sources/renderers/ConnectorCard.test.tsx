@@ -86,6 +86,33 @@ describe("ConnectorCard file input", () => {
     expect(onFileSelect).toHaveBeenCalledWith(first);
     expect(screen.queryByText("Drop one file at a time.")).toBeNull();
   });
+
+  it("rejects dropped files whose type does not match the connector accept filter", () => {
+    const onFileSelect = vi.fn();
+    const image = new File(["png"], "sales.png", { type: "image/png" });
+    const csv = new File(["a\n1"], "sales.csv", { type: "text/csv" });
+
+    render(
+      <ConnectorCard
+        connector={connector}
+        expanded
+        onFileSelect={onFileSelect}
+      />,
+    );
+
+    const dropzone = screen.getByLabelText("Select CSV file").closest("label")!;
+
+    fireEvent.drop(dropzone, { dataTransfer: { files: [image] } });
+    expect(onFileSelect).not.toHaveBeenCalled();
+    screen.getByText("Unsupported file type. Expected .csv.");
+
+    fireEvent.drop(dropzone, { dataTransfer: { files: [csv] } });
+    expect(onFileSelect).toHaveBeenCalledTimes(1);
+    expect(onFileSelect).toHaveBeenCalledWith(csv);
+    expect(
+      screen.queryByText("Unsupported file type. Expected .csv."),
+    ).toBeNull();
+  });
 });
 
 describe("ConnectorCard sign-in link", () => {

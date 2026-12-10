@@ -61,6 +61,24 @@ interface ConnectorCardProps {
  * </ConnectorCard>
  * ```
  */
+function matchesFileAccept(file: File, accept: string | undefined): boolean {
+  if (!accept) return true;
+  const tokens = accept
+    .split(",")
+    .map((token) => token.trim().toLowerCase())
+    .filter(Boolean);
+  if (tokens.length === 0) return true;
+  const fileName = file.name.toLowerCase();
+  const fileType = file.type.toLowerCase();
+  return tokens.some((token) => {
+    if (token.startsWith(".")) return fileName.endsWith(token);
+    if (token.endsWith("/*")) {
+      return fileType.startsWith(token.slice(0, -1));
+    }
+    return fileType === token;
+  });
+}
+
 export function ConnectorCard({
   connector,
   expanded = false,
@@ -155,8 +173,15 @@ export function ConnectorCard({
                   setDropError("Drop one file at a time.");
                   return;
                 }
+                const dropped = files[0]!;
+                if (!matchesFileAccept(dropped, fileConnector?.accept)) {
+                  setDropError(
+                    `Unsupported file type. Expected ${fileConnector?.accept}.`,
+                  );
+                  return;
+                }
                 setDropError(null);
-                onFileSelect?.(files[0]!);
+                onFileSelect?.(dropped);
               }}
               className={cn(
                 "flex cursor-pointer flex-col items-center justify-center gap-1 rounded-[var(--inner-radius)] border border-dashed px-6 py-7 text-center text-[13px] transition-colors duration-150 has-focus-visible:ring-2 has-focus-visible:ring-palette-primary motion-reduce:transition-none",

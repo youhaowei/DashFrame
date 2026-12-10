@@ -167,4 +167,59 @@ describe("ColumnInspector sensitivity control", () => {
     });
     expect(saved).toEqual(["cleared", "unclassified"]);
   });
+
+  it("keeps draining a newer choice after a rejecting save and falls back on final failure", async () => {
+    const user = userEvent.setup();
+    const pending: Array<{
+      value: FieldSensitivity;
+      resolve: () => void;
+      reject: (err: Error) => void;
+    }> = [];
+    const onSetSensitivity = vi.fn(
+      (value: FieldSensitivity) =>
+        new Promise<void>((resolve, reject) => {
+          pending.push({ value, resolve, reject });
+        }),
+    );
+
+    render(
+      <ColumnInspector
+        field={SENSITIVE_FIELD}
+        sampleValues={["a@example.com"]}
+        onRename={async () => true}
+        onSetSensitivity={onSetSensitivity}
+      />,
+    );
+
+    // Choose Safe, then queue Unclassified while Safe is in flight.
+    await user.click(screen.getByRole("radio", { name: "Safe" }));
+    await user.click(screen.getByRole("radio", { name: "Unclassified" }));
+    expect(pending.map((item) => item.value)).toEqual(["cleared"]);
+
+    // First save rejects; the queue must catch it and still drain Unclassified.
+    await act(async () => {
+      pending[0]!.reject(new Error("offline"));
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(pending.map((item) => item.value)).toEqual([
+        "cleared",
+        "unclassified",
+      ]);
+    });
+
+    // If the final save also rejects, the queue clears and the control snaps
+    // back to the saved server sensitivity ("Sensitive").
+    await act(async () => {
+      pending[1]!.reject(new Error("still offline"));
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(
+        screen
+          .getByRole("radio", { name: "Sensitive" })
+          .getAttribute("aria-checked"),
+      ).toBe("true");
+    });
+  });
 });

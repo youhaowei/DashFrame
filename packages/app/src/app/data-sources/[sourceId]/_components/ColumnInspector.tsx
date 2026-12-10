@@ -139,7 +139,12 @@ function enqueueSensitivitySave(
         entry.pending = null;
         entry.inFlightValue = req.value;
         notifySensitivityListeners(fieldId);
-        await req.save(req.value, req.reasons);
+        try {
+          await req.save(req.value, req.reasons);
+        } catch {
+          // Callers report save failures via toast; keep draining any newer
+          // queued decision so the control never stalls on an unsaved value.
+        }
       }
     } finally {
       entry.saving = false;
