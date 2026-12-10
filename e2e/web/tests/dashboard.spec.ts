@@ -11,7 +11,7 @@ test.describe("Reports", () => {
 
     // Navigate to reports
     await page
-      .getByRole("navigation", { name: "Primary navigation" })
+      .getByLabel("Primary navigation")
       .getByRole("link", { name: "Reports" })
       .click();
     await expect(page).toHaveURL(/\/dashboards/);
