@@ -8,6 +8,14 @@ import { getBreakpointFromWidth } from "react-grid-layout/build/responsiveUtils"
 
 const mocks = vi.hoisted(() => ({
   gridProps: null as Record<string, unknown> | null,
+  arrangeHandlers: new Map<
+    string,
+    (
+      itemId: string,
+      key: "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown",
+      resize: boolean,
+    ) => void
+  >(),
   updateItems: vi.fn(async () => {}),
 }));
 
@@ -23,16 +31,33 @@ vi.mock("@/data/host", () => ({
   useHostMutation: hostMutationMock(() => ({ mutateAsync: mocks.updateItems })),
 }));
 
-vi.mock("react-grid-layout", () => ({
-  WidthProvider: (Grid: unknown) => Grid,
-  Responsive: (props: Record<string, unknown>) => {
-    mocks.gridProps = props;
-    return <div>{props.children as React.ReactNode}</div>;
-  },
-}));
+vi.mock("react-grid-layout", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-grid-layout")>();
+  return {
+    ...actual,
+    WidthProvider: (Grid: unknown) => Grid,
+    Responsive: (props: Record<string, unknown>) => {
+      mocks.gridProps = props;
+      return <div>{props.children as React.ReactNode}</div>;
+    },
+  };
+});
 
 vi.mock("./DashboardItem", () => ({
-  DashboardItem: () => <div>item</div>,
+  DashboardItem: ({
+    item,
+    onArrangeByKey,
+  }: {
+    item: { id: string };
+    onArrangeByKey?: (
+      itemId: string,
+      key: "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown",
+      resize: boolean,
+    ) => void;
+  }) => {
+    if (onArrangeByKey) mocks.arrangeHandlers.set(item.id, onArrangeByKey);
+    return <div>item</div>;
+  },
 }));
 
 import {
@@ -70,7 +95,9 @@ const dashboard = {
 describe("DashboardGrid canonical layout persistence", () => {
   beforeEach(() => {
     mocks.gridProps = null;
-    mocks.updateItems.mockClear();
+    mocks.arrangeHandlers.clear();
+    mocks.updateItems.mockReset();
+    mocks.updateItems.mockResolvedValue(undefined);
   });
 
   it("ignores responsive projections and batches an intentional desktop edit", () => {
@@ -121,6 +148,38 @@ describe("DashboardGrid canonical layout persistence", () => {
         },
       ],
     });
+  });
+
+  it("accumulates rapid keyboard moves and resizes while earlier mutations are pending", () => {
+    mocks.updateItems.mockImplementation(() => new Promise(() => {}));
+    render(<DashboardGrid dashboard={dashboard} isEditable />);
+    const arrange = mocks.arrangeHandlers.get("first");
+    if (!arrange) throw new Error("Missing onArrange handler");
+
+    act(() => {
+      arrange("first", "ArrowRight", false);
+      arrange("first", "ArrowRight", false);
+      arrange("first", "ArrowDown", true);
+    });
+
+    expect(mocks.updateItems).toHaveBeenCalledTimes(3);
+    const updates = mocks.updateItems.mock.calls.map((call) => {
+      const arg = (
+        call as unknown as [
+          {
+            commands: Array<{
+              args: { itemId: string; updates: Record<string, number> };
+            }>;
+          },
+        ]
+      )[0];
+      return arg.commands.find((c) => c.args.itemId === "first")?.args.updates;
+    });
+    expect(updates).toEqual([
+      { x: 1, y: 0, width: 4, height: 4 },
+      { x: 2, y: 0, width: 4, height: 4 },
+      { x: 2, y: 0, width: 4, height: 5 },
+    ]);
   });
 });
 

@@ -37,6 +37,18 @@ describe("layoutHorizontalCategoryAxis", () => {
     expect(layout.margin).toBe(120);
     expect(layout.labelBudget).toBeLessThan(measure("x".repeat(80)));
   });
+
+  it("thins dense horizontal bar labels when rows pack tighter than text height", () => {
+    const values = Array.from({ length: 12 }, (_, i) => `Channel ${i}`);
+    const layout = layoutHorizontalCategoryAxis(values, 420, measure, {
+      values,
+      innerHeight: 56,
+      fontSize: 12,
+    });
+    expect(layout.ticks).toBeDefined();
+    expect(layout.ticks!.length).toBeGreaterThan(0);
+    expect(layout.ticks!.length).toBeLessThan(values.length);
+  });
 });
 
 describe("layoutVerticalCategoryAxis", () => {
@@ -111,6 +123,29 @@ describe("layoutVerticalCategoryAxis", () => {
       measure,
     });
     expect(result).toMatchObject({ margin: 44, title: true });
+  });
+
+  it("reserves the title line before sizing rotated ticks on a compact vertical bar chart", () => {
+    const labels = [
+      "Analytics Add-on",
+      "Enterprise Plan",
+      "Professional Services",
+      "Starter Plan",
+      "Support Contract",
+      "Team Seats",
+    ];
+    const result = layoutVerticalCategoryAxis(labels, labels, {
+      innerWidth: 360,
+      height: 160,
+      marginTop: 24,
+      fontSize: 12,
+      baseMargin: 28,
+      titleHeight: 16,
+      measure,
+    });
+    expect(result.title).toBe(true);
+    expect(result.rotate).toBe(-30);
+    expect(160 - 24 - result.margin).toBeGreaterThanOrEqual(48);
   });
 
   it("labels every k-th band when even vertical labels would overlap", () => {

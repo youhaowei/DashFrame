@@ -179,5 +179,6 @@ export function cellTitle(
   display: string,
 ): string {
   if (columnType !== "number" || typeof rawValue !== "number") return display;
+  if (Object.is(rawValue, -0)) return "-0";
   return String(rawValue);
 }

@@ -103,16 +103,32 @@ function widestLabel(labels: readonly string[], measure: MeasureText): number {
 /**
  * Horizontal bars: labels sit left of the plot. The margin grows with the
  * longest label up to 40% of the chart width; longer labels are truncated.
+ * When rows pack tighter than one line of text, only every k-th bar is
+ * labelled so horizontal labels do not stack on top of one another.
  */
 export function layoutHorizontalCategoryAxis(
   labels: readonly string[],
   width: number,
   measure: MeasureText,
+  vertical?: {
+    values: readonly unknown[];
+    innerHeight: number;
+    fontSize: number;
+  },
 ): CategoryAxisLayout {
   const widest = widestLabel(labels, measure);
   const cap = Math.max(40, Math.round(width * 0.4));
   const margin = Math.min(cap, Math.max(40, Math.ceil(widest) + LABEL_GAP));
-  return { margin, rotate: 0, labelBudget: margin - LABEL_GAP };
+  let ticks: unknown[] | undefined;
+  if (vertical && vertical.values.length > 1 && vertical.innerHeight > 0) {
+    const step = vertical.innerHeight / (vertical.values.length + 0.1);
+    const minStep = vertical.fontSize * 1.15;
+    if (step < minStep) {
+      const every = Math.max(2, Math.ceil(minStep / Math.max(1, step)));
+      ticks = vertical.values.filter((_, index) => index % every === 0);
+    }
+  }
+  return { margin, rotate: 0, labelBudget: margin - LABEL_GAP, ticks };
 }
 
 /** Plot height the marks keep before the category axis may take more. */
@@ -160,6 +176,10 @@ export function layoutVerticalCategoryAxis(
   const below = Math.max(0, height - marginTop);
   const room = Math.max(0, below - Math.min(MIN_PLOT_HEIGHT, below / 2));
   const base = Math.min(baseMargin, room);
+  // Reserve the axis title line before sizing rotated ticks so long category
+  // names shorten slightly rather than crowding out a nonredundant title.
+  const tickRoom =
+    titleHeight > 0 && room - titleHeight >= base ? room - titleHeight : room;
   const finish = (layout: CategoryAxisLayout): CategoryAxisLayout => {
     const margin = Math.min(room, layout.margin);
     const title = titleHeight > 0 && margin + titleHeight <= room;
@@ -189,7 +209,7 @@ export function layoutVerticalCategoryAxis(
       widest,
       ROTATED_LABEL_CAP,
       heightCap * 2,
-      (room - fontSize - LABEL_GAP) * 2,
+      (tickRoom - fontSize - LABEL_GAP) * 2,
     );
     if (budget >= shortest) {
       const margin = Math.ceil(budget * 0.5 + fontSize + LABEL_GAP);
@@ -206,7 +226,7 @@ export function layoutVerticalCategoryAxis(
     widest,
     ROTATED_LABEL_CAP,
     heightCap,
-    room - LABEL_GAP,
+    tickRoom - LABEL_GAP,
   );
   if (budget >= shortest) {
     const margin = Math.max(base, Math.ceil(budget + LABEL_GAP));

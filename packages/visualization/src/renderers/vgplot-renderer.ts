@@ -879,8 +879,17 @@ function applyCategoryAxisLayout(
 
   let budget: number;
   if (type === "barX") {
-    const layout = layoutHorizontalCategoryAxis(labels, width, measure);
+    const height = Number(instance.getAttribute("height")) || 400;
+    const marginTop = Number(instance.getAttribute("marginTop")) || 0;
+    const marginBottom =
+      Number(instance.getAttribute("marginBottom")) || BASE_MARGIN_BOTTOM;
+    const layout = layoutHorizontalCategoryAxis(labels, width, measure, {
+      values,
+      innerHeight: Math.max(0, height - marginTop - marginBottom),
+      fontSize,
+    });
     set("marginLeft", layout.margin);
+    set("yTicks", layout.ticks);
     budget = layout.labelBudget;
   } else {
     const marginRight = Number(instance.getAttribute("marginRight")) || 0;
@@ -980,14 +989,22 @@ export function titleTruncatedTicks(
   axis: "x" | "y",
   ticks: readonly CategoryTick[],
 ) {
-  // Plot skips empty labels, so drawn texts line up with the non-empty ticks.
-  const drawn = ticks.filter((tick) => tick && tick.short !== "");
+  // Plot may emit an empty <text> node for a blank category or omit it; match
+  // against the full formatted list first, then fall back to non-empty ticks.
+  const allTicks = ticks.filter((tick): tick is CategoryTick => Boolean(tick));
+  const nonEmptyTicks = allTicks.filter((tick) => tick.short !== "");
   const texts = root.querySelectorAll(
     `[aria-label="${axis}-axis tick label"] text`,
   );
-  if (texts.length !== drawn.length) return;
+  const matched =
+    texts.length === allTicks.length
+      ? allTicks
+      : texts.length === nonEmptyTicks.length
+        ? nonEmptyTicks
+        : null;
+  if (!matched) return;
   texts.forEach((text, index) => {
-    const tick = drawn[index]!;
+    const tick = matched[index]!;
     text.querySelector("title")?.remove();
     if (tick.short === tick.full || text.textContent !== tick.short) return;
     const title = document.createElementNS(

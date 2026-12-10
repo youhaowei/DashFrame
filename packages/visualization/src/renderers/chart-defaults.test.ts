@@ -362,19 +362,21 @@ it("fits horizontal-bar category labels and keeps each full label", async () => 
   );
 });
 
-it("titles each truncated tick with its own category when prefixes collide", async () => {
+it("titles each truncated tick with its own category when prefixes collide, even alongside a blank category", async () => {
   const rows = [
+    { category: "", value: 10 },
     { category: "Enterprise Plan Alpha Annual", value: 40 },
     { category: "Enterprise Plan Beta Annual", value: 30 },
   ];
   for (const type of ["barX", "barY"] as const) {
     const svg = await renderChart(rows, type, { width: 200 });
     const ticks = tickTexts(svg, type === "barX" ? "y" : "x");
-    const shown = ticks.map((text) => text.firstChild?.textContent);
-    expect(shown[0]).toMatch(/…$/);
+    const nonBlank = ticks.filter((text) => text.firstChild?.textContent);
+    expect(nonBlank).toHaveLength(2);
+    expect(nonBlank[0]!.firstChild?.textContent).toMatch(/…$/);
     expect(
-      ticks.map((text) => text.querySelector("title")?.textContent),
-    ).toEqual(rows.map((row) => row.category));
+      nonBlank.map((text) => text.querySelector("title")?.textContent),
+    ).toEqual(["Enterprise Plan Alpha Annual", "Enterprise Plan Beta Annual"]);
   }
 });
 

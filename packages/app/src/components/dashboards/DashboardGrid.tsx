@@ -12,7 +12,7 @@ import type {
 } from "@dashframe/types";
 import { cmd } from "@dashframe/types";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Responsive, WidthProvider, type Layout } from "react-grid-layout";
 import { toast } from "sonner";
 import { DashboardItem } from "./DashboardItem";
@@ -93,6 +93,23 @@ export function DashboardGrid({
     () => projectReportLayouts(dashboard.items),
     [dashboard.items],
   );
+  // Track the latest submitted canonical layout so rapid keyboard moves and
+  // resizes build on each other before the Convex subscription catches up.
+  const pendingLayoutRef = useRef<{
+    dashboardId: string;
+    layout: Layout[];
+  } | null>(null);
+  const pendingMutationsRef = useRef(0);
+
+  useEffect(() => {
+    if (
+      pendingLayoutRef.current?.dashboardId !== dashboard.id ||
+      pendingMutationsRef.current === 0
+    ) {
+      pendingLayoutRef.current = null;
+    }
+  }, [dashboard.id, dashboard.items]);
+
   // The author's layout is edited only at full width; narrower projections
   // are read-only, so they offer no drag or resize affordance.
   const canArrange = isEditable && activeBreakpoint === "lg";
@@ -100,15 +117,25 @@ export function DashboardGrid({
   const persistCanonicalLayout = useCallback(
     (currentLayout: Layout[]) => {
       if (!isEditable || activeBreakpoint !== "lg") return;
+      const previousLayout =
+        pendingLayoutRef.current?.dashboardId === dashboard.id
+          ? pendingLayoutRef.current.layout
+          : layouts.lg;
+      const prevById = new Map(previousLayout.map((item) => [item.i, item]));
       const layoutById = new Map(currentLayout.map((item) => [item.i, item]));
       const commands = dashboard.items.flatMap((item) => {
         const layoutItem = layoutById.get(item.id);
         if (!layoutItem) return [];
+        const prev = prevById.get(item.id);
+        const prevX = prev?.x ?? item.x;
+        const prevY = prev?.y ?? item.y;
+        const prevW = prev?.w ?? item.width;
+        const prevH = prev?.h ?? item.height;
         if (
-          item.x === layoutItem.x &&
-          item.y === layoutItem.y &&
-          item.width === layoutItem.w &&
-          item.height === layoutItem.h
+          prevX === layoutItem.x &&
+          prevY === layoutItem.y &&
+          prevW === layoutItem.w &&
+          prevH === layoutItem.h
         ) {
           return [];
         }
@@ -126,19 +153,50 @@ export function DashboardGrid({
         ];
       });
       if (commands.length > 0) {
-        commitBatch({ commands }).catch((error: unknown) => {
-          console.error("Failed to save dashboard layout:", error);
-          toast.error("Failed to save dashboard layout");
-        });
+        pendingLayoutRef.current = {
+          dashboardId: dashboard.id,
+          layout: currentLayout,
+        };
+        pendingMutationsRef.current += 1;
+        commitBatch({ commands }).then(
+          () => {
+            pendingMutationsRef.current = Math.max(
+              0,
+              pendingMutationsRef.current - 1,
+            );
+          },
+          (error: unknown) => {
+            pendingMutationsRef.current = Math.max(
+              0,
+              pendingMutationsRef.current - 1,
+            );
+            if (pendingMutationsRef.current === 0) {
+              pendingLayoutRef.current = null;
+            }
+            console.error("Failed to save dashboard layout:", error);
+            toast.error("Failed to save dashboard layout");
+          },
+        );
       }
     },
-    [activeBreakpoint, commitBatch, dashboard.id, dashboard.items, isEditable],
+    [
+      activeBreakpoint,
+      commitBatch,
+      dashboard.id,
+      dashboard.items,
+      isEditable,
+      layouts.lg,
+    ],
   );
 
   const arrangeByKey = useCallback(
     (itemId: string, key: ArrangeKey, resize: boolean) => {
+      const baseLayout =
+        pendingLayoutRef.current?.dashboardId === dashboard.id
+          ? pendingLayoutRef.current.layout
+          : layouts.lg;
       const next = arrangeByKeyboard(
-        layouts.lg,
+        baseLayout,
         itemId,
         key,
         resize,
@@ -146,7 +204,7 @@ export function DashboardGrid({
       );
       if (next) persistCanonicalLayout(next);
     },
-    [layouts.lg, persistCanonicalLayout],
+    [dashboard.id, layouts.lg, persistCanonicalLayout],
   );
 
   // Pre-compute effective overrides for every item.  Merges the item's own
