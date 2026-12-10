@@ -532,3 +532,21 @@ it("renders an explicitly black accent without replacing it with gray", async ()
     "#000000",
   );
 });
+
+it("preserves the left margin when a non-barX chart has nominal y values", async () => {
+  const svg = await renderChart(
+    [
+      {
+        category: 10 as unknown as string,
+        value: "Enterprise" as unknown as number,
+      },
+      {
+        category: 20 as unknown as string,
+        value: "Starter" as unknown as number,
+      },
+    ],
+    "dot",
+  );
+  const xRange = svg.scale("x")?.range as [number, number] | undefined;
+  expect(xRange?.[0]).toBeGreaterThanOrEqual(56);
+});

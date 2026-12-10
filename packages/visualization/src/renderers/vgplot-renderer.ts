@@ -830,6 +830,7 @@ function applyMeasureAxisMargin(
     column ? config.measureFormats?.[column] : undefined,
     stacked ? markColumn(instance, type, "x") : undefined,
   );
+  if (widest === 0) return current;
   const cap = Math.max(40, Math.round(width * 0.3));
   const marginLeft = Math.min(cap, Math.max(32, Math.ceil(widest) + 12));
   set("marginLeft", marginLeft);
