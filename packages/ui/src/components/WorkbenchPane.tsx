@@ -91,6 +91,14 @@ export function useWorkbenchPaneSections<const T extends string>(
     );
   }, []);
   const toggleAll = useCallback(() => {
+    if (allCollapsed) {
+      const firstId = ids[0];
+      if (firstId) {
+        sectionRefs.current[firstId]
+          ?.querySelector<HTMLButtonElement>("[data-workbench-section-trigger]")
+          ?.focus();
+      }
+    }
     setOpenSections((current) => {
       const shouldOpen = ids.every((id) => !current[id]);
       return Object.fromEntries(ids.map((id) => [id, shouldOpen])) as Record<
@@ -98,7 +106,7 @@ export function useWorkbenchPaneSections<const T extends string>(
         boolean
       >;
     });
-  }, [ids]);
+  }, [allCollapsed, ids]);
   const registerSection = useCallback(
     (id: T) => (node: HTMLDivElement | null) => {
       sectionRefs.current[id] = node;

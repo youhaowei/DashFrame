@@ -45,7 +45,7 @@ export type ArtifactCollectionProps = {
   surface?: CollectionSurface;
 };
 
-export type CollectionSurface = "panel" | "gallery";
+type CollectionSurface = "panel" | "gallery";
 
 const CollectionSurfaceContext = createContext<CollectionSurface>("panel");
 const useCollectionSurface = () => useContext(CollectionSurfaceContext);
