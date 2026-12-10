@@ -3,6 +3,10 @@ import { fieldIdToColumnAlias } from "@dashframe/engine";
 import { describe, expect, it } from "vite-plus/test";
 import { validateJoinSearch } from "@/routes/dashboards/$dashboardId_.join.$insightId.$tableId";
 import { joinTableConfigurationLink } from "@/components/visualizations/join-navigation";
+import {
+  buildJoinPreviewColumnConfigs,
+  buildJoinSourceColumnConfigs,
+} from "./join-preview-columns";
 
 import {
   buildJoinPreviewInsight,
@@ -145,5 +149,81 @@ describe("join preview definition", () => {
     expect(
       resolveJoinImmediateSourceInsight(derived, [upstream, derived]),
     ).toBe(upstream);
+  });
+});
+
+describe("join preview columns", () => {
+  const field = (id: string, tableId: UUID, name: string, type: string) =>
+    ({ id, tableId, name, columnName: name, type }) as Field;
+  const basePlan = field(
+    "20000000-0000-4000-8000-000000000001",
+    baseTableId,
+    "Plan",
+    "string",
+  );
+  const churned = field(
+    "20000000-0000-4000-8000-000000000002",
+    baseTableId,
+    "Churned",
+    "number",
+  );
+  const joinPlan = field(
+    "20000000-0000-4000-8000-000000000003",
+    joinTableId,
+    "Plan",
+    "string",
+  );
+  const opened = field(
+    "20000000-0000-4000-8000-000000000004",
+    joinTableId,
+    "OpenedDate",
+    "date",
+  );
+  const epoch = Date.UTC(2026, 9, 5);
+
+  it("labels source headers by field name and formats cells by type", () => {
+    const configs = buildJoinSourceColumnConfigs(
+      [{ ...opened, columnName: "opened_date" }, churned],
+      [{ name: "opened_date", type: "date" }, { name: "Churned" }],
+      opened.id,
+    );
+    const byId = new Map(configs.map((config) => [config.id, config]));
+
+    expect(byId.get("opened_date")).toMatchObject({
+      label: "OpenedDate",
+      highlight: true,
+    });
+    expect(byId.get("opened_date")?.format?.(epoch)).toBe("Oct 5, 2026");
+    expect(byId.get("opened_date")?.format?.(null)).toBe("—");
+    expect(byId.get("Churned")?.format?.(1)).toBe("1");
+    expect(byId.get("Churned")).not.toHaveProperty("highlight");
+  });
+
+  it("resolves result aliases to names and qualifies names both sides share", () => {
+    const alias = fieldIdToColumnAlias;
+    const configs = buildJoinPreviewColumnConfigs({
+      columns: [
+        { name: alias(basePlan.id), type: "string" },
+        { name: alias(churned.id), type: "number" },
+        { name: alias(joinPlan.id), type: "string" },
+        { name: `${alias(opened.id)}_j1`, type: "date" },
+      ],
+      baseFields: [basePlan, churned],
+      joinFields: [joinPlan, opened],
+      displayNames: { [alias(churned.id)]: alias(churned.id) },
+      leftSourceName: "support_tickets",
+      joinTableName: "saas_subscriptions",
+    });
+
+    expect(
+      configs.map(({ label, highlight }) => ({ label, highlight })),
+    ).toEqual([
+      { label: "Plan (support_tickets)", highlight: "base" },
+      { label: "Churned", highlight: "base" },
+      { label: "Plan (saas_subscriptions)", highlight: "join" },
+      { label: "OpenedDate", highlight: "join" },
+    ]);
+    expect(configs[1]?.format?.(0)).toBe("0");
+    expect(configs[3]?.format?.(epoch)).toBe("Oct 5, 2026");
   });
 });

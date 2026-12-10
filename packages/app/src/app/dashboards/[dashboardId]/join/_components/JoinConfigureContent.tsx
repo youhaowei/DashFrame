@@ -8,7 +8,6 @@ import {
   useInsightPagination,
 } from "@/hooks/useInsightPagination";
 import { api } from "@dashframe/convex-backend/api";
-import { fieldIdToColumnAlias } from "@dashframe/engine";
 import type {
   DataFrameRow,
   DataTable,
@@ -47,6 +46,10 @@ import {
   findExistingJoinsToTable,
   isExactDuplicateJoin,
 } from "./join-duplicate-guard";
+import {
+  buildJoinPreviewColumnConfigs,
+  buildJoinSourceColumnConfigs,
+} from "./join-preview-columns";
 import { runJoinSubmit } from "./join-preview-run";
 
 interface JoinConfigureContentProps {
@@ -73,6 +76,12 @@ interface JoinPreviewData {
 
 const PREVIEW_ROW_LIMIT = 50;
 type JoinType = "inner" | "left" | "right" | "outer";
+const JOIN_TYPE_ITEMS = [
+  { value: "inner", label: "Inner" },
+  { value: "left", label: "Left" },
+  { value: "right", label: "Right" },
+  { value: "outer", label: "Outer" },
+];
 
 export function buildJoinPreviewInsight(
   insight: Insight,
@@ -204,6 +213,7 @@ export default function JoinConfigureContent({
   const {
     fetchData: fetchBaseData,
     totalCount: baseTotalCount,
+    columns: baseColumns,
     isReady: isBaseReady,
   } = useDataFramePagination(baseTable?.dataFrameId);
   const sourceInsightPreview = useInsightPagination({
@@ -219,12 +229,16 @@ export default function JoinConfigureContent({
   const isLeftReady = immediateSourceInsight
     ? sourceInsightPreview.isReady
     : isBaseReady;
+  const leftColumns = immediateSourceInsight
+    ? sourceInsightPreview.columns
+    : baseColumns;
   const leftSourceName =
     immediateSourceInsight?.name ?? baseTable?.name ?? "Source";
 
   const {
     fetchData: fetchJoinData,
     totalCount: joinTotalCount,
+    columns: joinColumns,
     isReady: isJoinReady,
   } = useDataFramePagination(joinTable?.dataFrameId);
 
@@ -331,45 +345,48 @@ export default function JoinConfigureContent({
     toConfigType,
   ]);
 
-  // Column configs for highlighting selected columns in source tables
-  const baseColumnConfigs = useMemo((): VirtualTableColumnConfig[] => {
-    const leftField = baseFields.find((f) => f.id === leftFieldId);
-    if (!leftField) return [];
-    return [{ id: leftField.columnName ?? leftField.name, highlight: true }];
-  }, [baseFields, leftFieldId]);
+  // Source previews: readable headers, formatted cells, selected key highlighted
+  const baseColumnConfigs = useMemo(
+    () => buildJoinSourceColumnConfigs(baseFields, leftColumns, leftFieldId),
+    [baseFields, leftColumns, leftFieldId],
+  );
 
-  const joinColumnConfigs = useMemo((): VirtualTableColumnConfig[] => {
-    const rightField = joinFields.find((f) => f.id === rightFieldId);
-    if (!rightField) return [];
-    return [{ id: rightField.columnName ?? rightField.name, highlight: true }];
-  }, [joinFields, rightFieldId]);
+  const joinColumnConfigs = useMemo(
+    () => buildJoinSourceColumnConfigs(joinFields, joinColumns, rightFieldId),
+    [joinFields, joinColumns, rightFieldId],
+  );
 
-  // Column configs for the preview result - highlight base vs join columns
-  const previewColumnConfigs = useMemo((): VirtualTableColumnConfig[] => {
-    if (!previewResult?.columns) return [];
-    const baseAliases = new Set(
-      baseFields.map((field) => fieldIdToColumnAlias(field.id)),
-    );
-    const joinAliases = joinFields.map((field) =>
-      fieldIdToColumnAlias(field.id),
-    );
-    const configs: VirtualTableColumnConfig[] = [];
-    for (const column of previewResult.columns) {
-      if (baseAliases.has(column.name)) {
-        configs.push({ id: column.name, highlight: "base" });
-        continue;
-      }
-      if (
-        joinAliases.some(
-          (alias) =>
-            column.name === alias || column.name.startsWith(`${alias}_j`),
-        )
-      ) {
-        configs.push({ id: column.name, highlight: "join" });
-      }
-    }
-    return configs;
-  }, [baseFields, joinFields, previewResult]);
+  // Preview result: field names for SQL aliases, base vs join highlights
+  const previewColumnConfigs = useMemo(
+    () =>
+      previewResult
+        ? buildJoinPreviewColumnConfigs({
+            columns: previewResult.columns,
+            baseFields,
+            joinFields,
+            displayNames: preview.columnDisplayNames,
+            leftSourceName,
+            joinTableName: joinTable?.name ?? "Join table",
+          })
+        : [],
+    [
+      baseFields,
+      joinFields,
+      joinTable?.name,
+      leftSourceName,
+      preview.columnDisplayNames,
+      previewResult,
+    ],
+  );
+
+  const leftFieldItems = useMemo(
+    () => baseFields.map((field) => ({ value: field.id, label: field.name })),
+    [baseFields],
+  );
+  const rightFieldItems = useMemo(
+    () => joinFields.map((field) => ({ value: field.id, label: field.name })),
+    [joinFields],
+  );
 
   type SuggestionRow = {
     leftField: (typeof baseFields)[0];
@@ -718,6 +735,7 @@ export default function JoinConfigureContent({
                   <div className="space-y-2">
                     <Label htmlFor="left-column">Left source column</Label>
                     <Select
+                      items={leftFieldItems}
                       value={leftFieldId ?? ""}
                       onValueChange={(value) => setLeftFieldId(value || null)}
                     >
@@ -740,6 +758,7 @@ export default function JoinConfigureContent({
                   <div className="space-y-2">
                     <Label htmlFor="right-column">Join table column</Label>
                     <Select
+                      items={rightFieldItems}
                       value={rightFieldId ?? ""}
                       onValueChange={(value) => setRightFieldId(value || null)}
                     >
@@ -763,6 +782,7 @@ export default function JoinConfigureContent({
                 <div className="space-y-2">
                   <Label htmlFor="join-type">Join type</Label>
                   <Select
+                    items={JOIN_TYPE_ITEMS}
                     value={joinType}
                     onValueChange={(value) =>
                       setJoinType(value as "inner" | "left" | "right" | "outer")
