@@ -29,14 +29,11 @@ import {
   useReportChartTabs,
   type ChartTab,
 } from "@/lib/reports/chart-tabs";
-import {
-  indexReportContents,
-  resolveReportContents,
-} from "@/lib/reports/report-contents";
 import { useWebMCPPageStore } from "@/lib/stores/webmcp-page-store";
 import { api } from "@dashframe/convex-backend/api";
 import {
   cmd,
+  type DashboardItem,
   type DashboardItemType,
   type InsightFilter,
   type UUID,
@@ -84,11 +81,17 @@ const REPORT_TAB_ID = "report";
 const REPORT_PANEL_ID = "report-panel";
 const NO_CHART_TABS: ChartTab[] = [];
 
-function formatReportContentsCount(
-  questionCount: number,
-  savedViewCount: number,
+/** "3 charts · 1 note": what the report holds, in the words its tiles use. */
+export function formatReportContentsCount(
+  items: readonly Pick<DashboardItem, "type">[],
 ): string {
-  return `${questionCount} question${questionCount === 1 ? "" : "s"} · ${savedViewCount} saved view${savedViewCount === 1 ? "" : "s"}`;
+  const charts = items.filter((item) => item.type === "visualization").length;
+  const notes = items.length - charts;
+  const parts = [
+    charts > 0 && `${charts} chart${charts === 1 ? "" : "s"}`,
+    notes > 0 && `${notes} note${notes === 1 ? "" : "s"}`,
+  ].filter(Boolean);
+  return parts.join(" · ");
 }
 
 export default function DashboardDetailContent({
@@ -129,13 +132,6 @@ export default function DashboardDetailContent({
   const dashboard = useMemo(
     () => dashboards.find((d) => d.id === dashboardId),
     [dashboards, dashboardId],
-  );
-  const reportContents = useMemo(
-    () =>
-      dashboard
-        ? resolveReportContents(dashboard, indexReportContents(visualizations))
-        : { savedViews: [], questionIds: [] },
-    [dashboard, visualizations],
   );
   const questionMetadataAvailable = !insightsLoading && !insightsLoadError;
   useAppBreadcrumbs(
@@ -488,15 +484,13 @@ export default function DashboardDetailContent({
               // the server's position validator.
               y: reportBottom(dashboard.items),
               width: type === "visualization" ? 6 : 4,
-              height: type === "visualization" ? 6 : 4,
+              height: type === "visualization" ? 6 : 3,
               visualizationId:
                 type === "visualization"
                   ? (visualizationId as UUID)
                   : undefined,
-              content:
-                type === "markdown"
-                  ? "## New Text Widget\n\nEdit this text..."
-                  : undefined,
+              // A new note starts empty; its tile offers to write it.
+              content: type === "markdown" ? "" : undefined,
             },
           }),
         ],
@@ -576,10 +570,7 @@ export default function DashboardDetailContent({
         description={
           dashboard.items.length === 0
             ? "Nothing on it yet"
-            : formatReportContentsCount(
-                reportContents.questionIds.length,
-                reportContents.savedViews.length,
-              )
+            : formatReportContentsCount(dashboard.items)
         }
         actions={
           <>
@@ -591,7 +582,7 @@ export default function DashboardDetailContent({
               />
             ) : (
               <Button
-                variant="outline"
+                variant="ghost"
                 icon={EditIcon}
                 label="Edit report"
                 onClick={() => setIsEditable(true)}
@@ -610,7 +601,7 @@ export default function DashboardDetailContent({
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
-                  <Button color="secondary" icon={PlusIcon} label="Add item" />
+                  <Button variant="outline" icon={PlusIcon} label="Add item" />
                 }
               />
               <DropdownMenuContent align="end">
@@ -627,7 +618,7 @@ export default function DashboardDetailContent({
                   onClick={() => void addItem("markdown")}
                 >
                   <FileIcon className="mr-2 h-4 w-4" />
-                  Text
+                  Note
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -647,7 +638,7 @@ export default function DashboardDetailContent({
 
       {/* The report is the grid. An empty report is one invitation, not a
           set of zero counts. */}
-      <div className="flex-1 overflow-y-auto bg-neutral-bg-muted/10 p-6">
+      <div className="flex-1 overflow-y-auto px-2.5 pt-1 pb-6">
         {dashboard.items.length === 0 ? (
           <div className="flex h-full items-center justify-center">
             <ArtifactEmptyState

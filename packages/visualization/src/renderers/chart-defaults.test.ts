@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { createAPIContext } from "@uwdata/vgplot";
 import type { Plot } from "@observablehq/plot";
 import type { ChartConfig } from "../chart-renderers";
-import { createVgplotRenderer } from "./vgplot-renderer";
+import { createVgplotRenderer, MAX_BAR_THICKNESS } from "./vgplot-renderer";
 
 type Row = { category: string; value: number | null; series?: string };
 type ChartType = "barY" | "barX" | "line";
@@ -226,8 +226,8 @@ describe.each(["barY", "barX"] as const)("%s chart defaults", (type) => {
         for (const rect of rectangles) {
           const thickness = type === "barX" ? rect.height : rect.width;
           expect(thickness).toBeGreaterThan(0);
-          expect(thickness).toBeLessThanOrEqual(48.001);
-          if (count <= 2) expect(thickness).toBeCloseTo(48);
+          expect(thickness).toBeLessThanOrEqual(MAX_BAR_THICKNESS + 0.001);
+          if (count <= 2) expect(thickness).toBeCloseTo(MAX_BAR_THICKNESS);
           expect(rect.x).toBeGreaterThanOrEqual(0);
           expect(rect.x + rect.width).toBeLessThanOrEqual(width);
         }
@@ -297,6 +297,167 @@ describe.each(["barY", "barX"] as const)("%s chart defaults", (type) => {
     expect(total).toBeCloseTo(Math.abs(metric.apply!(30) - metric.apply!(0)));
     expect(shapes.every((node) => node.tagName === "rect")).toBe(true);
   });
+});
+
+// Where Plot draws axis text: translate(x,y) on the text and its group.
+function position(node: Element | null) {
+  let x = 0;
+  let y = 0;
+  for (let el = node; el && el.tagName !== "svg"; el = el.parentElement) {
+    const match = /translate\(([-\d.]+),\s*([-\d.]+)\)/.exec(
+      el.getAttribute("transform") ?? "",
+    );
+    if (match) {
+      x += Number(match[1]);
+      y += Number(match[2]);
+    }
+    x += length(el.getAttribute("x"));
+    y += length(el.getAttribute("y"));
+  }
+  return { x, y };
+}
+
+// Plot offsets tick text by "0.71em"; the charts here use a 12px font.
+function length(value: string | null) {
+  if (!value) return 0;
+  return parseFloat(value) * (value.endsWith("em") ? 12 : 1);
+}
+
+const tickTexts = (svg: SVGSVGElement, axis: "x" | "y") => [
+  ...svg.querySelectorAll(`[aria-label="${axis}-axis tick label"] text`),
+];
+
+it("fits horizontal-bar category labels and keeps each full label", async () => {
+  const rows = [
+    { category: "Marketplace", value: 40 },
+    { category: "Direct", value: 30 },
+    {
+      category: "A partner channel name far longer than any axis can hold",
+      value: 10,
+    },
+  ];
+  const svg = await renderChart(rows, "barX", {
+    width: 480,
+    title: "Revenue by channel",
+    encoding: {
+      x: "value",
+      y: "category",
+      xLabel: "Revenue",
+      yLabel: "channel",
+    },
+  });
+  const ticks = tickTexts(svg, "y");
+  const labels = ticks.map((text) => text.firstChild?.textContent);
+  expect(labels.slice(0, 2)).toEqual(["Marketplace", "Direct"]);
+  // The long label is shortened to the 40% cap and keeps its full text.
+  expect(labels[2]).toMatch(/…$/);
+  expect(ticks[2]!.querySelector("title")?.textContent).toBe(rows[2]!.category);
+  const marginLeft = Math.min(...bars(svg).map((rect) => bounds(rect).x));
+  expect(marginLeft).toBeLessThanOrEqual(480 * 0.4 + 0.001);
+  expect(marginLeft).toBeGreaterThan(12 + "Marketplace".length * 12 * 0.6);
+  // "Revenue by channel" already names the category field.
+  expect(svg.querySelector('[aria-label="y-axis label"]')).toBeNull();
+  expect(svg.querySelector('[aria-label="x-axis label"]')?.textContent).toBe(
+    "Revenue",
+  );
+});
+
+it("titles each truncated tick with its own category when prefixes collide, even alongside a blank category", async () => {
+  const rows = [
+    { category: "", value: 10 },
+    { category: "Enterprise Plan Alpha Annual", value: 40 },
+    { category: "Enterprise Plan Beta Annual", value: 30 },
+  ];
+  for (const type of ["barX", "barY"] as const) {
+    const svg = await renderChart(rows, type, { width: 200 });
+    const ticks = tickTexts(svg, type === "barX" ? "y" : "x");
+    const nonBlank = ticks.filter((text) => text.firstChild?.textContent);
+    expect(nonBlank).toHaveLength(2);
+    expect(nonBlank[0]!.firstChild?.textContent).toMatch(/…$/);
+    expect(
+      nonBlank.map((text) => text.querySelector("title")?.textContent),
+    ).toEqual(["Enterprise Plan Alpha Annual", "Enterprise Plan Beta Annual"]);
+  }
+});
+
+describe("category axis titles", () => {
+  const rows = [
+    { category: "Laptop", value: 420 },
+    { category: "Keyboard", value: 150 },
+  ];
+
+  it("keeps the horizontal-bar category title level above the ticks", async () => {
+    const svg = await renderChart(rows, "barX", {
+      title: "Q4 review",
+      encoding: { x: "value", y: "category", yLabel: "Product" },
+    });
+    const label = svg.querySelector('[aria-label="y-axis label"] text');
+    expect(label?.textContent).toBe("Product");
+    // Level, not rotated into the tick column, and clear of the first tick.
+    expect(label?.closest("[transform*=rotate]")).toBeNull();
+    const labelY = position(label).y;
+    const firstTickY = Math.min(
+      ...tickTexts(svg, "y").map((text) => position(text).y),
+    );
+    expect(labelY + 12).toBeLessThan(firstTickY);
+  });
+
+  it.each([
+    ["Q4 review", "Product"],
+    ["Revenue by product", null],
+  ])("titles a vertical-bar category axis for %s", async (title, expected) => {
+    const svg = await renderChart(rows, "barY", {
+      title,
+      encoding: { x: "category", y: "value", xLabel: "Product" },
+    });
+    const label = svg.querySelector('[aria-label="x-axis label"] text');
+    expect(label?.textContent ?? null).toBe(expected);
+    if (label) {
+      const labelY = position(label).y;
+      for (const tick of tickTexts(svg, "x")) {
+        expect(position(tick).y + 12).toBeLessThan(labelY);
+      }
+      expect(labelY).toBeLessThanOrEqual(360);
+    }
+  });
+
+  it.each([
+    [undefined, "Units"],
+    ["quantitative" as const, "Units"],
+    ["temporal" as const, null],
+  ])("titles a line x axis of type %s", async (xType, expected) => {
+    const svg = await renderChart(
+      [
+        { category: 1 as unknown as string, value: 10 },
+        { category: 2 as unknown as string, value: 20 },
+      ],
+      "line",
+      {
+        title: "Units vs revenue",
+        encoding: { x: "category", y: "value", xLabel: "Units", xType },
+      },
+    );
+    expect(
+      svg.querySelector('[aria-label="x-axis label"]')?.textContent ?? null,
+    ).toBe(expected);
+  });
+});
+
+it("keeps marks tall when rotated labels meet a short chart with a legend", async () => {
+  const rows = Array.from({ length: 12 }, (_, i) => ({
+    category: `Long product name ${i}`,
+    value: 10 + i,
+    series: i % 2 ? "Direct" : "Partner",
+  }));
+  const svg = await renderChart(rows, "barY", {
+    height: 110,
+    title: "Q4 review",
+    encoding: { x: "category", y: "value", color: "series", xLabel: "Product" },
+  });
+  expect(Number(svg.getAttribute("height"))).toBe(74);
+  const [bottom, top] = svg.scale("y")!.range as [number, number];
+  expect(bottom - top).toBeGreaterThanOrEqual(24);
+  expect(bars(svg).some((bar) => bounds(bar).height > 0)).toBe(true);
 });
 
 it("keeps previews axis-free and honors typography theme overrides", async () => {
@@ -370,4 +531,22 @@ it("renders an explicitly black accent without replacing it with gray", async ()
   expect(svg.querySelector('[aria-label="bar"]')?.getAttribute("fill")).toBe(
     "#000000",
   );
+});
+
+it("preserves the left margin when a non-barX chart has nominal y values", async () => {
+  const svg = await renderChart(
+    [
+      {
+        category: 10 as unknown as string,
+        value: "Enterprise" as unknown as number,
+      },
+      {
+        category: 20 as unknown as string,
+        value: "Starter" as unknown as number,
+      },
+    ],
+    "dot",
+  );
+  const xRange = svg.scale("x")?.range as [number, number] | undefined;
+  expect(xRange?.[0]).toBeGreaterThanOrEqual(56);
 });

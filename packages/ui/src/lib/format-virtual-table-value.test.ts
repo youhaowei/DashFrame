@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import { defaultFormatValue } from "./format-virtual-table-value";
+import { cellTitle, defaultFormatValue } from "./format-virtual-table-value";
 
 // Date-only values must keep their calendar day in a zone behind UTC, so the
 // assertions below are only meaningful with the zone pinned. Restore the
@@ -169,4 +169,20 @@ describe("defaultFormatValue", () => {
   it("continues to format numbers", () => {
     expect(defaultFormatValue(1.5, "number")).toBe("1.5");
   });
+});
+
+describe("cellTitle", () => {
+  it.each([
+    ["number", 42153.04999999998, "42153.05", "42153.04999999998"],
+    ["number", -0, "0", "-0"],
+    ["number", 1234.5, "$1,234.50", "1234.5"],
+    ["number", 409.95, "409.95", "409.95"],
+    ["date", 1735689600000, "Jan 1, 2025", "Jan 1, 2025"],
+    ["string", "abc", "abc", "abc"],
+  ] as const)(
+    "a %s cell of %s shown as %s hovers %s",
+    (type, raw, display, title) => {
+      expect(cellTitle(type, raw, display)).toBe(title);
+    },
+  );
 });

@@ -6,15 +6,20 @@ import {
   type DashboardItemOverrides,
   type DashboardItem as DashboardItemType,
   cmd,
+  restoreDashboardItemCommand,
   type UUID,
 } from "@dashframe/types";
 import { groupHoverAndFocusWithinReveal } from "@dashframe/ui";
 
-import { Button, cn, Surface } from "@wystack/ui-react";
+import { Button, cn } from "@wystack/ui-react";
 import { DeleteIcon, DragHandleIcon, EditIcon } from "@wystack/ui-react/icons";
 import { useState } from "react";
 import { toast } from "sonner";
 import { PutTileChartOnShelfButton } from "@/components/shelf/sources";
+import {
+  ARRANGE_KEYS,
+  type ArrangeKey,
+} from "@/lib/dashboards/keyboard-arrange";
 import { MarkdownWidget } from "./MarkdownWidget";
 import { OverridePopover } from "./OverridePopover";
 
@@ -36,6 +41,16 @@ interface DashboardItemProps {
   controls?: DashboardControl[];
   /** Opens the tile's chart for editing, as a tab in the report. */
   onEditChart?: (visualizationId: string) => void;
+  /**
+   * The grid lets this tile move and resize now. False while the report is
+   * read-only or the window is too narrow for the author's layout.
+   */
+  canArrange?: boolean;
+  /**
+   * Moves the tile one step (or resizes it, with Shift) from its handle by
+   * keyboard, so arranging a report does not need a pointer.
+   */
+  onArrangeByKey?: (itemId: string, key: ArrangeKey, resize: boolean) => void;
   className?: string;
   // Props passed by react-grid-layout
   style?: React.CSSProperties;
@@ -44,6 +59,8 @@ interface DashboardItemProps {
   onTouchEnd?: React.TouchEventHandler;
 }
 
+const toolButton = "h-6 w-6 text-neutral-fg-subtle hover:text-neutral-fg";
+
 export function DashboardItem({
   item,
   dashboardId,
@@ -51,6 +68,8 @@ export function DashboardItem({
   effectiveOverrides,
   controls = [],
   onEditChart,
+  canArrange = isEditable,
+  onArrangeByKey,
   className,
   style,
   onMouseDown,
@@ -63,18 +82,42 @@ export function DashboardItem({
   const [isSavingContent, setIsSavingContent] = useState(false);
 
   const handleRemove = async () => {
+    // Snapshot the tile before it leaves the report, so Undo restores it.
+    const removed = item;
     try {
       await commitBatch({
         commands: [
           cmd("RemoveDashboardItem", {
             dashboardId: dashboardId as UUID,
-            itemId: item.id,
+            itemId: removed.id,
           }),
         ],
       });
     } catch {
-      toast.error("Couldn't remove the widget");
+      toast.error("Couldn't remove the item");
+      return;
     }
+    // One restore at a time: a second click while it runs, or after it
+    // landed, does nothing. A failed restore offers Retry, since the toast
+    // that held Undo has closed.
+    let restoring = false;
+    const restore = () => {
+      if (restoring) return;
+      restoring = true;
+      commitBatch({
+        commands: [restoreDashboardItemCommand(dashboardId, removed)],
+      }).catch(() => {
+        restoring = false;
+        toast.error("Couldn't restore the item", {
+          duration: Infinity,
+          action: { label: "Retry", onClick: restore },
+        });
+      });
+    };
+    toast(removed.type === "markdown" ? "Note removed" : "Chart removed", {
+      duration: 5000,
+      action: { label: "Undo", onClick: restore },
+    });
   };
 
   const handleSaveContent = async (content: string) => {
@@ -91,7 +134,7 @@ export function DashboardItem({
       });
     } catch {
       // Keep the editor open on failure so the user's text isn't lost.
-      toast.error("Couldn't save the widget");
+      toast.error("Couldn't save the note");
       return;
     } finally {
       setIsSavingContent(false);
@@ -102,63 +145,84 @@ export function DashboardItem({
   return (
     <div
       data-dashframe-widget-id={item.id}
-      className={cn("group relative h-full w-full", className)}
+      className={cn(
+        // A calm tonal tile on the report panel: no border box, no shadow.
+        "group relative flex h-full w-full flex-col overflow-hidden rounded-lg bg-neutral-bg-subtle shadow-[0_0_0_0.5px_var(--neutral-border-subtle)]",
+        className,
+      )}
       style={style}
       onMouseDown={onMouseDown}
       onMouseUp={onMouseUp}
       onTouchEnd={onTouchEnd}
       {...props}
     >
-      {/* Action header - tucked under the container's rounded corners, visible on hover or focus within */}
-      {isEditable && (
+      {/* Tile actions: a small ghost toolbar inside the tile's top corner,
+          shown on hover or keyboard focus. */}
+      {isEditable && !isEditingContent && (
         <div
           className={cn(
-            "grid-drag-handle absolute -top-8 right-0 left-0 z-0 flex h-12 cursor-move items-center justify-between rounded-t-lg bg-neutral-bg-muted px-2 pt-4 pb-8 transition-all hover:bg-neutral-bg-muted/80",
+            "absolute top-2 right-2 z-20 flex items-center gap-0.5 rounded-md bg-neutral-bg-subtle/95 p-0.5",
             groupHoverAndFocusWithinReveal,
           )}
         >
-          {/* Drag Handle Indicator */}
-          <div className="flex items-center gap-2 text-neutral-fg-subtle/60">
-            <DragHandleIcon className="h-4 w-4" />
-          </div>
-
-          {/* Actions */}
+          {canArrange && (
+            <button
+              type="button"
+              className="grid-drag-handle flex h-6 w-6 cursor-move items-center justify-center rounded text-neutral-fg-subtle hover:bg-neutral-bg-muted hover:text-neutral-fg focus-visible:ring-2 focus-visible:ring-palette-primary focus-visible:outline-none"
+              title="Drag to move. Arrow keys move; Shift+arrow keys resize."
+              aria-label="Move or resize item"
+              aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight"
+              onKeyDown={(event) => {
+                if (!onArrangeByKey || !ARRANGE_KEYS.includes(event.key))
+                  return;
+                event.preventDefault();
+                onArrangeByKey(
+                  item.id,
+                  event.key as ArrangeKey,
+                  event.shiftKey,
+                );
+              }}
+            >
+              <DragHandleIcon className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
+          {/* Presses on the actions must not start a grid drag. */}
           <div
-            className="flex items-center gap-1"
+            className="flex items-center gap-0.5"
             onMouseDown={(e) => e.stopPropagation()}
           >
             {item.type === "markdown" && (
               <Button
-                label="Edit content"
+                label="Edit note"
+                icon={EditIcon}
+                iconOnly
                 variant="ghost"
                 size="sm"
-                className="h-6 w-6 hover:bg-neutral-bg/80"
+                className={toolButton}
                 onClick={() => setIsEditingContent(true)}
-              >
-                <EditIcon className="h-3.5 w-3.5" />
-              </Button>
+              />
             )}
             {item.type === "visualization" &&
               item.visualizationId &&
               onEditChart && (
                 <Button
                   label="Edit chart"
+                  icon={EditIcon}
+                  iconOnly
                   variant="ghost"
                   size="sm"
-                  className="h-6 w-6 hover:bg-neutral-bg/80"
+                  className={toolButton}
                   onClick={() => onEditChart(item.visualizationId!)}
-                >
-                  <EditIcon className="h-3.5 w-3.5" />
-                </Button>
+                />
               )}
             {item.type === "visualization" && item.visualizationId && (
               <PutTileChartOnShelfButton
                 visualizationId={item.visualizationId}
-                className="h-6 w-6 hover:bg-neutral-bg/80"
+                className={toolButton}
               />
             )}
             {/* Tile overrides sit with the other tile actions. Editors only:
-                the commands behind them persist, which viewers may not do. */}
+              the commands behind them persist, which viewers may not do. */}
             {item.type === "visualization" && (
               <OverridePopover
                 item={item}
@@ -170,41 +234,39 @@ export function DashboardItem({
             )}
             <Button
               label="Remove item"
+              icon={DeleteIcon}
+              iconOnly
               variant="ghost"
               size="sm"
-              className="h-6 w-6 text-palette-danger hover:bg-palette-danger/10 hover:text-palette-danger"
+              className="h-6 w-6 text-neutral-fg-subtle hover:bg-palette-danger/10 hover:text-palette-danger"
               onClick={handleRemove}
-            >
-              <DeleteIcon className="h-3.5 w-3.5" />
-            </Button>
+            />
           </div>
         </div>
       )}
 
-      <Surface
-        elevation="raised"
-        className="relative z-10 flex h-full flex-col overflow-hidden"
-      >
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          {item.type === "markdown" ? (
-            <MarkdownWidget
-              content={item.content || ""}
-              isEditing={isEditingContent}
-              onSave={handleSaveContent}
-              onCancel={() => setIsEditingContent(false)}
-              isSaving={isSavingContent}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        {item.type === "markdown" ? (
+          <MarkdownWidget
+            content={item.content || ""}
+            isEditing={isEditingContent}
+            onSave={handleSaveContent}
+            onCancel={() => setIsEditingContent(false)}
+            isSaving={isSavingContent}
+            onStartEditing={
+              isEditable ? () => setIsEditingContent(true) : undefined
+            }
+          />
+        ) : (
+          <div className="h-full w-full">
+            <VisualizationDisplay
+              visualizationId={item.visualizationId}
+              overrides={effectiveOverrides ?? item.overrides}
+              reportId={dashboardId}
             />
-          ) : (
-            <div className="h-full w-full">
-              <VisualizationDisplay
-                visualizationId={item.visualizationId}
-                overrides={effectiveOverrides ?? item.overrides}
-                reportId={dashboardId}
-              />
-            </div>
-          )}
-        </div>
-      </Surface>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

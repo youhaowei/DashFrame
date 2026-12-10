@@ -1,5 +1,6 @@
 import { fieldIdToColumnAlias, metricIdToColumnAlias } from "@dashframe/engine";
 import type { Insight, InsightSort } from "@dashframe/types";
+import { formatDateGrainLabel } from "./date-grain-label";
 
 export interface PivotSortOption {
   field: string;
@@ -41,14 +42,11 @@ export function buildPivotSortOptions(
           ...pivotValues.map(({ fieldId, value }) => {
             const grain = insight.reporting?.dateGrains?.[fieldId];
             if (value === null) return "(empty)";
-            if (typeof value === "string" && grain) {
-              if (grain === "month") return value.slice(0, 7);
-              if (grain === "year") return value.slice(0, 4);
-              if (grain === "quarter")
-                return `${value.slice(0, 4)} Q${Math.floor(new Date(value).getUTCMonth() / 3) + 1}`;
-              return value.slice(0, 10);
-            }
-            return String(value);
+            const bucket =
+              typeof value === "string" && grain
+                ? formatDateGrainLabel(value, grain)
+                : null;
+            return bucket ?? String(value);
           }),
         ].join(" · "),
         pivotValues,

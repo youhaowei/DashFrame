@@ -31,12 +31,26 @@ import type { RenderFunction } from "@observablehq/plot";
 import "./chart-styles.css";
 import { quoteIdentifier, formatMeasureValue } from "@dashframe/engine";
 import { chartTypeDraws } from "@dashframe/types";
-import type { ChartEncoding, VisualizationType } from "@dashframe/types";
+import type {
+  AxisType,
+  ChannelTransform,
+  ChartEncoding,
+  MeasureFormat,
+  VisualizationType,
+} from "@dashframe/types";
 import type {
   ChartCleanup,
   ChartConfig,
   ChartRenderer,
 } from "../chart-renderers";
+import {
+  createTextMeasurer,
+  layoutHorizontalCategoryAxis,
+  layoutVerticalCategoryAxis,
+  maxOf,
+  truncateToWidth,
+  type MeasureText,
+} from "./category-axis-layout";
 
 /**
  * vgplot API type from dynamic import.
@@ -303,6 +317,9 @@ function normalizeCollapsedBarScale(
   }
 }
 
+/** Thickest bar a sparse chart draws, in pixels. */
+export const MAX_BAR_THICKNESS = 28;
+
 function barRenderTransform(
   isHorizontal: boolean,
   isStacked: boolean,
@@ -324,8 +341,9 @@ function barRenderTransform(
       return next(args[0], args[1], values, dimensions, context);
     }
     const bandwidth = Number(scale.bandwidth());
-    // Preserve a gap in dense charts and cap sparse charts at 48px.
-    const inset = (bandwidth - Math.min(48, bandwidth * 0.8)) / 2;
+    // Preserve a gap in dense charts and keep sparse charts to slim bars.
+    const inset =
+      (bandwidth - Math.min(MAX_BAR_THICKNESS, bandwidth * 0.72)) / 2;
     const previous = {
       insetLeft: this.insetLeft,
       insetRight: this.insetRight,
@@ -419,37 +437,35 @@ function buildEncodingOptions(
   return options;
 }
 
+const SERIES_COUNT = 8;
+
 /**
- * Get chart colors from CSS variables and convert to hex.
+ * Get the categorical series colors and convert them to hex.
+ *
+ * `chart-styles.css` defines one ordered palette (`--dashframe-series-*`) whose
+ * hues keep the same order in light and dark themes, so a series keeps its
+ * color when the theme changes. The shared `--chart-*` tokens are the fallback
+ * when that stylesheet is absent.
  */
 function getChartColors(container: HTMLElement): string[] {
-  const styles = getComputedStyle(document.documentElement);
-  const rawColors = [
-    styles.getPropertyValue("--chart-1").trim(),
-    styles.getPropertyValue("--chart-2").trim(),
-    styles.getPropertyValue("--chart-3").trim(),
-    styles.getPropertyValue("--chart-4").trim(),
-    styles.getPropertyValue("--chart-5").trim(),
-  ].filter(Boolean);
-
-  if (rawColors.length > 0) {
-    // Continuous color scales need a concrete color to interpolate. Resolve the
-    // same scoped token used by single-series marks before handing it to Plot.
-    const swatch = document.createElement("span");
-    swatch.className = "dashframe-chart";
-    swatch.hidden = true;
-    swatch.style.color = "var(--dashframe-chart-accent)";
-    container.appendChild(swatch);
-    try {
-      const computed = getComputedStyle(swatch);
-      if (computed.getPropertyValue("--dashframe-chart-accent").trim()) {
-        rawColors[0] = computed.color;
-      }
-    } finally {
-      swatch.remove();
-    }
+  const swatch = document.createElement("span");
+  swatch.className = "dashframe-chart";
+  swatch.hidden = true;
+  container.appendChild(swatch);
+  try {
+    const computed = getComputedStyle(swatch);
+    const series = Array.from({ length: SERIES_COUNT }, (_, i) =>
+      computed.getPropertyValue(`--dashframe-series-${i + 1}`).trim(),
+    ).filter(Boolean);
+    if (series.length > 0) return series.map(colorToHex);
+    const root = getComputedStyle(document.documentElement);
+    return [1, 2, 3, 4, 5]
+      .map((i) => root.getPropertyValue(`--chart-${i}`).trim())
+      .filter(Boolean)
+      .map(colorToHex);
+  } finally {
+    swatch.remove();
   }
-  return rawColors.map(colorToHex);
 }
 
 /**
@@ -577,27 +593,96 @@ function buildScaleOptions(
   return options;
 }
 
+/** Normalize for a title match: lowercase, single spaces. */
+function normalizeTitle(text: string): string {
+  return text.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+/**
+ * True when `title` names `label` as a whole word or phrase ("Revenue by
+ * product" names "product"; "Products sold" and "Q4 review" do not).
+ */
+export function titleNamesField(
+  title: string | undefined,
+  label: string | undefined,
+): boolean {
+  if (!title || !label) return false;
+  const needle = normalizeTitle(label);
+  if (!needle) return false;
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(
+    `(^|[^\\p{L}\\p{N}])${escaped}($|[^\\p{L}\\p{N}])`,
+    "u",
+  ).test(normalizeTitle(title));
+}
+
+/** A date axis reads as time from its ticks alone. */
+function isTemporalAxis(
+  type: AxisType | undefined,
+  transform: ChannelTransform | undefined,
+): boolean {
+  return type === "temporal" || transform?.type === "date";
+}
+
+/**
+ * Which axis titles a chart shows. Measure axes always keep theirs. A date
+ * axis reads as time from its ticks, so it drops its title. A category axis
+ * keeps its title unless the chart title already names the field ("Revenue
+ * by product" makes "product" redundant; "Q4 review" does not).
+ */
+export function axisTitlePolicy(
+  chartType: VisualizationType,
+  encoding: ChartEncoding,
+  title?: string,
+): { x: boolean; y: boolean } {
+  const xTime = isTemporalAxis(encoding.xType, encoding.xTransform);
+  const yTime = isTemporalAxis(encoding.yType, encoding.yTransform);
+  switch (chartType) {
+    case "barX":
+      return { x: true, y: !yTime && !titleNamesField(title, encoding.yLabel) };
+    case "barY":
+      return { x: !xTime && !titleNamesField(title, encoding.xLabel), y: true };
+    case "line":
+    case "areaY":
+      return { x: !xTime, y: true };
+    default:
+      return { x: true, y: true };
+  }
+}
+
 /**
  * Build label options from encoding
  */
 function buildLabelOptions(
   api: VgplotAPI,
-  encoding?: ChartEncoding,
+  chartType: VisualizationType,
+  encoding: ChartEncoding,
+  title: string | undefined,
 ): unknown[] {
   const options: unknown[] = [];
-  // Apply human-readable axis labels when provided
-  // These override the UUID column names in the chart display
-  if (encoding?.xLabel) {
-    options.push(api.xLabel(encoding.xLabel));
-  }
-  if (encoding?.yLabel) {
-    options.push(api.yLabel(encoding.yLabel));
-  }
-  if (encoding?.colorLabel) {
+  const titles = axisTitlePolicy(chartType, encoding, title);
+  // Apply human-readable axis labels when provided. These override the UUID
+  // column names in the chart display. A suppressed title is set to null so
+  // Mosaic does not infer one from the column name.
+  if (!titles.x) options.push(api.xLabel(null));
+  else if (encoding.xLabel) options.push(api.xLabel(encoding.xLabel));
+  if (!titles.y) options.push(api.yLabel(null));
+  else if (encoding.yLabel) options.push(api.yLabel(encoding.yLabel));
+
+  // A band y axis would centre its title rotated in the left margin, on top
+  // of the category ticks sized to fill it. Set it level above the axis.
+  if (chartType === "barX" && titles.y) options.push(api.yLabelAnchor("top"));
+
+  if (encoding.colorLabel) {
     options.push(api.colorLabel(encoding.colorLabel));
   }
   return options;
 }
+
+/** Bottom margin for an x axis with tick labels and no title. */
+const BASE_MARGIN_BOTTOM = 28;
+/** Extra bottom margin for an x axis title line under the ticks. */
+const AXIS_TITLE_HEIGHT = 16;
 
 /**
  * Build margin and axis options for the plot.
@@ -615,10 +700,16 @@ function buildAxisOptions(
     return buildPreviewAxisOptions(api, chartType);
   }
 
+  const titles = axisTitlePolicy(chartType, encoding, config.title);
   const options: unknown[] = [
-    api.marginRight(20),
+    api.marginRight(16),
     api.marginTop(24),
-    api.marginBottom(48),
+    // Time axes draw two-line ticks ("Jan" over "2025").
+    api.marginBottom(
+      titles.x || chartType === "line" || chartType === "areaY"
+        ? 40
+        : BASE_MARGIN_BOTTOM,
+    ),
     api.marginLeft(56),
     api.xLabelArrow(false),
     api.yLabelArrow(false),
@@ -627,10 +718,336 @@ function buildAxisOptions(
     ...buildMetricAxisOptions(api, chartType, config),
     ...buildMeasureFormatOptions(api, config),
     ...buildScaleOptions(api, chartType),
-    ...buildLabelOptions(api, encoding),
+    ...buildLabelOptions(api, chartType, encoding, config.title),
   ];
 
   return options;
+}
+
+// ============================================================================
+// Data-aware axis layout
+// ============================================================================
+
+/** The parts of a Mosaic `Plot` instance the axis layout reads and sets. */
+interface MosaicPlotInstance {
+  element: HTMLElement;
+  marks: Array<{
+    type: string;
+    data?: { columns?: Record<string, ArrayLike<unknown>> } | null;
+    channelField(
+      channel: string,
+      options?: { exact?: boolean },
+    ): { as?: string } | null;
+  }>;
+  getAttribute(name: string): unknown;
+  setAttribute(
+    name: string,
+    value: unknown,
+    options?: { silent?: boolean },
+  ): boolean;
+  render(): Promise<void>;
+}
+
+function markColumn(
+  instance: MosaicPlotInstance,
+  type: VisualizationType,
+  channel: "x" | "y",
+): unknown[] | undefined {
+  const mark = instance.marks.find((candidate) => candidate.type === type);
+  const name = mark?.channelField(channel, { exact: true })?.as;
+  const column = name ? mark?.data?.columns?.[name] : undefined;
+  return column ? Array.from(column) : undefined;
+}
+
+function formatCategory(value: string | number): string {
+  return typeof value === "number" ? value.toLocaleString("en-US") : value;
+}
+
+const compactNumber = new Intl.NumberFormat("en-US", {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+
+/**
+ * Widest measure-axis tick label, estimated from the data extent. Stacked
+ * bars sum each category so the estimate covers the tallest stack.
+ */
+export function widestMeasureTick(
+  values: unknown[],
+  measure: MeasureText,
+  format: MeasureFormat | undefined,
+  categories?: unknown[],
+): number {
+  let numbers = values.map(Number).filter(Number.isFinite);
+  if (categories && categories.length === values.length) {
+    const totals = new Map<unknown, number>();
+    values.forEach((value, i) => {
+      const n = Number(value);
+      if (!Number.isFinite(n)) return;
+      const key = categories[i];
+      totals.set(key, (totals.get(key) ?? 0) + n);
+    });
+    numbers = numbers.concat([...totals.values()]);
+  }
+  if (numbers.length === 0) return 0;
+  // A loop, not Math.min(...numbers): large results overflow the call stack.
+  let min = 0;
+  let max = 0;
+  for (const value of numbers) {
+    if (value < min) min = value;
+    if (value > max) max = value;
+  }
+  return maxOf(
+    [min, max].map((value) =>
+      measure(
+        format
+          ? formatMeasureValue(value, format)
+          : compactNumber.format(value),
+      ),
+    ),
+  );
+}
+
+type SetAttribute = (name: string, value: unknown) => void;
+
+/** Size the left margin to the widest measure tick (all but barX). */
+function applyMeasureAxisMargin(
+  instance: MosaicPlotInstance,
+  type: VisualizationType,
+  config: ChartConfig,
+  measure: MeasureText,
+  set: SetAttribute,
+): number {
+  const width = Number(instance.getAttribute("width")) || 640;
+  const current = Number(instance.getAttribute("marginLeft")) || 56;
+  const yValues = type === "barX" ? undefined : markColumn(instance, type, "y");
+  if (!yValues) return current;
+  const column = config.encoding.y;
+  const stacked = type === "barY" && !!config.encoding.color;
+  const widest = widestMeasureTick(
+    yValues,
+    measure,
+    column ? config.measureFormats?.[column] : undefined,
+    stacked ? markColumn(instance, type, "x") : undefined,
+  );
+  if (widest === 0) return current;
+  const cap = Math.max(40, Math.round(width * 0.3));
+  const marginLeft = Math.min(cap, Math.max(32, Math.ceil(widest) + 12));
+  set("marginLeft", marginLeft);
+  return marginLeft;
+}
+
+/** Distinct category labels, or undefined for values Plot should format. */
+function categoryValues(
+  instance: MosaicPlotInstance,
+  type: "barX" | "barY",
+): Array<string | number> | undefined {
+  const column = markColumn(instance, type, type === "barX" ? "y" : "x");
+  if (!column) return undefined;
+  const values = [...new Set(column.filter((value) => value != null))];
+  // Dates and other values keep Plot's own tick formatting.
+  const plain = values.every(
+    (value) => typeof value === "string" || typeof value === "number",
+  );
+  return plain ? (values as Array<string | number>) : undefined;
+}
+
+/** One rendered category tick: the text drawn and the label it stands for. */
+interface CategoryTick {
+  short: string;
+  full: string;
+}
+
+/**
+ * Fit a bar chart's category axis: margin, rotation and a truncating tick
+ * format. Returns the ticks in the order Plot formats them; Plot draws one
+ * text per non-empty tick in that order, so each drawn label is matched to
+ * its own category by position, never by its (possibly shared) short text.
+ */
+function applyCategoryAxisLayout(
+  instance: MosaicPlotInstance,
+  type: "barX" | "barY",
+  config: ChartConfig,
+  marginLeft: number,
+  measure: MeasureText,
+  fontSize: number,
+  set: SetAttribute,
+): CategoryTick[] | undefined {
+  const values = categoryValues(instance, type);
+  if (!values) return undefined;
+  const labels = values.map(formatCategory);
+  const width = Number(instance.getAttribute("width")) || 640;
+
+  let budget: number;
+  if (type === "barX") {
+    const height = Number(instance.getAttribute("height")) || 400;
+    const marginTop = Number(instance.getAttribute("marginTop")) || 0;
+    const marginBottom =
+      Number(instance.getAttribute("marginBottom")) || BASE_MARGIN_BOTTOM;
+    const layout = layoutHorizontalCategoryAxis(labels, width, measure, {
+      values,
+      innerHeight: Math.max(0, height - marginTop - marginBottom),
+      fontSize,
+    });
+    set("marginLeft", layout.margin);
+    set("yTicks", layout.ticks);
+    budget = layout.labelBudget;
+  } else {
+    const marginRight = Number(instance.getAttribute("marginRight")) || 0;
+    const title = axisTitlePolicy(type, config.encoding, config.title).x;
+    const layout = layoutVerticalCategoryAxis(values, labels, {
+      innerWidth: width - marginLeft - marginRight,
+      height: Number(instance.getAttribute("height")) || 400,
+      marginTop: Number(instance.getAttribute("marginTop")) || 0,
+      fontSize,
+      baseMargin: BASE_MARGIN_BOTTOM,
+      titleHeight: title ? AXIS_TITLE_HEIGHT : 0,
+      measure,
+    });
+    set("marginBottom", layout.margin);
+    set("marginLeft", Math.max(marginLeft, layout.marginLeft ?? 0));
+    set("xTickRotate", layout.rotate || undefined);
+    set("xTicks", layout.ticks);
+    // A title that does not fit under the ticks gives way to the marks; a
+    // later render with room (new rows) shows it again.
+    if (title) set("xLabel", layout.title ? config.encoding.xLabel : null);
+    budget = layout.labelBudget;
+  }
+
+  const ticks: CategoryTick[] = [];
+  set(
+    `${type === "barX" ? "y" : "x"}TickFormat`,
+    (value: unknown, index: number) => {
+      if (typeof value !== "string" && typeof value !== "number") {
+        const text = String(value ?? "");
+        ticks[index] = { short: text, full: text };
+        return text;
+      }
+      const label = formatCategory(value);
+      const short = truncateToWidth(label, budget, measure);
+      ticks[index] = { short, full: label };
+      return short;
+    },
+  );
+  return ticks;
+}
+
+/** True when every non-null value in the column is a Date. */
+function isDateColumn(values: unknown[] | undefined): boolean {
+  if (!values) return false;
+  let seen = false;
+  for (const value of values) {
+    if (value == null) continue;
+    if (!(value instanceof Date)) return false;
+    seen = true;
+  }
+  return seen;
+}
+
+/**
+ * Set margins, tick rotation and a truncating tick format from the rows the
+ * mark received. Returns the category ticks so the rendered labels that were
+ * truncated can carry their full text as a tooltip.
+ */
+function applyDataAwareLayout(
+  instance: MosaicPlotInstance,
+  type: VisualizationType,
+  config: ChartConfig,
+  measure: MeasureText,
+  fontSize: number,
+): CategoryTick[] | undefined {
+  const set: SetAttribute = (name, value) =>
+    instance.setAttribute(name, value, { silent: true });
+  const marginLeft = applyMeasureAxisMargin(
+    instance,
+    type,
+    config,
+    measure,
+    set,
+  );
+  // A line over date values reads as time even without a declared xType.
+  if (
+    (type === "line" || type === "areaY") &&
+    isDateColumn(markColumn(instance, type, "x"))
+  ) {
+    set("xLabel", null);
+  }
+  if (type !== "barX" && type !== "barY") return undefined;
+  return applyCategoryAxisLayout(
+    instance,
+    type,
+    config,
+    marginLeft,
+    measure,
+    fontSize,
+    set,
+  );
+}
+
+/** Give each truncated tick label its own category's full text as a tooltip. */
+export function titleTruncatedTicks(
+  root: Element,
+  axis: "x" | "y",
+  ticks: readonly CategoryTick[],
+) {
+  // Plot may emit an empty <text> node for a blank category or omit it; match
+  // against the full formatted list first, then fall back to non-empty ticks.
+  const allTicks = ticks.filter((tick): tick is CategoryTick => Boolean(tick));
+  const nonEmptyTicks = allTicks.filter((tick) => tick.short !== "");
+  const texts = root.querySelectorAll(
+    `[aria-label="${axis}-axis tick label"] text`,
+  );
+  let matched: readonly CategoryTick[] | null = null;
+  if (texts.length === allTicks.length) {
+    matched = allTicks;
+  } else if (texts.length === nonEmptyTicks.length) {
+    matched = nonEmptyTicks;
+  }
+  if (!matched) return;
+  texts.forEach((text, index) => {
+    const tick = matched[index]!;
+    text.querySelector("title")?.remove();
+    if (tick.short === tick.full || text.textContent !== tick.short) return;
+    const title = document.createElementNS(
+      "http://www.w3.org/2000/svg",
+      "title",
+    );
+    title.textContent = tick.full;
+    text.appendChild(title);
+  });
+}
+
+/**
+ * Wrap the Mosaic plot's render so every render (initial data and later
+ * updates) lays out its axes from the rows it is about to draw.
+ */
+function installDataAwareLayout(
+  plot: HTMLElement,
+  type: VisualizationType,
+  config: ChartConfig,
+  container: HTMLElement,
+) {
+  const instance = (plot as HTMLElement & { value?: MosaicPlotInstance }).value;
+  if (!instance || typeof instance.render !== "function") return;
+  const fontSize = config.theme?.fontSize ?? 12;
+  const family =
+    config.theme?.fontFamily ??
+    (getComputedStyle(container).fontFamily || "sans-serif");
+  const measure = createTextMeasurer(`${fontSize}px ${family}`, fontSize);
+  const render = instance.render.bind(instance);
+  instance.render = async () => {
+    const ticks = applyDataAwareLayout(
+      instance,
+      type,
+      config,
+      measure,
+      fontSize,
+    );
+    await render();
+    if (ticks) {
+      titleTruncatedTicks(instance.element, type === "barX" ? "y" : "x", ticks);
+    }
+  };
 }
 
 /**
@@ -1000,6 +1417,8 @@ export function createVgplotRenderer(api: VgplotAPI): ChartRenderer {
             config.theme.borderColor,
           );
         }
+        if (!config.preview)
+          installDataAwareLayout(plot, type, config, container);
         container.appendChild(plot);
       };
 

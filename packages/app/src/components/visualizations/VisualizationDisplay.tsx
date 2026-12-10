@@ -39,6 +39,7 @@ import { ErrorState, Spinner, Surface, Toggle } from "@wystack/ui-react";
 import { ChartIcon, LayersIcon, TableIcon } from "@wystack/ui-react/icons";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EngineUnavailableState } from "./EngineUnavailableState";
+import { tileProvenance } from "./tile-provenance";
 import { VisualizationErrorBoundary } from "./VisualizationErrorBoundary";
 
 // Minimum visible rows needed to enable "Show Both" mode
@@ -182,6 +183,7 @@ function displayView(reportId: string | undefined, activeTab: string) {
 function DisplayHeader({
   name,
   insight,
+  sourceName,
   reportId,
   summary,
   colorDisplayName,
@@ -192,6 +194,7 @@ function DisplayHeader({
 }: {
   name: string;
   insight?: Insight;
+  sourceName?: string;
   reportId?: string;
   summary: string;
   colorDisplayName?: string;
@@ -201,7 +204,7 @@ function DisplayHeader({
   bothTooltip: string;
 }) {
   if (reportId !== undefined)
-    return <TileHeader name={name} insight={insight} />;
+    return <TileHeader name={name} insight={insight} sourceName={sourceName} />;
   return (
     <div className="flex flex-wrap items-center justify-between gap-4">
       <div>
@@ -696,7 +699,12 @@ function VisualizationDisplayContent({
     <div ref={containerRef} className="flex h-full flex-col">
       <div
         ref={headerRef}
-        className="border-b border-neutral-border/60 px-4 py-2"
+        // A report tile's chart sits under its title without a rule.
+        className={
+          reportId === undefined
+            ? "border-b border-neutral-border/60 px-4 py-2"
+            : "px-3.5 pt-3 pb-1"
+        }
       >
         <ReportSwitchers
           insight={insight}
@@ -707,6 +715,7 @@ function VisualizationDisplayContent({
         <DisplayHeader
           name={activeViz.name}
           insight={insight}
+          sourceName={dataTable?.name}
           reportId={reportId}
           summary={`${totalCount.toLocaleString()} rows • ${columns.length} columns`}
           colorDisplayName={colorDisplayName}
@@ -718,7 +727,13 @@ function VisualizationDisplayContent({
       </div>
 
       {view === "chart" && tableName && (
-        <div className="mt-3 min-h-0 flex-1 overflow-hidden px-4 pb-8">
+        <div
+          className={
+            reportId === undefined
+              ? "mt-3 min-h-0 flex-1 overflow-hidden px-4 pb-8"
+              : "min-h-0 flex-1 overflow-hidden px-2 pb-2"
+          }
+        >
           <Chart
             detailRowsOnly={Boolean(
               !chartPresentation &&
@@ -729,6 +744,7 @@ function VisualizationDisplayContent({
             tableName={tableName}
             visualizationType={activeViz.visualizationType}
             encoding={resolvedEncoding}
+            title={activeViz.name}
             measureFormats={reportMeasureFormats(displayInsight)}
             className="h-full w-full"
           />
@@ -767,6 +783,7 @@ function VisualizationDisplayContent({
               tableName={tableName}
               visualizationType={activeViz.visualizationType}
               encoding={resolvedEncoding}
+              title={activeViz.name}
               measureFormats={reportMeasureFormats(displayInsight)}
               className="h-full w-full"
             />
@@ -793,20 +810,32 @@ function VisualizationDisplayContent({
   );
 }
 
-/** A report tile's heading: the view's name and the question it came from. */
+/**
+ * A report tile's heading: the chart's name, and the insight it came from
+ * only when that adds something the title does not already say. The full
+ * provenance stays available as the heading's tooltip.
+ */
 function TileHeader({
   name,
   insight,
+  sourceName,
 }: {
   name: string;
   insight: Insight | null | undefined;
+  sourceName?: string;
 }) {
+  const provenance = tileProvenance(name, insight?.name, sourceName);
   return (
-    <div className="min-w-0">
-      <p className="truncate text-sm font-semibold text-neutral-fg">{name}</p>
-      {insight && (
+    <div
+      className="min-w-0"
+      title={insight ? `${name} · from ${insight.name}` : name}
+    >
+      <p className="truncate text-[13px] font-semibold text-neutral-fg">
+        {name}
+      </p>
+      {provenance && (
         <p className="truncate text-xs text-neutral-fg-subtle">
-          from {insight.name}
+          from {provenance}
         </p>
       )}
     </div>

@@ -18,7 +18,9 @@ describe("MarkdownWidget", () => {
   it("preserves an in-progress draft when content changes externally", () => {
     const { rerender } = render(widget("Initial content", true));
 
-    const editor = screen.getByPlaceholderText("Enter markdown...");
+    const editor = screen.getByRole("textbox", {
+      name: "Note text (Markdown)",
+    });
     fireEvent.change(editor, { target: { value: "My draft" } });
 
     rerender(widget("External update", true));
@@ -37,18 +39,20 @@ describe("MarkdownWidget", () => {
 
     rerender(widget("External update", true));
 
-    expect(screen.getByPlaceholderText("Enter markdown...")).toHaveProperty(
-      "value",
-      "External update",
-    );
+    expect(
+      screen.getByRole("textbox", { name: "Note text (Markdown)" }),
+    ).toHaveProperty("value", "External update");
   });
 
   it("discards an abandoned draft when edit mode exits", () => {
     const { rerender } = render(widget("Initial content", true));
 
-    fireEvent.change(screen.getByPlaceholderText("Enter markdown..."), {
-      target: { value: "Abandoned draft" },
-    });
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Note text (Markdown)" }),
+      {
+        target: { value: "Abandoned draft" },
+      },
+    );
 
     // External update lands mid-edit, then the parent leaves edit mode without
     // saving: the buffer must resync to the latest content, not resurrect the
@@ -57,10 +61,9 @@ describe("MarkdownWidget", () => {
     rerender(widget("External update", false));
     rerender(widget("External update", true));
 
-    expect(screen.getByPlaceholderText("Enter markdown...")).toHaveProperty(
-      "value",
-      "External update",
-    );
+    expect(
+      screen.getByRole("textbox", { name: "Note text (Markdown)" }),
+    ).toHaveProperty("value", "External update");
   });
 
   it("saves the draft and resets it when cancelled", () => {
@@ -76,7 +79,9 @@ describe("MarkdownWidget", () => {
       />,
     );
 
-    const editor = screen.getByPlaceholderText("Enter markdown...");
+    const editor = screen.getByRole("textbox", {
+      name: "Note text (Markdown)",
+    });
     fireEvent.change(editor, { target: { value: "Saved draft" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 

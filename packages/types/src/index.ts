@@ -247,6 +247,7 @@ export {
   buildMetricDiffCommands,
   buildVisualizationUpdateCommands,
   cmd,
+  restoreDashboardItemCommand,
   resultValueByCommandPath,
 } from "./commands";
 

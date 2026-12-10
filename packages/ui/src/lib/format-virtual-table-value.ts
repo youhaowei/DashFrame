@@ -168,3 +168,17 @@ export function defaultFormatValue(value: unknown, type?: ColumnType): string {
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
 }
+
+/**
+ * Hover text for a cell. A number column shows rounded or formatted values,
+ * so its tooltip keeps the exact stored value; display never hides precision.
+ */
+export function cellTitle(
+  columnType: ColumnType | undefined,
+  rawValue: unknown,
+  display: string,
+): string {
+  if (columnType !== "number" || typeof rawValue !== "number") return display;
+  if (Object.is(rawValue, -0)) return "-0";
+  return String(rawValue);
+}

@@ -11,6 +11,8 @@ interface MarkdownWidgetProps {
   /** True while an onSave round-trip is in flight — locks the editor so a
    *  keystroke after Save can't be silently dropped by the delayed close. */
   isSaving?: boolean;
+  /** Offered on an empty note while the report is being edited. */
+  onStartEditing?: () => void;
   className?: string;
 }
 
@@ -20,6 +22,7 @@ export function MarkdownWidget({
   onSave,
   onCancel,
   isSaving = false,
+  onStartEditing,
   className,
 }: MarkdownWidgetProps) {
   // Edit buffer — initialized from `content` and synced with external changes
@@ -45,8 +48,9 @@ export function MarkdownWidget({
           value={value}
           onChange={(e) => setValue(e.target.value)}
           disabled={isSaving}
-          className="flex min-h-20 w-full flex-1 resize-none rounded-md border border-neutral-border bg-neutral-bg px-3 py-2 font-mono text-sm ring-offset-neutral-bg placeholder:text-neutral-fg-subtle focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-          placeholder="Enter markdown..."
+          aria-label="Note text (Markdown)"
+          className="flex min-h-20 w-full flex-1 resize-none rounded-md bg-neutral-bg px-3 py-2 text-sm leading-relaxed shadow-inner ring-[0.5px] ring-neutral-border placeholder:text-neutral-fg-subtle focus-visible:ring-1 focus-visible:ring-neutral-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+          placeholder="Write a note… Markdown works: **bold**, - lists, > quotes"
           autoFocus
         />
         <div className="flex justify-end gap-2">
@@ -77,14 +81,38 @@ export function MarkdownWidget({
     );
   }
 
+  if (!content.trim()) {
+    // An empty note is blank space for readers; editors get a way in.
+    return (
+      <div className={cn("h-full p-2", className)}>
+        {onStartEditing && (
+          <button
+            type="button"
+            onClick={onStartEditing}
+            className="flex h-full w-full items-start rounded-md px-1.5 py-1 text-left text-sm text-neutral-fg-subtle transition-colors duration-150 hover:bg-neutral-bg-muted hover:text-neutral-fg focus-visible:ring-1 focus-visible:ring-neutral-ring focus-visible:outline-none motion-reduce:transition-none"
+          >
+            Write a note…
+          </button>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div
       className={cn(
-        "prose prose-sm dark:prose-invert h-full max-w-none overflow-auto p-4",
+        "prose prose-sm dark:prose-invert h-full max-w-none overflow-auto px-3.5 py-3 text-neutral-fg",
+        // Compact, working-instrument prose: no decorative quotes, italics or
+        // literal backticks; tight rhythm; legible list markers.
+        "prose-headings:mt-3 prose-headings:mb-1 prose-headings:font-semibold prose-headings:text-neutral-fg prose-h1:text-base prose-h2:text-[15px] prose-h3:text-sm",
+        "prose-p:my-1.5 prose-ul:my-1.5 prose-ol:my-1.5 prose-li:my-0.5 prose-li:marker:text-neutral-fg-subtle",
+        "prose-blockquote:my-2 prose-blockquote:border-l-2 prose-blockquote:border-neutral-border prose-blockquote:pl-3 prose-blockquote:font-normal prose-blockquote:text-neutral-fg-subtle prose-blockquote:not-italic [&_blockquote_p]:before:content-none [&_blockquote_p]:after:content-none",
+        "prose-code:rounded prose-code:bg-neutral-bg-muted prose-code:px-1 prose-code:py-0.5 prose-code:text-[0.85em] prose-code:font-normal prose-code:before:content-none prose-code:after:content-none",
+        "[&>:first-child]:mt-0 [&>:last-child]:mb-0",
         className,
       )}
     >
-      <ReactMarkdown>{content || "*No content*"}</ReactMarkdown>
+      <ReactMarkdown>{content}</ReactMarkdown>
     </div>
   );
 }

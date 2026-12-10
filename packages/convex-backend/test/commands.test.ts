@@ -10,6 +10,7 @@ import {
   type CommandName,
   type Command,
   type DashboardItemOverridePatch,
+  restoreDashboardItemCommand,
   tableOrigin,
   type TableOrigin,
 } from "@dashframe/types";
@@ -3191,6 +3192,29 @@ describe("existing command behavior on native Convex", () => {
       );
       expect((await storedItems(dashId))[0]?.overrides?.sorts).toEqual([
         twoKeys[0],
+      ]);
+    });
+    it("puts back a removed tile whose longer list predates the rule, with the key it ran", async () => {
+      const { dashId, sourceItemId: itemId } =
+        await makeDashWithOverridableItem();
+      await storeSorts(dashId, itemId, twoKeys);
+      const [stored] = await storedItems(dashId);
+
+      await commit(cmd("RemoveDashboardItem", { dashboardId: dashId, itemId }));
+      expect(await storedItems(dashId)).toHaveLength(0);
+      // Restoring the list verbatim is refused, which would lose the tile.
+      await expect(
+        commit(
+          cmd("AddDashboardItem", {
+            dashboardId: dashId,
+            item: stored as never,
+          }),
+        ),
+      ).rejects.toThrow(oneKeyMessage);
+
+      await commit(restoreDashboardItemCommand(dashId, stored as never));
+      expect(await storedItems(dashId)).toEqual([
+        { ...stored, overrides: { sorts: [twoKeys[0]] } },
       ]);
     });
   });

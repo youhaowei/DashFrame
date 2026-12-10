@@ -8,6 +8,7 @@
  */
 import type {
   DashboardControl,
+  DashboardItem,
   DashboardItemOverridePatch,
 } from "./dashboards";
 import type { Field, SourceSchema } from "./field";
@@ -350,6 +351,44 @@ export function cmd<K extends CommandName>(
 // ---------------------------------------------------------------------------
 // UI helpers — decompose coarse domain patches into command batches
 // ---------------------------------------------------------------------------
+
+/**
+ * The command that puts a removed report tile back, for Undo.
+ *
+ * A tile saved before the one-key sort rule can hold a longer sort list.
+ * `AddDashboardItem` refuses that list for an item the report no longer has,
+ * so restoring it verbatim would fail and lose the tile. The tile only ever
+ * ran its first key (`resolveTileSort`), so the restore keeps that key: the
+ * tile comes back showing exactly what it showed before.
+ */
+export function restoreDashboardItemCommand(
+  dashboardId: string,
+  item: DashboardItem,
+): Command {
+  const overrides = item.overrides as DashboardItemOverridesInput | undefined;
+  const restored: DashboardItemOverridesInput | undefined = overrides && {
+    ...overrides,
+    ...(overrides.sorts && overrides.sorts.length > 1
+      ? { sorts: overrides.sorts.slice(0, 1) }
+      : {}),
+  };
+  return cmd("AddDashboardItem", {
+    dashboardId: dashboardId as UUID,
+    item: {
+      id: item.id,
+      type: item.type,
+      ...(item.visualizationId
+        ? { visualizationId: item.visualizationId }
+        : {}),
+      ...(item.content !== undefined ? { content: item.content } : {}),
+      x: item.x,
+      y: item.y,
+      width: item.width,
+      height: item.height,
+      ...(restored ? { overrides: restored } : {}),
+    },
+  });
+}
 
 /**
  * Shallow value comparison for metric records. Key-order sensitive (it is just
