@@ -41,12 +41,12 @@ export interface AddConnectionPanelProps {
     connector: RemoteApiConnector,
     dataSourceId: string,
   ) => Promise<void>;
+  onConvexImport?: (id: string, name: string) => void | Promise<unknown>;
   onActivityChange?: (active: boolean) => void;
   /**
    * Only offer connectors of these kinds. Omit to offer every connector in
    * the catalog.
    */
-  onConvexImport?: (id: string, name: string) => void | Promise<unknown>;
   sourceTypes?: readonly SourceType[];
 }
 

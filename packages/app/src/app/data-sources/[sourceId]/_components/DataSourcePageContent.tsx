@@ -425,13 +425,7 @@ export default function DataSourcePageContent({
       >
         {dataSource.type === "convex" && (
           <p role="status" className="px-2 py-1 text-sm text-neutral-fg-subtle">
-            {dataSource.config.syncStatus === "error"
-              ? "Convex update failed. Check the connection and field types."
-              : dataSource.config.syncStatus === "review"
-                ? "Convex fields changed. Review the query before importing new fields."
-                : dataSource.config.syncStatus === "live"
-                  ? "Convex · Live"
-                  : "Connecting to Convex…"}
+            {convexStatus(dataSource.config.syncStatus)}
           </p>
         )}
         {/* Collapses by the header's own width, as the insight header does. */}
@@ -987,4 +981,13 @@ function FieldInspectorPane({
       }}
     />
   );
+}
+
+function convexStatus(status: unknown) {
+  if (status === "error")
+    return "Convex update failed. Check the connection and field types.";
+  if (status === "review")
+    return "Convex fields changed. Review the query before importing new fields.";
+  if (status === "live") return "Convex · Live";
+  return "Connecting to Convex…";
 }

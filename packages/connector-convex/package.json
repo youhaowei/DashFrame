@@ -18,7 +18,6 @@
   "dependencies": {
     "@dashframe/connector-rest": "workspace:*",
     "@dashframe/engine": "workspace:*",
-    "@dashframe/engine-browser": "workspace:*",
     "convex": "1.37.0",
     "ws": "^8.18.0",
     "apache-arrow": "^21.1.0"

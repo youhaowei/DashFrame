@@ -77,7 +77,7 @@ it("retries a failed initial connection and cancels retries on shutdown", async 
   vi.useFakeTimers();
   try {
     const connect = vi.fn(async () => {
-      throw Error("DNS unavailable");
+      throw new Error("DNS unavailable");
     });
     const error = vi.fn(async () => {});
     const stop = watchQuery(query, new Set(), vi.fn(), error, connect);

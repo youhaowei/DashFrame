@@ -6,7 +6,7 @@ import {
   type Column,
   type QueryConfig,
 } from "@dashframe/connector-convex";
-import { parseAllowedHosts } from "@dashframe/connector-rest/src/standalone";
+import { parseAllowedHosts } from "@dashframe/connector-rest/src/checked-address";
 import { internal } from "@dashframe/convex-backend/api";
 import type { InternalClient } from "@dashframe/convex-local";
 import { z } from "zod";
@@ -37,13 +37,18 @@ type Binding = {
 };
 
 async function preview(query: QueryConfig, allowed: ReadonlySet<string>) {
-  const result = Promise.withResolvers<unknown>();
-  const close = await subscribe(query, allowed, result.resolve, () =>
-    result.reject(Error("Query failed")),
+  let resolve!: (value: unknown) => void;
+  let reject!: (reason: Error) => void;
+  const result = new Promise<unknown>((ok, fail) => {
+    resolve = ok;
+    reject = fail;
+  });
+  const close = await subscribe(query, allowed, resolve, () =>
+    reject(new Error("Query failed")),
   );
-  const timeout = setTimeout(() => result.reject(Error("Timeout")), 15000);
+  const timeout = setTimeout(() => reject(new Error("Timeout")), 15000);
   try {
-    return inspectRows(await result.promise);
+    return inspectRows(await result);
   } finally {
     clearTimeout(timeout);
     await close();
@@ -82,7 +87,7 @@ export function convexSources(
       { ...ctx, convexUpdate: { tableId: b.tableId, frame } },
       [b.tableId],
     );
-    if (!result.refreshed) throw Error("Publication failed");
+    if (!result.refreshed) throw new Error("Publication failed");
     await status(
       id,
       snapshot.signature === b.signature || !snapshot.rows.length
@@ -138,7 +143,7 @@ export function convexSources(
             ),
         )
       )
-        throw Error("Review columns again");
+        throw new Error("Review columns again");
       const id = crypto.randomUUID(),
         tableId = crypto.randomUUID();
       const b = { query, columns: selected, signature, tableId };

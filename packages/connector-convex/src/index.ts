@@ -1,8 +1,15 @@
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
-import { checkedAddress } from "@dashframe/connector-rest/src/standalone";
+import { checkedAddress } from "@dashframe/connector-rest/src/checked-address";
 import { createFieldsFromColumns } from "@dashframe/engine";
-import { createArrowIPCBufferFromRows } from "@dashframe/engine-browser";
+import {
+  Bool,
+  Float64,
+  Utf8,
+  Table,
+  tableToIPC,
+  vectorFromArray,
+} from "apache-arrow";
 import { ConvexClient } from "convex/browser";
 import { makeFunctionReference } from "convex/server";
 import WebSocket from "ws";
@@ -14,38 +21,36 @@ export type QueryConfig = {
 };
 type Cell = string | number | boolean | null;
 export type Column = { name: string; type: "number" | "boolean" | "string" };
+function isCell(value: unknown): value is Cell {
+  return (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "boolean" ||
+    (typeof value === "number" && Number.isFinite(value))
+  );
+}
+function cellType(value: Cell): Column["type"] {
+  if (typeof value === "number") return "number";
+  if (typeof value === "boolean") return "boolean";
+  return "string";
+}
 export function inspectRows(value: unknown) {
-  if (!Array.isArray(value)) throw Error("Expected rows");
+  if (!Array.isArray(value)) throw new Error("Expected rows");
   const samples = new Map<string, Cell>();
   for (const row of value) {
     if (!row || Object.getPrototypeOf(row) !== Object.prototype)
-      throw Error("Invalid row");
+      throw new Error("Invalid row");
     for (const [key, v] of Object.entries(row)) {
-      if (
-        !key ||
-        key === "__proto__" ||
-        key.includes("\0") ||
-        !(
-          v === null ||
-          typeof v === "string" ||
-          typeof v === "boolean" ||
-          (typeof v === "number" && Number.isFinite(v))
-        )
-      )
-        throw Error("Expected flat rows");
+      if (!key || key === "__proto__" || key.includes("\0") || !isCell(v))
+        throw new Error("Expected flat rows");
       if (samples.get(key) == null) samples.set(key, v);
       if (samples.size > 1024 || samples.size * value.length > 1000000)
-        throw Error("Too many cells");
+        throw new Error("Too many cells");
     }
   }
   const columns = Array.from(samples, ([name, sample]) => ({
     name,
-    type:
-      typeof sample === "number"
-        ? ("number" as const)
-        : typeof sample === "boolean"
-          ? ("boolean" as const)
-          : ("string" as const),
+    type: cellType(sample),
     sample: sample === null ? null : String(sample).slice(0, 100),
   }));
   const signature = createHash("sha256")
@@ -58,20 +63,26 @@ export function project(
   columns: Column[],
   tableId: string,
 ) {
-  const rows = snapshot.rows.map((row) =>
-    Object.fromEntries(
-      columns.map(({ name, type }) => {
+  const vectors = Object.fromEntries(
+    columns.map(({ name, type }) => {
+      const values = snapshot.rows.map((row) => {
         const value = Object.hasOwn(row, name) ? row[name] : null;
         if (value !== null && typeof value !== type)
-          throw Error("Field type changed");
-        return [name, value];
-      }),
-    ),
+          throw new Error("Field type changed");
+        return value;
+      });
+      const types = {
+        string: new Utf8(),
+        boolean: new Bool(),
+        number: new Float64(),
+      };
+      return [name, vectorFromArray(values, types[type])];
+    }),
   );
   return {
-    arrowBuffer: createArrowIPCBufferFromRows(rows, columns),
+    arrowBuffer: tableToIPC(new Table(vectors)),
     fields: createFieldsFromColumns(columns, tableId),
-    rowCount: rows.length,
+    rowCount: snapshot.rows.length,
   };
 }
 
@@ -88,7 +99,7 @@ export async function subscribe(
     url.hash ||
     !/^([\w-]+\/)*[\w-]+:[\w-]+$/.test(config.path)
   )
-    throw Error("Invalid query");
+    throw new Error("Invalid query");
   const address = await checkedAddress(
     url,
     allowed,
@@ -163,7 +174,7 @@ export function watchQuery(
       const next = pending;
       pending = undefined;
       try {
-        if (!("value" in next)) throw Error("Disconnected");
+        if (!("value" in next)) throw new Error("Disconnected");
         await publish(next.value);
       } catch {
         await error().catch(() => undefined);

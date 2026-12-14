@@ -370,24 +370,10 @@ async function resolveProductionSource(
   restOnly = false,
 ): Promise<SourceGeneration> {
   const binding = await resolveSourceBinding(ctx, tableId);
-  const update = ctx.convexUpdate;
-  const replacement =
-    binding.connectorKind === "convex" && update?.tableId === tableId
-      ? update.frame
-      : binding.connectorKind === "local"
-        ? await ctx.fetchRestTable?.(tableId, signal)
-        : undefined;
-  if (replacement)
-    return {
-      table: binding.table as never,
-      fields: replacement.fields,
-      arrow: new Uint8Array(replacement.arrowBuffer),
-      rowCount: replacement.rowCount,
-      provenance: {
-        connectorKind: binding.connectorKind === "convex" ? "convex" : "rest",
-        bindingVersion: binding.sourceBindingVersion,
-      },
-    };
+  const replacement = await resolveReplacement(ctx, binding, signal);
+  if (replacement) {
+    return replacement;
+  }
   if (restOnly) throw new Error("SOURCE_NOT_REFRESHABLE");
   if (preferPublished && binding.table.dataFrameId) {
     return {
@@ -444,6 +430,32 @@ async function resolveProductionSource(
     provenance: {
       connectorKind: result.provenance.connectorKind,
       bindingVersion: result.provenance.sourceBindingVersion,
+    },
+  };
+}
+
+async function resolveReplacement(
+  ctx: HostContext,
+  binding: Awaited<ReturnType<typeof resolveSourceBinding>>,
+  signal?: AbortSignal,
+): Promise<SourceGeneration | undefined> {
+  const { id } = binding.table;
+  const convex =
+    binding.connectorKind === "convex" && ctx.convexUpdate?.tableId === id;
+  const rest =
+    binding.connectorKind === "local"
+      ? await ctx.fetchRestTable?.(id, signal)
+      : undefined;
+  const frame = convex ? ctx.convexUpdate?.frame : rest;
+  if (!frame) return;
+  return {
+    table: binding.table as never,
+    fields: frame.fields,
+    arrow: new Uint8Array(frame.arrowBuffer),
+    rowCount: frame.rowCount,
+    provenance: {
+      connectorKind: convex ? "convex" : "rest",
+      bindingVersion: binding.sourceBindingVersion,
     },
   };
 }

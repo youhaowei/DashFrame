@@ -76,7 +76,7 @@ export function ConvexSource({
         },
       );
       if (!response.ok)
-        throw Error(
+        throw new Error(
           "Check the URL, allowed hosts, query and arguments. Then review fields again.",
         );
       const result = await response.json();
@@ -85,23 +85,22 @@ export function ConvexSource({
         return;
       }
       if (!result.columns.length)
-        throw Error(
+        throw new Error(
           "The query returned no fields. Try again when it has rows.",
         );
       setExcluded([]);
       setReview(result);
     } catch (e) {
+      const message =
+        e instanceof Error ? e.message : "Could not connect. Try again.";
       setError(
-        e instanceof SyntaxError
-          ? "Enter valid JSON arguments."
-          : e instanceof Error
-            ? e.message
-            : "Could not connect. Try again.",
+        e instanceof SyntaxError ? "Enter valid JSON arguments." : message,
       );
     } finally {
       setBusy(false);
     }
   };
+  const action = review ? "Import selected" : "Review fields";
   const input =
     "mt-1 block w-full rounded-md bg-neutral-bg-subtle px-3 py-2 text-sm";
   return (
@@ -189,9 +188,7 @@ export function ConvexSource({
           }}
         />
         <Button
-          label={
-            busy ? "Connecting…" : review ? "Import selected" : "Review fields"
-          }
+          label={busy ? "Connecting…" : action}
           disabled={busy || !url || !path || selected?.length === 0}
           onClick={() => void submit()}
         />
