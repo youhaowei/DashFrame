@@ -38,6 +38,7 @@ export function ConvexSource({
 }) {
   const runtime = localRuntime();
 
+  const [imported, setImported] = useState<{ tableId: string; name: string }>();
   const [url, setUrl] = useState("");
   const [path, setPath] = useState("");
   const [args, setArgs] = useState("{}");
@@ -70,15 +71,20 @@ export function ConvexSource({
     setBusy(true);
     setError("");
     try {
-      const result = await send(runtime, {
-        url,
-        path,
-        args: JSON.parse(args),
-        selected,
-        signature: review?.signature,
-      });
+      const result =
+        imported ??
+        (await send(runtime, {
+          url,
+          path,
+          args: JSON.parse(args),
+          selected,
+          signature: review?.signature,
+        }));
       if (review) {
-        await onTableSelect(result.tableId, result.name);
+        const table = { tableId: result.tableId, name: result.name };
+        setImported(table);
+        if ((await onTableSelect(table.tableId, table.name)) === null)
+          setError("Table imported. Try opening it again.");
         return;
       }
       if (!result.columns.length)
@@ -97,7 +103,8 @@ export function ConvexSource({
       setBusy(false);
     }
   };
-  const action = review ? "Import selected" : "Review fields";
+  const importAction = review ? "Import selected" : "Review fields";
+  const action = imported ? "Open table" : importAction;
   const input =
     "mt-1 block w-full rounded-md bg-neutral-bg-subtle px-3 py-2 text-sm";
   return (
@@ -110,7 +117,7 @@ export function ConvexSource({
           review={review}
           excluded={excluded}
           setExcluded={setExcluded}
-          busy={busy}
+          busy={busy || !!imported}
         />
       ) : (
         <fieldset disabled={busy} className="space-y-3">
@@ -150,6 +157,7 @@ export function ConvexSource({
           disabled={busy}
           onClick={() => {
             setError("");
+            setImported(undefined);
             if (review) setReview(undefined);
             else setOpen(false);
           }}

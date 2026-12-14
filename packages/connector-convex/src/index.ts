@@ -35,29 +35,39 @@ function cellType(value: Cell): Column["type"] {
   if (typeof value === "boolean") return "boolean";
   return "string";
 }
+function validateFieldName(key: string) {
+  if (!key || key === "__proto__" || key.includes("\0"))
+    throw new Error("Invalid field name");
+}
 export function inspectRows(value: unknown) {
   if (!Array.isArray(value)) throw new Error("Expected rows");
-  const samples = new Map<string, Cell>();
+  const samples = new Map<string, Cell | undefined>();
   for (const row of value) {
     if (!row || Object.getPrototypeOf(row) !== Object.prototype)
       throw new Error("Invalid row");
     for (const [key, v] of Object.entries(row)) {
-      if (!key || key === "__proto__" || key.includes("\0") || !isCell(v))
-        throw new Error("Expected flat rows");
-      if (samples.get(key) == null) samples.set(key, v);
+      validateFieldName(key);
+      // Unsupported fields cannot be offered for import. Keep counting their
+      // names for the size limits, even when the first value is unsupported.
+      if (!isCell(v)) samples.set(key, undefined);
+      else if (!samples.has(key) || samples.get(key) === null)
+        samples.set(key, v);
       if (samples.size > 1024 || samples.size * value.length > 1000000)
         throw new Error("Too many cells");
     }
   }
-  const columns = Array.from(samples, ([name, sample]) => ({
+  const supported = Array.from(samples).filter(
+    (entry): entry is [string, Cell] => entry[1] !== undefined,
+  );
+  const columns = Array.from(supported, ([name, sample]) => ({
     name,
     type: cellType(sample),
     sample: sample === null ? null : String(sample).slice(0, 100),
   }));
   const signature = createHash("sha256")
-    .update(JSON.stringify([...samples.keys()].sort()))
+    .update(JSON.stringify(columns.map((c) => c.name).sort()))
     .digest("hex");
-  return { columns, signature, rows: value as Record<string, Cell>[] };
+  return { columns, signature, rows: value as Record<string, unknown>[] };
 }
 export function project(
   snapshot: ReturnType<typeof inspectRows>,
@@ -68,7 +78,7 @@ export function project(
     columns.map(({ name, type }) => {
       const values = snapshot.rows.map((row) => {
         const value = Object.hasOwn(row, name) ? row[name] : null;
-        if (value !== null && typeof value !== type)
+        if (!isCell(value) || (value !== null && typeof value !== type))
           throw new Error("Field type changed");
         return value;
       });
@@ -112,7 +122,7 @@ export async function runQuery(
     AbortSignal.any([signal, AbortSignal.timeout(handshakeTimeout)]),
   );
   signal.throwIfAborted();
-  let destroySocket: (() => void) | undefined;
+  const attempt: { socket?: Socket } = {};
   let client: ConvexClient | undefined;
   let finish!: () => void;
   let fail!: (error?: Error) => void;
@@ -128,13 +138,20 @@ export async function runQuery(
     // SDK close in CONNECTING waits for a peer event. Disarm SDK retries and
     // explicitly destroy the transport, without joining that promise.
     finish();
-    client?.close().catch(() => undefined);
+    if (!client) return;
+    client.close().catch(() => undefined);
     client = undefined;
-    destroySocket?.();
-    destroySocket = undefined;
+    attempt.socket?.destroyAttempt();
   }
   class Socket extends WebSocket {
+    private handshake?: ReturnType<typeof setTimeout>;
+
     constructor(endpoint: string) {
+      // A scheduled SDK reconnect must never acquire a second physical socket.
+      if (attempt.socket) {
+        fail();
+        return attempt.socket;
+      }
       const target = new URL(endpoint);
       target.hostname = isIP(address) === 6 ? "[" + address + "]" : address;
       super(target, {
@@ -147,17 +164,26 @@ export async function runQuery(
         handshakeTimeout,
       });
       // Bun's ws implementation may ignore handshakeTimeout.
-      const handshake = setTimeout(
+      attempt.socket = this;
+      this.handshake = setTimeout(
         () => fail(new Error("Convex handshake timed out")),
         handshakeTimeout,
       );
-      this.addEventListener("open", () => clearTimeout(handshake));
-      destroySocket = () => {
-        clearTimeout(handshake);
-        this.terminate();
-      };
+      this.addEventListener("open", () => clearTimeout(this.handshake));
       guardMessages(this, () => fail());
       this.addEventListener("close", () => fail());
+    }
+
+    override close(code?: number, reason?: string | Buffer) {
+      // Convex schedules its own retry immediately after calling close(),
+      // without waiting for the peer. Finish before that timer can fire.
+      fail();
+      super.close(code, reason);
+    }
+
+    destroyAttempt() {
+      clearTimeout(this.handshake);
+      this.terminate();
     }
   }
   signal.addEventListener("abort", abort, { once: true });

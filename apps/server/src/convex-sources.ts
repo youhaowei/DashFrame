@@ -214,6 +214,13 @@ export function convexSources(
     signal.throwIfAborted();
     return { tableId, name };
   }
+  function prune() {
+    // Publication cleanup must never join its own queue. The periodic pass
+    // also covers direct metadata commits that bypass the host publisher.
+    for (const source of active.values()) source.reconcile();
+  }
+  const sweep = setInterval(prune, 30000);
+  sweep.unref();
   return {
     async restore() {
       const sources = await client.query(internal.host.convexSources, {
@@ -225,11 +232,9 @@ export function convexSources(
         ),
       );
     },
-    prune() {
-      // Called from within publication. Never join the publisher's own queue.
-      for (const source of active.values()) source.reconcile();
-    },
+    prune,
     async close() {
+      clearInterval(sweep);
       projectLifetime.abort();
       await Promise.all([...active.values()].map((source) => source.stop()));
       active.clear();

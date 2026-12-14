@@ -1,6 +1,6 @@
 import { createServer } from "node:net";
 import { once } from "node:events";
-import { WebSocketServer } from "ws";
+import WebSocket, { WebSocketServer } from "ws";
 import { it, expect, vi } from "vite-plus/test";
 import { runQuery, firstResult } from "./index";
 import { transitionReader } from "./transport";
@@ -120,3 +120,75 @@ it.each(["cancel", "timeout"])(
     }
   },
 );
+
+it("ends the attempt on SDK inactivity before a late peer close can race a reconnect", async () => {
+  const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address !== "object")
+    throw new Error("Missing address");
+  const host = "127.0.0.1:" + address.port;
+  const controller = new AbortController();
+  const accepted = once(server, "connection");
+  const connections = vi.fn();
+  server.on("connection", connections);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const close = vi
+    .spyOn(WebSocket.prototype, "close")
+    .mockImplementation(() => {});
+  const terminate = vi
+    .spyOn(WebSocket.prototype, "terminate")
+    .mockImplementation(() => {});
+  try {
+    let ready!: () => void;
+    const received = new Promise<void>((resolve) => {
+      ready = resolve;
+    });
+    const ended = vi.fn();
+    const result = runQuery(
+      {
+        url: `http://127.0.0.1:${address.port}`,
+        path: "datasets:rows",
+        args: {},
+      },
+      new Set([host]),
+      controller.signal,
+      ready,
+    ).catch(ended);
+    const [peer] = await accepted;
+    peer.send(
+      JSON.stringify({
+        type: "Transition",
+        startVersion: { querySet: 0, ts: "AAAAAAAAAAA=", identity: 0 },
+        endVersion: { querySet: 1, ts: "AQAAAAAAAAA=", identity: 0 },
+        modifications: [
+          {
+            type: "QueryUpdated",
+            queryId: 0,
+            value: [],
+            logLines: [],
+            journal: null,
+          },
+        ],
+      }),
+    );
+    await received;
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(ended).toHaveBeenCalledOnce();
+    expect(terminate).toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(connections).toHaveBeenCalledOnce();
+    terminate.mockRestore();
+    close.mockRestore();
+    const closed = once(peer, "close");
+    peer.terminate();
+    await closed;
+    await result;
+  } finally {
+    controller.abort();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+    for (const peer of server.clients) peer.terminate();
+    server.close();
+  }
+});

@@ -241,3 +241,15 @@ it("changes streams only when the persisted query changes, and retries a rejecte
   expect(streams).toHaveLength(2);
   await live.close();
 });
+
+it("stops an idle subscription after a direct metadata deletion without host cleanup", async () => {
+  const { live, streams, read } = fixture();
+  await live.restore();
+  streams[0]!.emit(rows);
+  await flush();
+  read.mockResolvedValue(null);
+  await vi.advanceTimersByTimeAsync(30000);
+  expect(streams[0]!.signal.aborted).toBe(true);
+  await live.close();
+  expect(vi.getTimerCount()).toBe(0);
+});

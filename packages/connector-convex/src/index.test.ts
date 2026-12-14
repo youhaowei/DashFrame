@@ -22,7 +22,14 @@ it("projects reviewed fields before Arrow and metadata, retaining nulls and prim
     { name: null, count: 0, ok: false },
   ]);
   expect(JSON.stringify(frame.fields)).not.toContain("secret");
-  const next = inspectRows([{ count: 1, newField: "ignored" }]);
+  const next = inspectRows([
+    { count: 1, secret: { hidden: true }, newField: "ignored", other: [1] },
+  ]);
+  expect(next.columns.map((c) => c.name)).toEqual(["count", "newField"]);
+  expect(() =>
+    project(inspectRows([{ count: 1 }, { count: {} }]), columns, "table"),
+  ).toThrow();
+  expect(() => inspectRows([{ "bad\0field": {} }])).toThrow();
   expect(next.signature).not.toBe(snapshot.signature);
   expect(
     tableFromIPC(project(next, columns, "table").arrowBuffer)
