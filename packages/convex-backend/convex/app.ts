@@ -409,10 +409,6 @@ export async function replaceDraft(
       `Draft is limited to ${DRAFT_COMMAND_LIMIT} commands`,
     );
   const diff = await graph.changes();
-  await assertResourcesWritable(ctx, row.workspaceId, [
-    commands,
-    diff.map((c) => c.value),
-  ]);
   const prior = await draftChanges(ctx, row.workspaceId, row.draftId);
   await enqueueCleanup(
     ctx,
@@ -420,18 +416,18 @@ export async function replaceDraft(
     resources([prior, await log(ctx, row.workspaceId, row.draftId)]).values(),
   );
   const baseByKey = new Map(prior.map((c) => [`${c.table}:${c.id}`, c.base]));
+  const changes = diff.map((c) => ({
+    workspaceId: row.workspaceId,
+    draftId: row.draftId,
+    ...c,
+    base:
+      oldBase && baseByKey.has(`${c.table}:${c.id}`)
+        ? baseByKey.get(`${c.table}:${c.id}`)!
+        : c.base,
+  }));
+  await assertResourcesWritable(ctx, row.workspaceId, [commands, changes]);
   for (const c of prior) await ctx.db.delete(c._id);
-  for (const c of diff) {
-    await ctx.db.insert("draftChanges", {
-      workspaceId: row.workspaceId,
-      draftId: row.draftId,
-      ...c,
-      base:
-        oldBase && baseByKey.has(`${c.table}:${c.id}`)
-          ? baseByKey.get(`${c.table}:${c.id}`)!
-          : c.base,
-    });
-  }
+  for (const change of changes) await ctx.db.insert("draftChanges", change);
   for (const e of await log(ctx, row.workspaceId, row.draftId))
     await ctx.db.delete(e._id);
   for (let sequence = 0; sequence < commands.length; sequence++)

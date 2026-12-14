@@ -9,7 +9,6 @@ import {
 } from "vite-plus/test";
 import { convexTest } from "convex-test";
 import schema from "@dashframe/convex-backend/schema";
-import { RESOURCE_REFERENCE_SCAN_CAP_CODE } from "@dashframe/convex-backend/model";
 import { api } from "@dashframe/convex-backend/api";
 import type { LocalConvex } from "@dashframe/convex-local";
 import { CREDENTIAL_CLASS } from "@dashframe/server-core";
@@ -277,8 +276,8 @@ describe("staged credential lifecycle", () => {
   });
 });
 
-describe("cleanup failure reporting", () => {
-  it("reports a reference scan cap at error level and retains the claim", async () => {
+describe("cleanup pagination", () => {
+  it("drains an orphan past 1000 sources across cleanup passes", async () => {
     const cleanupId = crypto.randomUUID();
     const resourceId = `secret:${crypto.randomUUID()}` as SecretRef;
     await native.run(async (database) => {
@@ -300,30 +299,16 @@ describe("cleanup failure reporting", () => {
         createdAt: Date.now(),
       });
     });
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const remove = vi.spyOn(ctx.vault!, "delete");
-
-    await cleanup.run();
-
-    // Exact equality, not a substring: the pre-fix code logged the whole
-    // stringified ConvexError payload, which contains this substring too.
-    expect(error).toHaveBeenCalledWith(
-      `[dashframe] ${RESOURCE_REFERENCE_SCAN_CAP_CODE}: resource reference scan cap exceeded for dataSources; cleanup outbox halted`,
-      expect.any(Error),
-    );
-    expect(warn).not.toHaveBeenCalled();
-    expect(remove).not.toHaveBeenCalled();
+    for (let pass = 0; pass < 12 && !remove.mock.calls.length; pass++)
+      await cleanup.run();
+    expect(remove).toHaveBeenCalledWith(resourceId);
     expect(
       (
         await ctx.metadata.listCleanup({
           paginationOpts: { cursor: null, numItems: 100 },
         })
       ).page,
-    ).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ cleanupId, resourceId }),
-      ]),
-    );
+    ).toEqual([]);
   });
 });

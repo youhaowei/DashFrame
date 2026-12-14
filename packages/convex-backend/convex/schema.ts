@@ -206,6 +206,13 @@ export default defineSchema({
     ...cleanupResource.fields,
     state: v.union(v.literal("pending"), v.literal("claimed")),
     claimToken: v.union(v.string(), v.null()),
+    scan: v.optional(
+      v.object({
+        table: v.string(),
+        cursor: v.union(v.string(), v.null()),
+        smallPage: v.optional(v.boolean()),
+      }),
+    ),
     createdAt: v.number(),
   })
     .index("by_workspaceId", ["workspaceId"])

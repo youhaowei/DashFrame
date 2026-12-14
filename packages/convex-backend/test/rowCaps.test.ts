@@ -78,57 +78,74 @@ it("serves draft-less indexed reads without loading unrelated artifact tables", 
   ).toBe(insightFrameId);
 }, 15_000);
 
-it("reports a cap exceedance for draftLog and retains the claim", async () => {
+it("protects late log entries and invalidates a scan on a concurrent reference write", async () => {
   const cleanupId = crypto.randomUUID();
+  const lateRef = `secret:${crypto.randomUUID()}`;
   const secretRef = `secret:${crypto.randomUUID()}`;
   await t.run(async (ctx) => {
     for (let sequence = 0; sequence < 1001; sequence++)
       await ctx.db.insert("draftLog", {
         workspaceId: "w",
-        draftId: `draft-${sequence}`,
+        draftId: `draft-${String(sequence).padStart(4, "0")}`,
         sequence,
         command: {
           path: COMMAND_PATHS.CreateDataSource,
           args: {
             id: crypto.randomUUID(),
             name: "Draft source",
+            ...(sequence === 1000 ? { apiKey: lateRef } : {}),
             type: "csv",
           },
         },
       });
-    await ctx.db.insert("cleanupJobs", {
-      workspaceId: "w",
-      cleanupId,
-      kind: "secret",
-      resourceId: secretRef,
-      state: "pending",
-      claimToken: null,
-      createdAt: Date.now(),
-    });
-    await ctx.db.insert("draftChanges", {
-      workspaceId: "w",
-      draftId: "active-draft",
-      table: "dataSources",
-      id: crypto.randomUUID(),
-      base: null,
-      value: {
+    for (const resourceId of [secretRef, lateRef])
+      await ctx.db.insert("cleanupJobs", {
         workspaceId: "w",
-        id: crypto.randomUUID(),
-        revision: 1,
-        name: "Active draft source",
+        cleanupId: resourceId === secretRef ? cleanupId : "late",
+        kind: "secret",
+        resourceId,
+        state: "pending",
+        claimToken: null,
         createdAt: Date.now(),
-        config: { apiKey: secretRef },
-      },
-    });
+      });
   });
+  const claim = (id: string) =>
+    t.mutation(internal.host.claimCleanup, { workspaceId: "w", cleanupId: id });
+  expect(await claim(cleanupId)).toBeNull();
+  // dataSources has already been scanned. A new reference must invalidate
+  // that result, even while draftLog still has several pages to go.
+  const id = crypto.randomUUID();
+  const write = (workspaceId: string) =>
+    t.mutation(internal.host.commitBatch, {
+      workspaceId,
+      principal: { kind: "user", userId: "u" },
+      commands: [
+        {
+          path: COMMAND_PATHS.CreateDataSource,
+          args: { id, name: "Live", type: "http", apiKey: secretRef },
+        },
+      ],
+    });
+  await write("w");
+  await write("other");
+  for (let pass = 0; pass < 8; pass++) {
+    expect(await claim(cleanupId)).toBeNull();
+    expect(await claim("late")).toBeNull();
+  }
+  await user().mutation(api.app.commitBatch, {
+    commands: [{ path: COMMAND_PATHS.DeleteNode, args: { id } }],
+  });
+  let result = null;
+  for (let pass = 0; pass < 8 && !result; pass++)
+    result = await claim(cleanupId);
+  expect(result?.resourceId).toBe(secretRef);
 
-  // Issue #368 defers draining beyond the scan cap; fail loudly and retain it.
-  // Assert the structured payload, not the message: consumers match on `code`.
+  // Synchronous frame pruning still fails closed when it cannot read all rows.
   const capPayload = {
     code: RESOURCE_REFERENCE_SCAN_CAP_CODE,
     table: "draftLog",
     message:
-      "resource reference scan cap exceeded for draftLog; cleanup outbox halted",
+      "resource reference scan cap exceeded for draftLog; frame pruning deferred",
   };
   const thrown = async (run: Promise<unknown>) => {
     try {
@@ -138,52 +155,12 @@ it("reports a cap exceedance for draftLog and retains the claim", async () => {
     }
     throw new Error("expected the scan cap to be exceeded");
   };
-  // Through a function boundary Convex hands back `data` as a JSON string;
-  // called in-process it stays an object. The predicate normalizes both.
-  expect(
-    resourceReferenceScanCapPayload(
-      await thrown(
-        t.mutation(internal.host.claimCleanup, { workspaceId: "w", cleanupId }),
-      ),
-    ),
-  ).toEqual(capPayload);
   expect(
     resourceReferenceScanCapPayload(
       await thrown(t.run((ctx) => externallyReferencedFrameIds(ctx, "w", []))),
     ),
   ).toEqual(capPayload);
-  const retained = await t.run(async (ctx) => {
-    const claim = await ctx.db
-      .query("cleanupJobs")
-      .withIndex("by_workspaceId_and_cleanupId", (q) =>
-        q.eq("workspaceId", "w").eq("cleanupId", cleanupId),
-      )
-      .unique();
-    const reference = await ctx.db
-      .query("draftChanges")
-      .withIndex("by_workspaceId_and_draftId", (q) =>
-        q.eq("workspaceId", "w").eq("draftId", "active-draft"),
-      )
-      .unique();
-    const tombstone = await ctx.db
-      .query("resourceTombstones")
-      .withIndex("by_workspaceId_and_kind_and_resourceId", (q) =>
-        q
-          .eq("workspaceId", "w")
-          .eq("kind", "secret")
-          .eq("resourceId", secretRef),
-      )
-      .unique();
-    return { claim, reference, tombstone };
-  });
-  expect(retained.claim).toMatchObject({
-    cleanupId,
-    state: "pending",
-    claimToken: null,
-  });
-  expect(retained.reference).not.toBeNull();
-  expect(retained.tombstone).toBeNull();
-});
+}, 15_000);
 
 it("keeps both reference consumers on the shared eleven-table scan", async () => {
   const scannedTables = await t.run(async (ctx) =>
