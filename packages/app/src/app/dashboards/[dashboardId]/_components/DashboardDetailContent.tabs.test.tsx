@@ -160,9 +160,11 @@ import { PlatformProvider } from "@/lib/platform";
 import {
   chartCreating,
   chartLanding,
+  startNewChartTab,
   useChartWrites,
   useReportChartTabs,
 } from "@/lib/reports/chart-tabs";
+import { installFakeLocks } from "@/test/fake-locks";
 import DashboardDetailContent from "./DashboardDetailContent";
 
 /** Mirrors the top-bar slot: what the page registered, as clickable tabs. */
@@ -252,6 +254,7 @@ const discards = () =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
   useReportChartTabs.setState({ tabsByReport: {} });
   useChartWrites.setState({ creating: new Set(), landing: new Set() });
   server.visualizations = [REVENUE, ORDERS];
@@ -560,5 +563,40 @@ describe("DashboardDetailContent — chart tabs", () => {
         { id: "new-chart", insightId: "insight-new" },
       ]),
     );
+  });
+
+  it("recovers a new chart from a session that ended, never from a live one", async () => {
+    const locks = installFakeLocks();
+    try {
+      // A page started a chart; it has an insight but no field or metric yet.
+      let insightId = "";
+      await startNewChartTab(REPORT_ID, async (id) => {
+        insightId = id;
+        return true;
+      });
+      server.insights = [{ id: insightId, name: "orders" }];
+      // Another browser tab opens the report while that page is still open:
+      // the chart is not its to show, or to discard.
+      sessionStorage.clear();
+      useReportChartTabs.setState({ tabsByReport: {} });
+      const { unmount } = render(<Page />);
+      await act(async () => {});
+      expect(tabLabels()).toEqual(["Weekly sales"]);
+      unmount();
+
+      // The browser closes (or the app quits); the next session opens the
+      // report and finds the chart where it was left.
+      locks.releaseAll();
+      sessionStorage.clear();
+      useReportChartTabs.setState({ tabsByReport: {} });
+      render(<Page />);
+      await waitFor(() =>
+        expect(tabLabels()).toEqual(["Weekly sales", "Untitled chart"]),
+      );
+      expect(storedTabs()).toEqual([{ id: expect.any(String), insightId }]);
+      expect(discards()).toHaveLength(0);
+    } finally {
+      locks.uninstall();
+    }
   });
 });

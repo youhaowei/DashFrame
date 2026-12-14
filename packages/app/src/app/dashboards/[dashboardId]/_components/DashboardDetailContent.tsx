@@ -24,6 +24,7 @@ import {
   chartDiscards,
   disambiguateLabels,
   reconcileNewChartTab,
+  recoverUnfinishedCharts,
   reportBottom,
   resolveChartTabs,
   startNewChartTab,
@@ -227,6 +228,14 @@ export default function DashboardDetailContent({
       setChartTabClosing,
     ],
   );
+
+  // New charts a closed browser or quit app left unfinished come back as
+  // tabs, so their work is not lost and their insight is not left unowned.
+  useEffect(() => {
+    recoverUnfinishedCharts(dashboardId).catch((error: unknown) =>
+      console.error("Failed to recover unfinished charts", error),
+    );
+  }, [dashboardId]);
 
   // Brings each new chart's tab in line with what the server has: a create
   // that finished or never happened, a landing a reload interrupted, a close
