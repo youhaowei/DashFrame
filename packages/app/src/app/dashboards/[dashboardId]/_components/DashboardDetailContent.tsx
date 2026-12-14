@@ -9,7 +9,7 @@ import { queryStatus } from "@/data/query-status";
 import { useArtifactList } from "@/data/artifact-lists";
 import { useCreateInsight } from "@/hooks/useCreateInsight";
 import { CHART_ICONS, type WorkbenchTabItem } from "@dashframe/ui";
-import { useMutation } from "convex/react";
+import { useMutation, useQuery_experimental as useQuery } from "convex/react";
 import { DashboardControlBar } from "@/components/dashboards/DashboardControlBar";
 import { DashboardControlsManager } from "@/components/dashboards/DashboardControlsManager";
 import { DashboardGrid } from "@/components/dashboards/DashboardGrid";
@@ -26,18 +26,18 @@ import {
   reconcileNewChartTab,
   reportBottom,
   resolveChartTabs,
+  startNewChartTab,
   tabAfterClose,
   useChartWrites,
   useReportChartTabs,
   type ChartTab,
+  type NewChartTabStep,
 } from "@/lib/reports/chart-tabs";
 import {
-  ownsChart,
-  recoverUnfinishedCharts,
-  startNewChartTab,
-  useChartOwnership,
-} from "@/lib/reports/chart-ownership";
-import { useProjectScope } from "@/lib/project-scope";
+  releaseChartLock,
+  requestChartLock,
+  useNewChartLocks,
+} from "@/lib/reports/new-chart-locks";
 import { useWebMCPPageStore } from "@/lib/stores/webmcp-page-store";
 import { api } from "@dashframe/convex-backend/api";
 import {
@@ -138,6 +138,8 @@ export default function DashboardDetailContent({
     isError: dataTablesLoadError,
   } = queryStatus(useArtifactList({ query: api.app.listDataTables, args: {} }));
   const commitBatch = useMutation(api.app.commitBatch);
+  const discardNewChart = useMutation(api.newCharts.discard);
+  const claimNewChart = useMutation(api.newCharts.claim);
   const { createChartInsight } = useCreateInsight();
 
   // Find the dashboard
@@ -160,16 +162,47 @@ export default function DashboardDetailContent({
   const markChartCreated = useReportChartTabs((state) => state.created);
   const landChartTab = useReportChartTabs((state) => state.land);
   const chartWrites = useChartWrites();
-  const ownership = useChartOwnership();
-  const scope = useProjectScope();
-  // A new chart is worked on only by the page that owns it, and only once its
-  // insight is listed or being created here; until then it stays out of the
-  // strip and nothing decides its fate.
-  const isActiveChart = useCallback(
+  const heldCharts = useNewChartLocks((state) => state.held);
+  // The caller's unfinished charts on this report, as the server has them:
+  // only these are this page's to show, finish or discard.
+  const { data: unfinishedCharts, isError: unfinishedChartsLoadError } =
+    queryStatus(
+      useQuery({ query: api.newCharts.list, args: { reportId: dashboardId } }),
+    );
+  const mine = useMemo(
+    () =>
+      unfinishedCharts && !unfinishedChartsLoadError
+        ? new Set(unfinishedCharts.map((chart) => chart.insightId))
+        : null,
+    [unfinishedCharts, unfinishedChartsLoadError],
+  );
+  // Tabs an older version left whose claim the server refused, and those
+  // already asked about in this page.
+  const [refusedClaims, setRefusedClaims] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const askedClaims = useRef(new Set<string>());
+  // A new chart shows only in the page holding its lock, and only once the
+  // server lists it as the caller's — or while this page is creating it.
+  const isWorkable = useCallback(
     (tab: ChartTab) =>
-      ownsChart(ownership, tab.id) &&
-      (!tab.creating || chartWrites.creating.has(tab.id)),
-    [chartWrites, ownership],
+      heldCharts.has(tab.id) &&
+      (tab.creating
+        ? chartWrites.creating.has(tab.id)
+        : !!tab.insightId && !!mine?.has(tab.insightId)),
+    [chartWrites, heldCharts, mine],
+  );
+  // Not shown yet, but may be soon: a link to it waits rather than falling
+  // back to the report.
+  const isUndecided = useCallback(
+    (tab: ChartTab) =>
+      !!tab.insightId &&
+      !tab.closing &&
+      (mine === null ||
+        !!tab.creating ||
+        mine.has(tab.insightId) ||
+        !refusedClaims.has(tab.id)),
+    [mine, refusedClaims],
   );
   const chartIds = useMemo(
     () =>
@@ -191,9 +224,9 @@ export default function DashboardDetailContent({
         storedChartTabs,
         chartId === closedChartId ? null : chartId,
         chartIds,
-        isActiveChart,
+        isWorkable,
       ),
-    [storedChartTabs, chartId, chartIds, closedChartId, isActiveChart],
+    [storedChartTabs, chartId, chartIds, closedChartId, isWorkable],
   );
   const activeChartTab = chartTabs.find((tab) => tab.id === chartId) ?? null;
 
@@ -209,10 +242,11 @@ export default function DashboardDetailContent({
     if (storedChartTabs.some((tab) => tab.id === activeChartTab.id)) return;
     openChartTab(dashboardId, activeChartTab);
   }, [activeChartTab, dashboardId, openChartTab, storedChartTabs]);
-  // Restored new charts are not shown until this page knows they are its own.
-  const ownershipPending = ownership.mode === "pending";
+  const linkUndecided = storedChartTabs.some(
+    (tab) => tab.id === chartId && isUndecided(tab),
+  );
   useEffect(() => {
-    if (!chartId || !chartIds || activeChartTab || ownershipPending) return;
+    if (!chartId || !chartIds || activeChartTab || linkUndecided) return;
     if (chartId === closedChartId) return;
     selectChart(null);
   }, [
@@ -220,7 +254,7 @@ export default function DashboardDetailContent({
     chartId,
     chartIds,
     closedChartId,
-    ownershipPending,
+    linkUndecided,
     selectChart,
   ]);
 
@@ -255,59 +289,59 @@ export default function DashboardDetailContent({
     ],
   );
 
-  // New charts a closed browser or quit app left unfinished come back as
-  // tabs, so their work is not lost and their insight is not left unowned —
-  // once the report is known to be this project's and account's. A takeover
-  // that finishes after the page moved on is dropped.
+  // The caller's unfinished charts that this session has no tab for — the
+  // browser closed, the app quit, another tab started them — come back as
+  // tabs, so their work is not lost and their insight not left unowned.
   const reportFound = dashboard !== undefined;
   useEffect(() => {
-    if (!reportFound || !scope) return;
-    let current = true;
-    recoverUnfinishedCharts(dashboardId, scope, () => current).catch(
-      (error: unknown) =>
-        console.error("Failed to recover unfinished charts", error),
-    );
-    return () => {
-      current = false;
-    };
-  }, [dashboardId, reportFound, scope]);
-
-  // Brings each new chart's tab in line with what the server has: a create
-  // that finished or never happened, a landing a reload interrupted, a close
-  // waiting to discard. Decides nothing from a list that has not loaded.
-  useEffect(() => {
-    // Lists of another project or account say nothing about this report.
-    if (!reportFound) return;
-    // A failed query is not an empty one: it decides nothing either.
-    const insightIds =
-      insightsLoading || insightsLoadError
-        ? null
-        : new Set(insights.map((insight) => insight.id));
-    const loadedVisualizations =
-      visualizationsLoading || visualizationsLoadError ? null : visualizations;
-    for (const tab of storedChartTabs) {
-      if (!ownsChart(ownership, tab.id)) continue;
-      const step = reconcileNewChartTab(tab, {
-        insightIds,
-        visualizations: loadedVisualizations,
-        landing: chartWrites.landing.has(tab.id),
+    if (!reportFound || !unfinishedCharts || !chartIds) return;
+    for (const chart of unfinishedCharts) {
+      if (chartIds.has(chart.chartId)) continue;
+      if (storedChartTabs.some((tab) => tab.id === chart.chartId)) continue;
+      openChartTab(dashboardId, {
+        id: chart.chartId,
+        insightId: chart.insightId,
       });
-      if (step === "created") {
-        // Created once the insight is listed, so the tab never shows a
-        // chart it cannot find yet.
-        markChartCreated(dashboardId, tab.id);
-        chartCreating.finish(tab.id);
-      }
-      if (step === "landed") landChartTab(dashboardId, tab.id);
-      if (step === "remove") closeStoredChartTab(dashboardId, tab.id);
-      if (step !== "discard" || chartDiscards.has(tab.id)) continue;
-      chartDiscards.add(tab.id);
-      commitBatch({
-        commands: [
-          cmd("DeleteNode", { id: tab.insightId as UUID, ifUnused: true }),
-        ],
+    }
+  }, [
+    chartIds,
+    dashboardId,
+    openChartTab,
+    reportFound,
+    storedChartTabs,
+    unfinishedCharts,
+  ]);
+
+  const claim = useCallback(
+    (tab: ChartTab) => {
+      if (askedClaims.current.has(tab.id)) return;
+      askedClaims.current.add(tab.id);
+      claimNewChart({
+        insightId: tab.insightId!,
+        chartId: tab.id,
+        reportId: dashboardId,
       })
-        .then(() => closeStoredChartTab(dashboardId, tab.id))
+        .catch((error: unknown) => {
+          console.error("Failed to claim the new chart", error);
+          return false;
+        })
+        .then((claimed) => {
+          // Claimed: the server lists it as the caller's now.
+          if (!claimed)
+            setRefusedClaims((current) => new Set(current).add(tab.id));
+        });
+    },
+    [claimNewChart, dashboardId],
+  );
+
+  const discard = useCallback(
+    (tab: ChartTab) => {
+      chartDiscards.add(tab.id);
+      discardNewChart({ insightId: tab.insightId!, chartId: tab.id })
+        .then(() => {
+          closeStoredChartTab(dashboardId, tab.id);
+          releaseChartLock(tab.id);
+        })
         .catch((error: unknown) => {
           console.error("Failed to discard the new chart", error);
           // Keep the chart: its tab comes back so nothing is left unowned.
@@ -320,20 +354,67 @@ export default function DashboardDetailContent({
           });
         })
         .finally(() => chartDiscards.delete(tab.id));
+    },
+    [closeStoredChartTab, dashboardId, discardNewChart, setChartTabClosing],
+  );
+
+  const applyStep = useCallback(
+    (tab: ChartTab, step: NewChartTabStep) => {
+      if (step === "created") {
+        // Created once the server lists it, so the tab never shows a chart
+        // it cannot find yet.
+        markChartCreated(dashboardId, tab.id);
+        chartCreating.finish(tab.id);
+      }
+      if (step === "lock") requestChartLock(tab.id);
+      if (step === "claim") claim(tab);
+      if (step === "landed") landChartTab(dashboardId, tab.id);
+      if (step === "remove") closeStoredChartTab(dashboardId, tab.id);
+      if (step === "landed" || step === "remove") releaseChartLock(tab.id);
+      if (step === "discard" && !chartDiscards.has(tab.id)) discard(tab);
+    },
+    [
+      claim,
+      closeStoredChartTab,
+      dashboardId,
+      discard,
+      landChartTab,
+      markChartCreated,
+    ],
+  );
+
+  // Brings each new chart's tab in line with what the server has: a create
+  // that finished, a landing a reload interrupted, a close waiting to
+  // discard, a tab an older version left. Decides nothing from a list that
+  // has not loaded, nor for a report this account cannot see.
+  useEffect(() => {
+    if (!reportFound) return;
+    // A failed query is not an empty one: it decides nothing either.
+    const insightIds =
+      insightsLoading || insightsLoadError
+        ? null
+        : new Set(insights.map((insight) => insight.id));
+    const loadedVisualizations =
+      visualizationsLoading || visualizationsLoadError ? null : visualizations;
+    for (const tab of storedChartTabs) {
+      const step = reconcileNewChartTab(tab, {
+        mine,
+        insightIds,
+        visualizations: loadedVisualizations,
+        landing: chartWrites.landing.has(tab.id),
+        held: heldCharts.has(tab.id),
+      });
+      applyStep(tab, step);
     }
   }, [
+    applyStep,
     chartWrites,
-    closeStoredChartTab,
-    commitBatch,
-    dashboardId,
+    heldCharts,
     insights,
     insightsLoadError,
     insightsLoading,
-    landChartTab,
-    markChartCreated,
-    ownership,
+    mine,
     reportFound,
-    setChartTabClosing,
     storedChartTabs,
     visualizations,
     visualizationsLoadError,
@@ -341,7 +422,10 @@ export default function DashboardDetailContent({
   ]);
 
   const handleChartLanded = useCallback(
-    (tabId: string) => landChartTab(dashboardId, tabId),
+    (tabId: string) => {
+      landChartTab(dashboardId, tabId);
+      releaseChartLock(tabId);
+    },
     [dashboardId, landChartTab],
   );
 
@@ -351,8 +435,11 @@ export default function DashboardDetailContent({
   const startNewChart = async (tableId: string, tableName: string) => {
     if (startingChartRef.current) return null;
     startingChartRef.current = true;
-    const tabId = await startNewChartTab(dashboardId, scope, (insightId) =>
-      createChartInsight(tableId, tableName, insightId),
+    const tabId = await startNewChartTab(dashboardId, (insightId, chartId) =>
+      createChartInsight(tableId, tableName, insightId, {
+        reportId: dashboardId,
+        chartId,
+      }),
     ).finally(() => {
       startingChartRef.current = false;
     });

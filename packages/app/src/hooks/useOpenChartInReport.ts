@@ -1,8 +1,6 @@
 import type { ReportTarget } from "@/components/dashboards/ReportPickerDialog";
 import { useCreateInsight } from "@/hooks/useCreateInsight";
-import { startNewChartTab } from "@/lib/reports/chart-ownership";
-import { reportBottom } from "@/lib/reports/chart-tabs";
-import { useProjectScope } from "@/lib/project-scope";
+import { reportBottom, startNewChartTab } from "@/lib/reports/chart-tabs";
 import { api } from "@dashframe/convex-backend/api";
 import { cmd, type Dashboard, type UUID } from "@dashframe/types";
 import { useNavigate } from "@tanstack/react-router";
@@ -31,7 +29,6 @@ export function useOpenChartInReport() {
   const navigate = useNavigate();
   const commitBatch = useMutation(api.app.commitBatch);
   const { createChartInsight } = useCreateInsight();
-  const scope = useProjectScope();
   // The reports as they are now: a report offered in a picker may have been
   // deleted since, and a chart started on it would be left on no report.
   const { data: currentReports } = queryStatus(
@@ -86,8 +83,11 @@ export function useOpenChartInReport() {
             return false;
           }
         }
-        const tabId = await startNewChartTab(reportId, scope, (insightId) =>
-          createChartInsight(table.id, table.name, insightId),
+        const tabId = await startNewChartTab(reportId, (insightId, chartId) =>
+          createChartInsight(table.id, table.name, insightId, {
+            reportId,
+            chartId,
+          }),
         );
         if (!tabId) {
           // The chart could not start (already reported); a report made just
@@ -102,7 +102,7 @@ export function useOpenChartInReport() {
         await openReport(reportId, tabId);
         return true;
       }),
-    [commitBatch, createChartInsight, currentReports, once, openReport, scope],
+    [commitBatch, createChartInsight, currentReports, once, openReport],
   );
 
   const openChart = useCallback(

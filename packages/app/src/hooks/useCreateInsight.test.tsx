@@ -2,7 +2,8 @@ import { nativeMutationMock } from "@/test/native-query-fixture";
 /**
  * useCreateInsight — the insight a new chart is built on.
  *
- * - Always a new, empty insight on the table, named after it.
+ * - Always a new, empty insight on the table, named after it, created as
+ *   the caller's unfinished chart on the report.
  * - A name already taken on that table gets the first free numeric suffix.
  * - A failure toasts and resolves to null instead of rejecting.
  */
@@ -10,9 +11,9 @@ import type { UUID } from "@dashframe/types";
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-const { mockCommitBatch, mockGetAllInsights, mockToastError } = vi.hoisted(
+const { mockStartNewChart, mockGetAllInsights, mockToastError } = vi.hoisted(
   () => ({
-    mockCommitBatch: vi.fn(),
+    mockStartNewChart: vi.fn(),
     mockGetAllInsights: vi.fn(),
     mockToastError: vi.fn(),
   }),
@@ -23,7 +24,11 @@ vi.mock("@/lib/data-access/insights", () => ({
 }));
 vi.mock("convex/react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("convex/react")>()),
-  useMutation: nativeMutationMock(() => ({ mutateAsync: mockCommitBatch })),
+  useMutation: nativeMutationMock((ref) => {
+    if (ref._path !== "start")
+      throw new Error(`Unexpected mutation: ${ref._path}`);
+    return { mutateAsync: mockStartNewChart };
+  }),
 }));
 vi.mock("sonner", () => ({ toast: { error: mockToastError } }));
 
@@ -38,10 +43,9 @@ function insightOn(tableId: string, name: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   mockGetAllInsights.mockResolvedValue([]);
-  mockCommitBatch.mockImplementation(
-    async ({ commands }: { commands: Command[] }) => ({
-      commands,
-      results: [{ value: { id: commands[0]!.args.id } }],
+  mockStartNewChart.mockImplementation(
+    async ({ command }: { command: Command }) => ({
+      insightId: command.args.id,
     }),
   );
 });
@@ -54,18 +58,22 @@ async function create(tableId = "table-1", tableName = "orders") {
       tableId,
       tableName,
       "insight-new" as UUID,
+      { reportId: "report-1", chartId: "chart-new" },
     );
   });
-  const commands = mockCommitBatch.mock.calls.map(
-    ([batch]) => (batch as { commands: Command[] }).commands[0]!,
+  const calls = mockStartNewChart.mock.calls.map(
+    ([args]) => args as { command: Command; reportId: string; chartId: string },
   );
-  return { id, commands };
+  return { id, commands: calls.map((call) => call.command), calls };
 }
 
 describe("useCreateInsight — createChartInsight", () => {
   it("creates an empty insight on the table, named after it", async () => {
-    const { id, commands } = await create();
+    const { id, commands, calls } = await create();
 
+    expect(calls).toEqual([
+      expect.objectContaining({ reportId: "report-1", chartId: "chart-new" }),
+    ]);
     expect(commands).toHaveLength(1);
     expect(commands[0]!.path).toBe("createInsightCmd");
     expect(commands[0]!.args).toMatchObject({
@@ -90,7 +98,7 @@ describe("useCreateInsight — createChartInsight", () => {
   });
 
   it("toasts and resolves to null when the insight cannot be created", async () => {
-    mockCommitBatch.mockRejectedValue(new Error("write failed"));
+    mockStartNewChart.mockRejectedValue(new Error("write failed"));
 
     const { id } = await create();
 

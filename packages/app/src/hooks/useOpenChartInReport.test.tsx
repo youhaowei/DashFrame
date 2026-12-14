@@ -79,13 +79,14 @@ describe("startChart", () => {
 
     expect(opened).toBe(true);
     expect(sentCommands()).toEqual([]);
+    const [tab] = useReportChartTabs.getState().tabsByReport["report-1"] ?? [];
+    // Created as the caller's unfinished chart under the tab's id.
     expect(mockCreateChartInsight).toHaveBeenCalledWith(
       "table-1",
       "orders",
-      expect.any(String),
+      tab?.insightId,
+      { reportId: "report-1", chartId: tab?.id },
     );
-    const [tab] = useReportChartTabs.getState().tabsByReport["report-1"] ?? [];
-    expect(tab?.insightId).toBe(mockCreateChartInsight.mock.calls[0]![2]);
     expect(mockNavigate).toHaveBeenCalledWith({
       to: "/dashboards/report-1",
       search: { chart: tab?.id },

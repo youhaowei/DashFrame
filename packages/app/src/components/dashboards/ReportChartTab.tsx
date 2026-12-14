@@ -128,7 +128,7 @@ export function ReportChartTab({
       useReportChartTabs.getState().setChartType(report.id, tab.id, undefined);
   }, [report.id, stalePick, tab.id]);
 
-  const commitBatch = useMutation(api.app.commitBatch);
+  const landNewChart = useMutation(api.newCharts.land);
   const landAttemptRef = useRef<string | null>(null);
   useEffect(() => {
     if (!tab.insightId || !insight || !isReadyToLand(insight)) return;
@@ -146,7 +146,7 @@ export function ReportChartTab({
       chartType: tab.chartType,
     });
     chartLanding.start(tab.id);
-    commitBatch({ commands })
+    landNewChart({ insightId: tab.insightId, chartId: tab.id, commands })
       .then(() => onLanded(tab.id))
       .catch((error: unknown) => {
         console.error("[ReportChartTab] placing the chart failed:", error);
@@ -154,7 +154,7 @@ export function ReportChartTab({
         toast.error("Couldn't place the chart on the report");
       })
       .finally(() => chartLanding.finish(tab.id));
-  }, [commitBatch, dataTables, insight, onLanded, report, tab]);
+  }, [dataTables, insight, landNewChart, onLanded, report, tab]);
 
   const deleteChart = useDeleteChart({
     chart: visualization,

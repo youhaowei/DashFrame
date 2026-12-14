@@ -47,6 +47,10 @@ export const artifactFields = {
   layout: v.optional(v.array(object)),
   description: v.optional(v.union(v.string(), v.null())),
   controls: v.optional(json),
+  /** Insights only: the unfinished new chart this insight was started for. */
+  newChart: v.optional(
+    v.object({ owner: v.string(), reportId: v.string(), chartId: v.string() }),
+  ),
 };
 export const artifact = v.object(artifactFields);
 export const localImportResult = v.object({
@@ -122,7 +126,11 @@ export default defineSchema({
   dataSources: artifactTable(),
   dataTables: artifactTable(),
   dataFrames: artifactTable(),
-  insights: artifactTable(),
+  insights: artifactTable().index("by_workspaceId_and_newChart", [
+    "workspaceId",
+    "newChart.owner",
+    "newChart.reportId",
+  ]),
   visualizations: artifactTable(),
   dashboards: artifactTable(),
   drafts: defineTable({

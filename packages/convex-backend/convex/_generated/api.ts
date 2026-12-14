@@ -13,6 +13,7 @@ import type * as hostedLifecycle from "../hostedLifecycle";
 import type * as hostedSourceOperations from "../hostedSourceOperations";
 import type * as hostedCredentials from "../hostedCredentials";
 import type * as agentGrants from "../agentGrants";
+import type * as newCharts from "../newCharts";
 const fullApi = anyApi as unknown as ApiFromModules<{
   app: typeof app;
   host: typeof host;
@@ -23,6 +24,7 @@ const fullApi = anyApi as unknown as ApiFromModules<{
   hostedSourceOperations: typeof hostedSourceOperations;
   hostedCredentials: typeof hostedCredentials;
   agentGrants: typeof agentGrants;
+  newCharts: typeof newCharts;
 }>;
 export const api = fullApi as FilterApi<
   typeof fullApi,
