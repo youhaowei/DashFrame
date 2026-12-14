@@ -21,18 +21,8 @@ export interface ChartTab {
   id: string;
   /** Set while the chart is new and not on the report yet. */
   insightId?: string;
-  /**
-   * The new chart's insight is being created. The record is stored before the
-   * create is sent, so a reload mid-create leaves a tab to reconcile rather
-   * than an insight nothing points at.
-   */
-  creating?: true;
-  /**
-   * Closed, but a new chart's insight is not settled yet: its landing is in
-   * flight, or its discard has not succeeded. Hidden from the strip; the
-   * report finishes the close (see `reconcileNewChartTab`).
-   */
-  closing?: true;
+  /** Only supplied by the server snapshot used to render this chart. */
+  revision?: number;
   /**
    * The chart type a picked suggestion plots, which the new chart lands as
    * (a bar when absent). Kept with the tab so a reload between the pick and
@@ -46,20 +36,13 @@ interface ReportChartTabsState {
   open: (reportId: string, tab: ChartTab) => void;
   /** Takes the tab off the strip for good. */
   close: (reportId: string, tabId: string) => void;
-  /** Its insight exists now. */
-  created: (reportId: string, tabId: string) => void;
   /** The chart type a new chart lands as; `undefined` clears it. */
   setChartType: (
     reportId: string,
     tabId: string,
     chartType: VisualizationType | undefined,
   ) => void;
-  /** Starts (or, after a failed discard, cancels) closing a new chart. */
-  setClosing: (reportId: string, tabId: string, closing: boolean) => void;
-  /**
-   * The new chart's tile is on the report; the tab is a saved chart now — or,
-   * when it was closed while landing, the close is done.
-   */
+  /** The chart is now saved on the report. */
   land: (reportId: string, tabId: string) => void;
 }
 
@@ -90,17 +73,7 @@ const safeSessionStorage = {
   },
 };
 
-function withoutFlag(tab: ChartTab, flag: "creating" | "closing"): ChartTab {
-  const { [flag]: _dropped, ...rest } = tab;
-  return rest;
-}
-
-/**
- * The charts open in each report, for this browser session. Closing a tab
- * only takes it off the strip. Kept in session storage so a reload keeps the
- * tabs — including a new chart that has no tile yet, which exists nowhere
- * else — while a fresh session opens each report on its own.
- */
+/** The session remembers open tabs, never permission to edit an insight. */
 export const useReportChartTabs = create<ReportChartTabsState>()(
   persist(
     (set) => {
@@ -129,12 +102,6 @@ export const useReportChartTabs = create<ReportChartTabsState>()(
           }),
         close: (reportId, tabId) =>
           update(reportId, (tabs) => tabs.filter((tab) => tab.id !== tabId)),
-        created: (reportId, tabId) =>
-          update(reportId, (tabs) =>
-            tabs.map((tab) =>
-              tab.id === tabId ? withoutFlag(tab, "creating") : tab,
-            ),
-          ),
         setChartType: (reportId, tabId, chartType) =>
           update(reportId, (tabs) =>
             tabs.map((tab) => {
@@ -144,172 +111,70 @@ export const useReportChartTabs = create<ReportChartTabsState>()(
               return rest;
             }),
           ),
-        setClosing: (reportId, tabId, closing) =>
-          update(reportId, (tabs) =>
-            tabs.map((tab) => {
-              // Only a new chart has an insight to settle before it goes.
-              if (tab.id !== tabId || tab.insightId === undefined) return tab;
-              return closing
-                ? { ...tab, closing: true as const }
-                : withoutFlag(tab, "closing");
-            }),
-          ),
         land: (reportId, tabId) =>
           update(reportId, (tabs) =>
-            tabs.flatMap((tab) => {
-              if (tab.id !== tabId) return [tab];
-              return tab.closing ? [] : [{ id: tab.id }];
-            }),
+            tabs.map((tab) => (tab.id === tabId ? { id: tabId } : tab)),
           ),
       };
     },
     {
       name: "dashframe:report-chart-tabs",
+      version: 1,
+      // Old records were only browser-local guesses. Keep saved tabs, never
+      // replay a pending close or send a legacy insight id for deletion.
+      migrate: (previous) => {
+        const { tabsByReport } = previous as Pick<
+          ReportChartTabsState,
+          "tabsByReport"
+        >;
+        return {
+          tabsByReport: Object.fromEntries(
+            Object.entries(tabsByReport).map(([report, tabs]) => [
+              report,
+              tabs.filter((tab) => !tab.insightId),
+            ]),
+          ),
+        };
+      },
       storage: createJSONStorage(() => safeSessionStorage),
     },
   ),
 );
 
-/**
- * The tabs a report shows. The chart in the URL is always open. A saved chart
- * that no longer exists drops out once the charts have loaded (`chartIds` is
- * `null` until then); a new chart stays until it lands or is closed. A closed
- * new chart whose close is still settling is not shown.
+/** Only server rows can supply an unfinished tab's identity and edit version.
+ * A fresh session offers these charts on the report, without reopening tabs
+ * the user deliberately closed. A URL can also open one directly.
  */
 export function resolveChartTabs(
   stored: readonly ChartTab[],
   urlChartId: string | null,
   chartIds: ReadonlySet<string> | null,
+  unfinished: readonly ChartTab[] = [],
 ): ChartTab[] {
-  const tabs = stored.flatMap((tab): ChartTab[] => {
-    // Closed: the report is only settling what the new chart left behind.
-    if (tab.closing) return [];
-    // A new chart whose chart exists already landed — the page reloaded
-    // before the tab heard back. It is a saved chart now.
-    if (tab.insightId !== undefined)
-      return chartIds?.has(tab.id) ? [{ id: tab.id }] : [tab];
-    return !chartIds || chartIds.has(tab.id) ? [tab] : [];
+  const pending = new Map(unfinished.map((tab) => [tab.id, tab]));
+  const requested = [...stored];
+  if (urlChartId && !requested.some((tab) => tab.id === urlChartId))
+    requested.push({ id: urlChartId });
+  return requested.flatMap((tab): ChartTab[] => {
+    if (chartIds?.has(tab.id)) return [{ id: tab.id }];
+    const current = pending.get(tab.id);
+    if (current) return [{ ...current, chartType: tab.chartType }];
+    return !chartIds && !tab.insightId && stored.includes(tab) ? [tab] : [];
   });
-  if (
-    urlChartId &&
-    !stored.some((tab) => tab.id === urlChartId) &&
-    chartIds?.has(urlChartId)
-  ) {
-    tabs.push({ id: urlChartId });
-  }
-  return tabs;
 }
 
-/**
- * New charts with a write in flight from this page: their insight being
- * created, or their chart and tile landing. Nothing decides a new chart's fate
- * while one is pending — a discard could run before the landing commits and
- * take the landed chart with it. Kept in memory: after a reload nothing is in
- * flight here, and the report reconciles from what the server has.
- */
-interface ChartWritesState {
-  creating: ReadonlySet<string>;
-  landing: ReadonlySet<string>;
-}
-
-export const useChartWrites = create<ChartWritesState>()(() => ({
-  creating: new Set(),
-  landing: new Set(),
-}));
-
-function trackWrite(kind: keyof ChartWritesState) {
-  const change = (tabId: string, pending: boolean) =>
-    useChartWrites.setState((state) => {
-      const next = new Set(state[kind]);
-      if (pending) next.add(tabId);
-      else next.delete(tabId);
-      return { [kind]: next };
-    });
-  return {
-    start: (tabId: string) => change(tabId, true),
-    finish: (tabId: string) => change(tabId, false),
-    isPending: (tabId: string) => useChartWrites.getState()[kind].has(tabId),
-  };
-}
-
-export const chartCreating = trackWrite("creating");
-export const chartLanding = trackWrite("landing");
-
-/**
- * New charts whose insight is being discarded. Module-level so leaving and
- * reopening the report mid-discard does not send the delete twice.
- */
-export const chartDiscards = new Set<string>();
-
-/**
- * Starts a new chart as a tab of the report; the tab's id, for the report's
- * URL, or `null` when its insight could not be created (already reported).
- * The tab is recorded before `createInsight` sends anything, so a reload in
- * between leaves a tab for the report to reconcile, never an insight nothing
- * points at; and it is stored before the report opens on it, since a link to
- * a chart the report does not know opens the report instead. The report marks
- * it created once the insight is listed.
- */
 export async function startNewChartTab(
   reportId: string,
-  createInsight: (insightId: UUID) => Promise<unknown>,
+  createInsight: (
+    reportId: string,
+  ) => Promise<{ insightId: string; chartId: string } | null>,
 ): Promise<string | null> {
-  const insightId = crypto.randomUUID() as UUID;
-  const tabId = crypto.randomUUID();
-  const tabs = useReportChartTabs.getState();
-  tabs.open(reportId, { id: tabId, insightId, creating: true });
-  chartCreating.start(tabId);
-  if (await createInsight(insightId)) return tabId;
-  chartCreating.finish(tabId);
-  tabs.close(reportId, tabId);
-  return null;
-}
-
-export type NewChartTabStep =
-  /** Wait: a write is in flight, or the data to decide on has not loaded. */
-  | "wait"
-  /** Its insight exists: the tab can show it. */
-  | "created"
-  /** Its chart is on the report: it is a saved chart now. */
-  | "landed"
-  /** Drop the record: nothing of the new chart is left to discard. */
-  | "remove"
-  /** Discard the insight, then drop the record. */
-  | "discard";
-
-/**
- * What to do next with a new chart's tab, from what the server has. Never
- * decides from a list that has not loaded (`null`): an empty list before the
- * load would read a landed chart as unlanded, and discard it.
- */
-export function reconcileNewChartTab(
-  tab: ChartTab,
-  context: {
-    insightIds: ReadonlySet<string> | null;
-    visualizations: readonly { id: string; insightId: string }[] | null;
-    creating: boolean;
-    landing: boolean;
-  },
-): NewChartTabStep {
-  const { insightIds, visualizations } = context;
-  if (tab.insightId === undefined) return "wait";
-  if (tab.creating) {
-    if (insightIds?.has(tab.insightId)) return "created";
-    if (context.creating || !insightIds) return "wait";
-    // The create never reached the server: there is nothing to discard.
-    return "remove";
-  }
-  if (context.landing || !visualizations || !insightIds) return "wait";
-  // Its insight is gone (deleted elsewhere): nothing is left to discard.
-  if (!insightIds.has(tab.insightId)) return tab.closing ? "remove" : "wait";
-  // Any chart on the insight means it is not the tab's alone any more.
-  const hasChart = visualizations.some(
-    (visualization) => visualization.insightId === tab.insightId,
-  );
-  if (tab.closing) return hasChart ? "remove" : "discard";
-  return visualizations.some((visualization) => visualization.id === tab.id)
-    ? "landed"
-    : "wait";
+  const result = await createInsight(reportId);
+  if (!result) return null;
+  useReportChartTabs
+    .getState()
+    .open(reportId, { id: result.chartId, insightId: result.insightId });
+  return result.chartId;
 }
 
 /**

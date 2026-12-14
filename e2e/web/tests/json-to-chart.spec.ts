@@ -18,7 +18,7 @@ test.describe("JSON to Chart", () => {
     await homePage();
     await uploadFile("users_data.json");
 
-    await expectNewChartTab(page);
+    await expectNewChartTab(page, "users_data");
     // users_data.json has 5 records
     await expect(page.getByText(/5 rows/).first()).toBeVisible({
       timeout: 15_000,

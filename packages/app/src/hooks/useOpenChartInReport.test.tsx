@@ -62,7 +62,10 @@ beforeEach(() => {
   useReportChartTabs.setState(useReportChartTabs.getInitialState());
   server.reports = [{ id: "report-1" }];
   mockCommitBatch.mockResolvedValue({});
-  mockCreateChartInsight.mockResolvedValue("insight");
+  mockCreateChartInsight.mockResolvedValue({
+    insightId: "insight",
+    chartId: "chart",
+  });
   mockNavigate.mockResolvedValue(undefined);
 });
 
@@ -82,10 +85,10 @@ describe("startChart", () => {
     expect(mockCreateChartInsight).toHaveBeenCalledWith(
       "table-1",
       "orders",
-      expect.any(String),
+      "report-1",
     );
     const [tab] = useReportChartTabs.getState().tabsByReport["report-1"] ?? [];
-    expect(tab?.insightId).toBe(mockCreateChartInsight.mock.calls[0]![2]);
+    expect(tab).toEqual({ id: "chart", insightId: "insight" });
     expect(mockNavigate).toHaveBeenCalledWith({
       to: "/dashboards/report-1",
       search: { chart: tab?.id },

@@ -253,7 +253,7 @@ async function persistedSourceRevision(
   if (insight.source?.sourceType === "insight") {
     const upstreamId = insight.source.sourceId;
     if (ancestry.includes(upstreamId)) throw new Error("TARGET_NOT_READY");
-    const row = (await ctx.metadata.getInsight(upstreamId)) as
+    const row = (await ctx.metadata.getInsight(upstreamId, ctx.principal)) as
       | InsightRow
       | undefined;
     if (!row) throw new Error("TARGET_NOT_READY");
@@ -305,7 +305,7 @@ export function productionMaterializerDependencies(): Pick<
     },
     resolveSource: resolveProductionSource,
     resolveInsight: async (ctx, insightId) => {
-      const row = (await ctx.metadata.getInsight(insightId)) as
+      const row = (await ctx.metadata.getInsight(insightId, ctx.principal)) as
         | InsightRow
         | undefined;
       if (!row) throw new Error("TARGET_NOT_READY");

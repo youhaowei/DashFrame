@@ -3,6 +3,7 @@ import {
   useQueries,
   useQuery_experimental as useQuery,
 } from "convex/react";
+import { ConvexError } from "convex/values";
 import { queryStatus } from "@/data/query-status";
 import { useArtifactList } from "@/data/artifact-lists";
 import { useConfirmDialogStore, useToastStore } from "@/lib/stores";
@@ -473,8 +474,12 @@ export default function DashboardsPage() {
           await commitBatch({
             commands: [cmd("DeleteNode", { id: id as UUID })],
           });
-        } catch {
-          showError("Failed to delete report. Please try again.");
+        } catch (error) {
+          showError(
+            error instanceof ConvexError && error.data === "unfinished_charts"
+              ? "Open the report and finish or discard its unfinished charts before deleting it."
+              : "Failed to delete report. Please try again.",
+          );
         }
       },
     });

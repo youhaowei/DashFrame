@@ -169,7 +169,7 @@ export interface HostMetadata {
     cursor: string | null,
   ): Promise<Page<string>>;
   getDataFrame(id: string): Promise<DataFrameRow | null>;
-  getInsight(id: string): Promise<InsightRow | null>;
+  getInsight(id: string, principal: Principal): Promise<InsightRow | null>;
   /** Every frame an insight holds, collected across pages. */
   listDataFramesByInsight(insightId: string): Promise<DataFrameRow[]>;
   /** Every frame in the workspace, collected across pages. */

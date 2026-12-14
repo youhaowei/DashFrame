@@ -3,7 +3,6 @@ import { PutChartOnShelfButton } from "@/components/shelf/sources";
 import { resolveInsightSourceDataTable } from "@/hooks/useInsightPagination";
 import {
   buildLandChartCommands,
-  chartLanding,
   countReportsUsingChart,
   deleteChartDescription,
   isReadyToLand,
@@ -34,6 +33,7 @@ import {
 } from "@wystack/ui-react";
 import { DeleteIcon, MoreIcon } from "@wystack/ui-react/icons";
 import { useMutation } from "convex/react";
+import { ConvexError } from "convex/values";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
@@ -51,6 +51,7 @@ interface ReportChartTabProps {
   dataTablesLoaded: boolean;
   /** A new chart's tile is now on the report. */
   onLanded: (tabId: string) => void;
+  onClose?: (tabId: string) => void;
 }
 
 function CentreMessage({
@@ -90,6 +91,13 @@ export function newChartName(
  * whose write never landed before a reload.
  */
 const pickedThisSession = new Set<string>();
+type Landing = { revision: number; retry?: () => void };
+const landing = new Map<string, Landing>();
+
+function placementError(error: unknown) {
+  if (error instanceof ConvexError) return error.data;
+  return error instanceof Error ? error.message : error;
+}
 
 /**
  * One chart open inside a report: the insight workbench on the chart. A new
@@ -106,6 +114,7 @@ export function ReportChartTab({
   dataTables,
   dataTablesLoaded,
   onLanded,
+  onClose,
 }: ReportChartTabProps) {
   const visualization = tab.insightId
     ? undefined
@@ -128,33 +137,82 @@ export function ReportChartTab({
       useReportChartTabs.getState().setChartType(report.id, tab.id, undefined);
   }, [report.id, stalePick, tab.id]);
 
-  const commitBatch = useMutation(api.app.commitBatch);
-  const landAttemptRef = useRef<string | null>(null);
+  const sourceTable = resolveInsightSourceDataTable(
+    insight,
+    dataTables,
+    insights,
+  );
+  const land = useMutation(api.charts.land);
+  const lastAttempt = useRef<{ id: string; revision?: number } | null>(null);
   useEffect(() => {
-    if (!tab.insightId || !insight || !isReadyToLand(insight)) return;
-    // One attempt per tab: StrictMode replays, re-renders, and a remount while
-    // the batch is in flight must not place the chart twice. Once it commits,
-    // the report sees the chart and hands this tab over as a saved chart.
-    if (chartLanding.isPending(tab.id)) return;
-    if (landAttemptRef.current === tab.id) return;
-    landAttemptRef.current = tab.id;
-    const commands = buildLandChartCommands({
-      chartId: tab.id,
-      report,
-      insight,
-      name: newChartName(insight, dataTables),
-      chartType: tab.chartType,
-    });
-    chartLanding.start(tab.id);
-    commitBatch({ commands })
-      .then(() => onLanded(tab.id))
-      .catch((error: unknown) => {
+    const { id, insightId, revision } = tab;
+    if (
+      !insightId ||
+      revision === undefined ||
+      !insight ||
+      !sourceTable ||
+      !isReadyToLand(insight)
+    )
+      return;
+    const last = lastAttempt.current;
+    if (
+      last?.id === id &&
+      (last.revision === undefined || revision <= last.revision)
+    )
+      return;
+
+    const attempt = async () => {
+      const pending: Landing = { revision };
+      landing.set(id, pending);
+      lastAttempt.current = { id, revision };
+      try {
+        await land({
+          commands: buildLandChartCommands({
+            chartId: id,
+            report,
+            insight,
+            name: newChartName(insight, dataTables),
+            chartType: tab.chartType,
+          }),
+          insightId,
+          chartId: id,
+          revision,
+        });
+      } catch (error) {
+        const reason = placementError(error);
+        if (reason === "Chart changed") {
+          pending.retry?.();
+          return;
+        }
+        if (
+          reason === "Unfinished chart unavailable" ||
+          reason === "Insight unavailable"
+        )
+          return;
         console.error("[ReportChartTab] placing the chart failed:", error);
-        landAttemptRef.current = null;
+        lastAttempt.current = null;
         toast.error("Couldn't place the chart on the report");
-      })
-      .finally(() => chartLanding.finish(tab.id));
-  }, [commitBatch, dataTables, insight, onLanded, report, tab]);
+        return;
+      } finally {
+        if (landing.get(id) === pending) landing.delete(id);
+      }
+      lastAttempt.current = { id };
+      onLanded(id);
+    };
+
+    // Keep just the latest mounted, ready snapshot, even across a remount.
+    // A conflict can only advance to a strictly newer revision.
+    const pending = landing.get(id);
+    if (!pending) {
+      void attempt();
+      return;
+    }
+    if (revision <= pending.revision) return;
+    pending.retry = attempt;
+    return () => {
+      if (pending.retry === attempt) delete pending.retry;
+    };
+  }, [land, dataTables, insight, onLanded, report, sourceTable, tab]);
 
   const deleteChart = useDeleteChart({
     chart: visualization,
@@ -172,7 +230,6 @@ export function ReportChartTab({
     [visualization],
   );
 
-  if (tab.creating) return <CentreMessage>Starting the chart...</CentreMessage>;
   if (!insight || (!tab.insightId && !visualization)) {
     return (
       <CentreMessage>
@@ -183,15 +240,20 @@ export function ReportChartTab({
     );
   }
 
-  const tableGone =
-    dataTablesLoaded &&
-    insightsLoaded &&
-    !resolveInsightSourceDataTable(insight, dataTables, insights);
+  const tableGone = dataTablesLoaded && insightsLoaded && !sourceTable;
 
   const usedIn = visualization
     ? reportsUsingChartLabel(countReportsUsingChart(reports, visualization.id))
     : undefined;
 
+  const discard = tab.insightId && tab.revision !== undefined && (
+    <DiscardChart
+      chartId={tab.id}
+      insightId={tab.insightId}
+      revision={tab.revision}
+      reportId={report.id}
+    />
+  );
   return (
     <InsightWorkbench
       insight={insight}
@@ -217,17 +279,18 @@ export function ReportChartTab({
           // shows this while its own lists load, so the action waits for
           // this tab's loaded lists to say the table is gone.
           action={
-            visualization &&
-            tableGone && (
-              <Button
-                label="Delete chart"
-                icon={DeleteIcon}
-                variant="outline"
-                size="sm"
-                disabled={deleteChart.isDeleting}
-                onClick={deleteChart.request}
-              />
-            )
+            !visualization
+              ? tableGone && discard
+              : tableGone && (
+                  <Button
+                    label="Delete chart"
+                    icon={DeleteIcon}
+                    variant="outline"
+                    size="sm"
+                    disabled={deleteChart.isDeleting}
+                    onClick={deleteChart.request}
+                  />
+                )
           }
         >
           This chart's table is gone. It may have been deleted.
@@ -244,16 +307,109 @@ export function ReportChartTab({
             <ChartActions deleteChart={deleteChart} />
           </>
         ) : (
-          <>
-            <span className="px-1 text-sm font-semibold text-neutral-fg">
-              Untitled chart
-            </span>
-            <span className="min-w-0 truncate text-xs text-neutral-fg-subtle">
-              Add a field and a metric to place it on the report
-            </span>
-          </>
+          <UnfinishedChartHeader
+            insight={insight}
+            tab={tab}
+            onClose={onClose}
+            discard={discard}
+          />
         )
       }
+    />
+  );
+}
+
+function UnfinishedChartHeader({
+  insight,
+  tab,
+  onClose,
+  discard,
+}: Pick<ReportChartTabProps, "tab" | "onClose"> & {
+  insight: Insight;
+  discard: ReactNode;
+}) {
+  let hint = "Add a field and a metric to place it on the report";
+  if (isReadyToLand(insight)) hint = "Ready to place on the report";
+  else if (insight.selectedFields.length)
+    hint = "Add a metric to place it on the report";
+  else if (insight.metrics?.length)
+    hint = "Add a field to place it on the report";
+  return (
+    <>
+      <span className="max-w-48 truncate px-1 text-sm font-semibold text-neutral-fg">
+        {insight.name}
+      </span>
+      <span className="min-w-0 flex-1 shrink! truncate text-xs text-neutral-fg-subtle">
+        {hint}
+      </span>
+      {onClose && (
+        <Button
+          size="sm"
+          variant="ghost"
+          label="Close tab"
+          tooltip="Keep this chart in Unfinished charts"
+          onClick={() => onClose(tab.id)}
+        />
+      )}
+      {discard}
+    </>
+  );
+}
+
+function DiscardChart({
+  reportId,
+  ...version
+}: {
+  reportId: string;
+  chartId: string;
+  insightId: string;
+  revision: number;
+}) {
+  const discard = useMutation(api.charts.discard);
+  const confirm = useConfirmDialogStore((state) => state.confirm);
+  const [pending, setPending] = useState(false);
+  const asking = useRef(false);
+  useEffect(
+    () => () => {
+      if (asking.current) useConfirmDialogStore.getState().close();
+    },
+    [],
+  );
+  const request = () => {
+    confirm({
+      title: "Discard unfinished chart?",
+      description:
+        "This removes the unfinished chart from this report. To keep your work, close the tab and reopen it from Unfinished charts.",
+      confirmLabel: "Discard",
+      variant: "destructive",
+      onCancel: () => {
+        asking.current = false;
+      },
+      onConfirm: async () => {
+        asking.current = false;
+        setPending(true);
+        try {
+          // The version the user saw when opening the dialog, even if a
+          // subscription has delivered a newer edit during confirmation.
+          await discard(version);
+          useReportChartTabs.getState().close(reportId, version.chartId);
+        } catch {
+          toast.error(
+            "Couldn't discard the chart. Check for newer edits and try again.",
+          );
+          setPending(false);
+        }
+      },
+    });
+    asking.current = true;
+  };
+  return (
+    <Button
+      label="Discard…"
+      variant="ghost"
+      size="sm"
+      disabled={pending}
+      onClick={request}
     />
   );
 }

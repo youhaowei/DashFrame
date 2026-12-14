@@ -7,7 +7,6 @@ import {
   disambiguateLabels,
   isReadyToLand,
   planChartDeletion,
-  reconcileNewChartTab,
   resolveChartTabs,
   tabAfterClose,
   useReportChartTabs,
@@ -50,9 +49,13 @@ describe("resolveChartTabs", () => {
     ]);
   });
 
-  it("keeps a new chart, which has no saved chart yet", () => {
-    const fresh = { id: "new-1", insightId: "insight-1" };
-    expect(resolveChartTabs([fresh], "new-1", new Set())).toEqual([fresh]);
+  it("trusts a server mark over a stale tab and never reopens a retained insight", () => {
+    const stale = { id: "new", insightId: "wrong" };
+    const current = { id: "new", insightId: "mine", revision: 5 };
+    expect(resolveChartTabs([stale], "new", new Set(), [current])).toEqual([
+      current,
+    ]);
+    expect(resolveChartTabs([stale], "new", new Set(), [])).toEqual([]);
   });
 
   it("treats a new chart whose chart exists as landed, after a reload mid-landing", () => {
@@ -60,76 +63,6 @@ describe("resolveChartTabs", () => {
     expect(resolveChartTabs([fresh], "new-1", new Set(["new-1"]))).toEqual([
       { id: "new-1" },
     ]);
-  });
-});
-
-describe("reconcileNewChartTab", () => {
-  const tab = { id: "new-1", insightId: "insight-1" };
-  const loaded = {
-    insightIds: new Set(["insight-1"]),
-    visualizations: [] as { id: string; insightId: string }[],
-    creating: false,
-    landing: false,
-  };
-
-  it("decides nothing from a list that has not loaded, or mid-write", () => {
-    const closing = { ...tab, closing: true as const };
-    expect(
-      reconcileNewChartTab(closing, { ...loaded, visualizations: null }),
-    ).toBe("wait");
-    expect(reconcileNewChartTab(closing, { ...loaded, landing: true })).toBe(
-      "wait",
-    );
-    const creating = { ...tab, creating: true as const };
-    expect(
-      reconcileNewChartTab(creating, { ...loaded, insightIds: null }),
-    ).toBe("wait");
-    expect(
-      reconcileNewChartTab(creating, {
-        ...loaded,
-        insightIds: new Set(),
-        creating: true,
-      }),
-    ).toBe("wait");
-  });
-
-  it("settles a create from whether the insight is listed", () => {
-    const creating = { ...tab, creating: true as const };
-    expect(reconcileNewChartTab(creating, loaded)).toBe("created");
-    expect(
-      reconcileNewChartTab(creating, { ...loaded, insightIds: new Set() }),
-    ).toBe("remove");
-  });
-
-  it("discards a closed chart only when nothing is built on its insight", () => {
-    const closing = { ...tab, closing: true as const };
-    expect(reconcileNewChartTab(closing, loaded)).toBe("discard");
-    expect(
-      reconcileNewChartTab(closing, {
-        ...loaded,
-        visualizations: [{ id: "other", insightId: "insight-1" }],
-      }),
-    ).toBe("remove");
-  });
-
-  it("drops a closed chart whose insight is already gone, and never guesses", () => {
-    const closing = { ...tab, closing: true as const };
-    expect(
-      reconcileNewChartTab(closing, { ...loaded, insightIds: new Set() }),
-    ).toBe("remove");
-    expect(reconcileNewChartTab(closing, { ...loaded, insightIds: null })).toBe(
-      "wait",
-    );
-  });
-
-  it("turns an open tab whose chart landed into a saved chart", () => {
-    expect(
-      reconcileNewChartTab(tab, {
-        ...loaded,
-        visualizations: [{ id: "new-1", insightId: "insight-1" }],
-      }),
-    ).toBe("landed");
-    expect(reconcileNewChartTab(tab, loaded)).toBe("wait");
   });
 });
 
@@ -388,6 +321,30 @@ describe("useReportChartTabs", () => {
       "report-1": [{ id: "a" }],
       "report-2": [{ id: "b" }],
     });
+  });
+
+  it("retires legacy recovery records without replaying pending closes", async () => {
+    const key = "dashframe:report-chart-tabs";
+    sessionStorage.setItem(
+      key,
+      JSON.stringify({
+        version: 0,
+        state: {
+          tabsByReport: {
+            r: [
+              { id: "saved" },
+              { id: "unowned", insightId: "legacy" },
+              { id: "pending", insightId: "another", closing: true },
+            ],
+          },
+        },
+      }),
+    );
+    await useReportChartTabs.persist.rehydrate();
+    expect(useReportChartTabs.getState().tabsByReport.r).toEqual([
+      { id: "saved" },
+    ]);
+    expect(sessionStorage.getItem(key)).not.toContain("legacy");
   });
 
   it("keeps a new chart's picked type through a reload, and drops it on landing", async () => {

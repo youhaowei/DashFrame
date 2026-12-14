@@ -19,7 +19,7 @@ test.describe("CSV to Chart", () => {
     await uploadFile("sales_data.csv");
 
     // The new chart starts from the uploaded table's rows.
-    await expectNewChartTab(page);
+    await expectNewChartTab(page, "sales_data");
     await expect(page.getByText(/5 rows/).first()).toBeVisible({
       timeout: 30_000,
     });

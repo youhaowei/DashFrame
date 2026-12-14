@@ -178,15 +178,16 @@ type DraftEdit = Change & { editedKeys?: string[] };
 
 export function historicalGraph(
   ctx: QueryCtx,
-  workspaceId: string,
+  who: import("./store").Principal,
   changes: Staged[],
 ) {
   return new Graph(
     ctx,
-    workspaceId,
+    who.workspaceId,
     new Map(
       changes.map((c) => [graphKey(c.table as ArtifactTable, c.id), c.base]),
     ),
+    who.owner,
   );
 }
 

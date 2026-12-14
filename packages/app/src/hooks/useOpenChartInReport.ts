@@ -83,8 +83,8 @@ export function useOpenChartInReport() {
             return false;
           }
         }
-        const tabId = await startNewChartTab(reportId, (insightId) =>
-          createChartInsight(table.id, table.name, insightId),
+        const tabId = await startNewChartTab(reportId, (id) =>
+          createChartInsight(table.id, table.name, id),
         );
         if (!tabId) {
           // The chart could not start (already reported); a report made just

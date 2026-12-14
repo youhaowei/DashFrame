@@ -69,7 +69,7 @@ export async function runHostCommit(
         tablesWritten: string[];
       };
   }
-  const graph = openGraph(ctx, args.workspaceId),
+  const graph = openGraph(ctx, who),
     results = await execute(
       graph,
       args.commands,

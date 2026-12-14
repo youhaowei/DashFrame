@@ -768,7 +768,7 @@ async function resolveEphemeralSource(
 ): Promise<InsightSource> {
   const [table, insight] = await Promise.all([
     ctx.metadata.getDataTable(sourceId),
-    ctx.metadata.getInsight(sourceId),
+    ctx.metadata.getInsight(sourceId, ctx.principal),
   ]);
   // UUID collisions across namespaces are ambiguous and must not let the
   // caller select which persisted topology wins.
@@ -782,7 +782,7 @@ async function getInsightForFetch(
   ctx: HostContext,
   insightId: UUID,
 ): Promise<Insight> {
-  const row = (await ctx.metadata.getInsight(insightId)) as
+  const row = (await ctx.metadata.getInsight(insightId, ctx.principal)) as
     | InsightRow
     | undefined;
   if (!row) throw new Error("INSIGHT_NOT_FOUND");

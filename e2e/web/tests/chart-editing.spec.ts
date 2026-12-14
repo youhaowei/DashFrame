@@ -15,7 +15,7 @@ test.describe("Chart Editing", () => {
     // Setup: a report holding one chart, open in its tab.
     await homePage();
     await uploadFile("sales_data.csv");
-    await expectNewChartTab(page);
+    await expectNewChartTab(page, "sales_data");
     await buildCountChart(page, "Product");
   });
 

@@ -70,7 +70,7 @@ test.describe("compound-insight field/metric editing", () => {
     await homePage();
     await uploadFile("sales_data.csv");
 
-    await expectNewChartTab(page);
+    await expectNewChartTab(page, "sales_data");
 
     // An empty Fields section shows only its add row, which confirms the
     // panel loaded with the fresh draft's empty selection.

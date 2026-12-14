@@ -29,7 +29,7 @@ import {
 import { publicationMetadata } from "./publication";
 import { artifactTables } from "./model";
 import { byFreshness, frameHistory, pruneFrames } from "./frameRetention";
-import { LIMIT } from "./graph";
+import { LIMIT, canRead } from "./graph";
 import { validateMetric } from "./engine";
 import type { Doc } from "./_generated/dataModel";
 import { ConvexError, v } from "convex/values";
@@ -606,11 +606,17 @@ export const getDataFrame = internalQuery({
   },
 });
 export const getInsight = internalQuery({
-  args: { ...workspace, id: v.string() },
+  args: { ...workspace, id: v.string(), principal: v.optional(hostPrincipal) },
   returns: typed<InsightRow | null>(v.union(object, v.null())),
   handler: async (ctx, args) => {
     const row = await find(ctx, args.workspaceId, "insights", args.id);
-    return row ? (rowValue(row) as unknown as InsightRow) : null;
+    const owner =
+      args.principal?.kind === "user"
+        ? `user:${args.principal.userId}`
+        : undefined;
+    if (!row || !canRead(row, owner)) return null;
+    const { newChart: _mark, ...insight } = rowValue(row);
+    return insight as unknown as InsightRow;
   },
 });
 function framePage(result: {

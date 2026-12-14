@@ -58,7 +58,7 @@ import {
   DRAFT_COMMAND_LIMIT,
 } from "./store";
 import { execute } from "./engine";
-import { type Graph, type Where, capMessage, graphKey } from "./graph";
+import { type Graph, type Where, capMessage, graphKey, canRead } from "./graph";
 import {
   describeCommand,
   publicRow,
@@ -78,7 +78,9 @@ async function readOne(
   const who = await principal(ctx);
   if (!args.draftId) {
     const row = await find(ctx, who.workspaceId, table, args.id);
-    return row ? publicRow(table, rowValue(row)) : null;
+    return row && canRead(row, who.owner)
+      ? publicRow(table, rowValue(row))
+      : null;
   }
   const graph = await readGraph(ctx, who, args.draftId),
     row = await graph.find(table, args.id);
@@ -172,7 +174,7 @@ function listQuery<T>(
         return {
           ...result,
           page: result.page
-            .filter(keep)
+            .filter((row) => canRead(row, who.owner) && keep(row))
             .map((row) => publicRow(table, rowValue(row)) as unknown as T),
         };
       }
@@ -235,7 +237,11 @@ export const getDataFrameEntry = query({
   handler: async (ctx, args) =>
     (await readOne(ctx, "dataFrames", args)) as unknown as FrameEntry | null,
 });
-export const listInsights = listQuery<Insight>("insights");
+export const listInsights = listQuery<
+  Insight & {
+    unfinishedChart?: { reportId: string; chartId: string; revision: number };
+  }
+>("insights");
 export const getInsight = query({
   args: { id: v.string(), ...draftArg },
   returns: typed<Insight | null>(v.union(object, v.null())),
@@ -367,7 +373,7 @@ export const commitBatch = mutation({
         };
       }
     }
-    const graph = openGraph(ctx, who.workspaceId);
+    const graph = openGraph(ctx, who);
     const results = await execute(
       graph,
       args.commands,
@@ -604,7 +610,7 @@ async function review(
     commands = (await log(ctx, who.workspaceId, draftId)).map((e) => e.command),
     unbound = lateBound(commands),
     diff = await preview(
-      openGraph(ctx, who.workspaceId),
+      openGraph(ctx, who),
       commands,
       who.workspaceId,
       row.createdAt,
@@ -700,9 +706,7 @@ export const publishDraft = mutation({
       throw new ConvexError("Draft publication blocked");
     const changes = await draftChanges(ctx, who.workspaceId, args.draftId);
     const concurrent = new Map<string, string[]>();
-    const baseline = conflictBaseline(
-      historicalGraph(ctx, who.workspaceId, changes),
-    );
+    const baseline = conflictBaseline(historicalGraph(ctx, who, changes));
     for (const change of changes) {
       const current = await find(
         ctx,
@@ -725,7 +729,7 @@ export const publishDraft = mutation({
       if (changed.some((key) => !change.value || edited.includes(key)))
         throw new ConvexError("Draft conflicts with canonical changes");
     }
-    const graph = openGraph(ctx, who.workspaceId),
+    const graph = openGraph(ctx, who),
       results = await execute(graph, commands, who.workspaceId, Date.now(), {
         host: true,
       });
@@ -816,7 +820,7 @@ export const reviseDraft = mutation({
     const prior = await draftChanges(ctx, who.workspaceId, args.draftId);
     const graph = historicalGraph(
       ctx,
-      who.workspaceId,
+      who,
       prior.filter((c) => c.editedKeys),
     );
     await execute(graph, next, who.workspaceId, row.createdAt, { host: true });
@@ -854,7 +858,7 @@ export const updateDataFrameEntry = mutation({
       throw new Error("Invalid insight ID");
     if (
       typeof args.updates.insightId === "string" &&
-      !(await find(ctx, who.workspaceId, "insights", args.updates.insightId))
+      !(await openGraph(ctx, who).has("insights", args.updates.insightId))
     )
       throw new Error("Insight not found");
     await ctx.db.patch(row._id, {

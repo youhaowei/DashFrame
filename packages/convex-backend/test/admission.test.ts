@@ -349,3 +349,40 @@ it("pins separate operator issuer, audience and RSA keys and rejects unsafe trus
   ])
     expect(() => admissionAuthConfig({ ...environment, ...change })).toThrow();
 });
+
+it("never assigns a revoked user's unfinished chart to the only remaining admission", async () => {
+  const workspaceId = await admit();
+  await operator().mutation(api.admission.grant, { subject: "user_b" });
+  const reportId = crypto.randomUUID(),
+    chartId = crypto.randomUUID(),
+    insightId = crypto.randomUUID();
+  await t.run(async (ctx) => {
+    const b = await ctx.db
+      .query("admissions")
+      .withIndex("by_subject", (q) => q.eq("subject", "user_b"))
+      .unique();
+    await ctx.db.patch(b!._id, { workspaceId });
+    await ctx.db.insert("insights", {
+      workspaceId,
+      id: insightId,
+      name: "Private",
+      revision: 1,
+      createdAt: 1,
+      newChart: { owner: "user:user_a", chartId, reportId },
+    });
+  });
+  await operator().mutation(api.admission.revoke, { subject: "user_a" });
+  await expect(
+    browser(workspaceId).mutation(api.charts.discard, {
+      chartId,
+      insightId,
+      revision: 1,
+    }),
+  ).rejects.toThrow("admission");
+  const b = browser(workspaceId, "user_b");
+  await b.mutation(api.charts.retireUnowned, { reportId });
+  expect(await listAll(b, api.app.listInsights, {})).toEqual([]);
+  expect(
+    (await t.run((ctx) => ctx.db.query("insights").unique()))?.newChart?.owner,
+  ).toBe("user:user_a");
+});
