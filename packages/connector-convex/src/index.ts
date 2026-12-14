@@ -13,6 +13,7 @@ import {
 import { ConvexClient } from "convex/browser";
 import { makeFunctionReference } from "convex/server";
 import WebSocket from "ws";
+import { guardMessages, maxBytes } from "./transport.js";
 
 export type QueryConfig = {
   url: string;
@@ -116,8 +117,9 @@ export async function subscribe(
           ? { servername: url.hostname }
           : {}),
         followRedirects: false,
-        maxPayload: 16 * 1024 * 1024,
+        maxPayload: maxBytes,
       });
+      guardMessages(this, failed);
     }
   }
   const client = new ConvexClient(url.origin, {
@@ -204,11 +206,18 @@ export function watchQuery(
     }
   }
   let opening = start();
-  return async () => {
+  let closing: Promise<void> | undefined;
+  function unsubscribe() {
     stopped = true;
+    pending = undefined;
     clearTimeout(retry);
-    await opening;
-    await close?.();
-    await running;
+    closing ??= opening.then(() => close?.()).catch(() => undefined);
+  }
+  return {
+    unsubscribe,
+    async join() {
+      await closing;
+      await running;
+    },
   };
 }

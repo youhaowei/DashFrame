@@ -69,7 +69,8 @@ it("retains the last good snapshot through disconnect and invalid updates, then 
   await vi.waitFor(() => expect(error).toHaveBeenCalledTimes(2));
   expect(last).toBe(3);
   emit([{ count: 4 }]);
-  await stop();
+  stop.unsubscribe();
+  await stop.join();
   expect(last).toBe(4);
   expect(close).toHaveBeenCalledTimes(1);
 });
@@ -83,10 +84,37 @@ it("retries a failed initial connection and cancels retries on shutdown", async 
     const stop = watchQuery(query, new Set(), vi.fn(), error, connect);
     await vi.advanceTimersByTimeAsync(1000);
     expect(error).toHaveBeenCalledTimes(2);
-    await stop();
+    stop.unsubscribe();
+    await stop.join();
     await vi.runAllTimersAsync();
     expect(connect).toHaveBeenCalledTimes(2);
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("can unsubscribe from inside a publish and join from the owner", async () => {
+  let emit!: (value: unknown) => void;
+  const close = vi.fn(async () => {});
+  const events: string[] = [];
+  const task = watchQuery(
+    query,
+    new Set(),
+    async () => {
+      await Promise.resolve();
+      task.unsubscribe();
+      emit("discarded");
+      events.push("published");
+    },
+    vi.fn(),
+    async (_q, _a, onUpdate) => {
+      emit = onUpdate;
+      return close;
+    },
+  );
+  emit("published");
+  await Promise.resolve();
+  await task.join();
+  expect(events).toEqual(["published"]);
+  expect(close).toHaveBeenCalledOnce();
 });

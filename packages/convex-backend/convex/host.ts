@@ -956,6 +956,37 @@ export const publishMaterialization = internalMutation({
           code: "REST_GENERATION_CHANGED",
           tableId: binding.id,
         });
+      if (value.convexReview) {
+        const owner = await find(
+          ctx,
+          args.workspaceId,
+          "dataSources",
+          binding.dataSourceId,
+        );
+        const current = table.fields ?? [];
+        if (
+          owner?.kind !== "convex" ||
+          owner.config?.binding !== value.convexReview.expectedBinding ||
+          current.some((field, i) => field.id !== frame.schema[i]?.id)
+        )
+          throw new Error("SOURCE_BINDING_CHANGED");
+        const added = frame.schema.slice(current.length).map((field) => ({
+          ...field,
+          tableId: table.id,
+          columnName: field.name,
+        }));
+        // The binding, schema and frame pointer commit in this same transaction.
+        await ctx.db.patch(owner._id, {
+          config: {
+            ...owner.config,
+            binding: value.convexReview.binding,
+            syncStatus: "live",
+          },
+          revision: owner.revision + 1,
+          updatedAt: Date.now(),
+        });
+        await ctx.db.patch(table._id, { fields: [...current, ...added] });
+      }
       await putFrame(ctx, args.workspaceId, {
         id: frame.id,
         fieldIds: frame.fieldIds,

@@ -82,6 +82,9 @@ export async function publishMaterialization(
   });
   const request: PublicationMetadata = {
     target: publicationTarget(value),
+    ...(ctx.convexUpdate?.review
+      ? { convexReview: ctx.convexUpdate.review }
+      : {}),
     sources: value.sources.map(({ source, frame }) => ({
       source: {
         table: {

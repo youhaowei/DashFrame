@@ -13,6 +13,9 @@ const frame = v.object({
 });
 /** Only immutable frame metadata crosses into Convex; row bytes stay on the host. */
 export const publicationMetadata = v.object({
+  convexReview: v.optional(
+    v.object({ binding: v.string(), expectedBinding: v.string() }),
+  ),
   sources: v.array(
     v.object({
       source: v.object({

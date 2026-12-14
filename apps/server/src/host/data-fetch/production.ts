@@ -448,8 +448,20 @@ async function resolveReplacement(
       : undefined;
   const frame = convex ? ctx.convexUpdate?.frame : rest;
   if (!frame) return;
+  // A review only appends fields. Keep IDs, labels and sensitivity of all
+  // existing fields so saved insights continue to reference the same table.
+  const table =
+    convex && ctx.convexUpdate?.review
+      ? {
+          ...binding.table,
+          fields: [
+            ...binding.table.fields,
+            ...frame.fields.slice(binding.table.fields.length),
+          ],
+        }
+      : binding.table;
   return {
-    table: binding.table as never,
+    table: table as never,
     fields: frame.fields,
     arrow: new Uint8Array(frame.arrowBuffer),
     rowCount: frame.rowCount,
