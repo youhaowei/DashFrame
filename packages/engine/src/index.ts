@@ -44,6 +44,7 @@ export {
   createSourceSchema,
   detectPrimaryKeyColumn,
   inferStringColumnType,
+  isDateString,
   isFileConnector,
   isRemoteApiConnector,
   parsePrimitiveBoolean,

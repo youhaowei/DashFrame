@@ -3127,8 +3127,16 @@ describe("existing command behavior on native Convex", () => {
     it("keeps a longer list saved before the rule through a layout edit, and refuses to copy it", async () => {
       const { dashId, sourceItemId: itemId } =
         await makeDashWithOverridableItem();
+      await commit(
+        cmd("UpdateDashboardItem", {
+          dashboardId: dashId,
+          itemId,
+          updates: { view: "table" },
+        }),
+      );
       await storeSorts(dashId, itemId, twoKeys);
       const [stored] = await storedItems(dashId);
+      expect(stored).toMatchObject({ view: "table" });
 
       // Moving the tile sends its saved overrides back unchanged.
       await commit(

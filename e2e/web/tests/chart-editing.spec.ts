@@ -5,7 +5,7 @@
  * type edits the saved chart in place.
  */
 import { buildCountChart, expectNewChartTab } from "../lib/chart-tab";
-import { queryAll } from "../lib/native-api";
+import { mutate, queryAll } from "../lib/native-api";
 import { expect, test } from "../lib/test-fixtures";
 
 const CHART_TAB = "Count by Product";
@@ -17,6 +17,94 @@ test.describe("Chart Editing", () => {
     await uploadFile("sales_data.csv");
     await expectNewChartTab(page);
     await buildCountChart(page, "Product");
+  });
+
+  test("a two-row table keeps detail reachable under comparison totals and expands in an embed", async ({
+    page,
+  }) => {
+    const [report] = await queryAll<{ id: string; items: { id: string }[] }>(
+      "listDashboards",
+      {},
+    );
+    const [insight] = await queryAll<{ id: string }>("listInsights", {});
+    const [source] = await queryAll<{ fields: { id: string; name: string }[] }>(
+      "listDataTables",
+      {},
+    );
+    const tile = (height: number) => ({
+      path: "updateDashboardItemCmd",
+      args: {
+        dashboardId: report!.id,
+        itemId: report!.items[0]!.id,
+        updates: { view: "table", width: 12, height },
+      },
+    });
+    const path = "/dashboards/" + report!.id;
+    await mutate("commitBatch", { commands: [tile(6)] });
+    await page.goto(path);
+    const table = page.locator("[data-table-detail] > div");
+    await expect(page.getByText("Laptop", { exact: true })).toBeVisible();
+    // A short table should end at the last row instead of filling the card.
+    await expect
+      .poll(() =>
+        table.evaluate(
+          (node) => node.clientHeight - node.parentElement!.clientHeight,
+        ),
+      )
+      .toBeLessThan(-100);
+
+    await mutate("commitBatch", {
+      commands: [
+        tile(2),
+        {
+          path: "setInsightReporting",
+          args: {
+            id: insight!.id,
+            reporting: {
+              totals: true,
+              comparison: "previous_period",
+              dateRange: {
+                fieldId: source!.fields.find((field) => field.name === "Date")!
+                  .id,
+                range: {
+                  type: "absolute",
+                  start: "2023-01-03T00:00:00.000Z",
+                  end: "2023-01-06T00:00:00.000Z",
+                },
+              },
+            },
+          },
+        },
+      ],
+    });
+    const summary = page.getByLabel("Report totals");
+    await expect(summary.getByText(/Previous:/)).toBeVisible();
+    const total = page.getByText("Total", { exact: true });
+    await total.scrollIntoViewIfNeeded();
+    await expect(total).toBeInViewport();
+    await expect
+      .poll(() => table.evaluate((node) => node.offsetHeight))
+      .toBeGreaterThanOrEqual(160);
+
+    await page.goto("/embed" + path);
+    await expect(summary.getByText(/Previous:/)).toBeVisible();
+    await expect(total).toBeInViewport();
+    // The measured embed root must contain the summary and detail together.
+    await expect
+      .poll(() =>
+        summary.evaluate((node) => {
+          const content = node.closest("main")!.firstElementChild!;
+          const detail = content.querySelector("[data-table-detail]")!;
+          return (
+            content.getBoundingClientRect().bottom -
+              node.getBoundingClientRect().bottom >=
+              160 &&
+            detail.getBoundingClientRect().bottom <=
+              content.getBoundingClientRect().bottom
+          );
+        }),
+      )
+      .toBe(true);
   });
 
   test("can switch between chart types", async ({ page, waitForChart }) => {

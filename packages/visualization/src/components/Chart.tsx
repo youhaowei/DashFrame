@@ -363,6 +363,7 @@ export function Chart({
   // Shared loading state component with spinner
   const renderLoading = () => (
     <div
+      aria-busy="true"
       ref={containerRef}
       data-testid="visualization-chart"
       className={cn(

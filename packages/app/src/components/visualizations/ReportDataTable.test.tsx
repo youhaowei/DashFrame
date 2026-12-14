@@ -1,41 +1,46 @@
 import { render, screen, within } from "@testing-library/react";
 import type { Insight } from "@dashframe/types";
-import type { VirtualTableColumnConfig } from "@dashframe/ui";
+import { useEffect, useState } from "react";
+import type { FetchDataResult, VirtualTableProps } from "@dashframe/ui";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { ReportDataTable } from "./ReportDataTable";
+import { ReportDataTable, TileResultTable } from "./ReportDataTable";
 
 vi.mock("@dashframe/ui", () => ({
-  VirtualTable: ({
+  VirtualTable: function TestTable({
     rows,
-    columnConfigs,
-  }: {
-    rows: Record<string, unknown>[];
-    columnConfigs: VirtualTableColumnConfig[];
-  }) => (
-    <table>
-      <thead>
-        <tr>
-          {columnConfigs.map((column) => (
-            <th key={column.id} data-column-width={column.width}>
-              {column.label}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row, index) => (
-          <tr key={index}>
+    onFetchData,
+    columnConfigs = [],
+  }: VirtualTableProps) {
+    const [page, setPage] = useState<FetchDataResult>();
+    useEffect(() => {
+      onFetchData?.({ offset: 0, limit: 100 }).then(setPage);
+    }, [onFetchData]);
+    return (
+      <table>
+        <thead>
+          <tr>
             {columnConfigs.map((column) => (
-              <td key={column.id}>
-                {column.format?.(row[column.id]) ??
-                  String(row[column.id] ?? "")}
-              </td>
+              <th key={column.id} data-column-width={column.width}>
+                {column.label}
+              </th>
             ))}
           </tr>
-        ))}
-      </tbody>
-    </table>
-  ),
+        </thead>
+        <tbody>
+          {(rows ?? page?.rows ?? []).map((row, index) => (
+            <tr key={index}>
+              {columnConfigs.map((column) => (
+                <td key={column.id}>
+                  {column.format?.(row[column.id]) ??
+                    String(row[column.id] ?? "")}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
+  },
 }));
 vi.mock("@wystack/ui-react", () => ({
   ErrorState: ({
@@ -69,6 +74,55 @@ const insight: Insight = {
   createdAt: 0,
 };
 describe("ReportDataTable", () => {
+  it("pages formatted detail tiles beyond the pivot limit and preserves measure formatting", async () => {
+    const fetchData = vi
+      .fn()
+      .mockResolvedValue({ rows: [{ metric_rate: 0.25 }], totalCount: 250001 });
+    render(
+      <TileResultTable
+        insight={{ ...insight, reporting: undefined }}
+        totalCount={250001}
+        fetchData={fetchData}
+        columnDisplayNames={{ metric_rate: "Conversion" }}
+        columns={[{ name: "metric_rate" }]}
+      />,
+    );
+    expect(await screen.findByText("25.0%")).toBeTruthy();
+    expect(fetchData).toHaveBeenCalledTimes(1);
+    expect(fetchData).toHaveBeenCalledWith({ offset: 0, limit: 100 });
+  });
+  it("keeps the total label and fetches the summary without reading intervening pages", async () => {
+    const total = {
+      field_country: null,
+      metric_rate: 0.25,
+      __report_grouping: 1,
+    };
+    const fetchData = vi.fn(async ({ offset }: { offset: number }) => ({
+      rows:
+        offset === 0
+          ? [
+              total,
+              { field_country: "CA", metric_rate: 0.2, __report_grouping: 0 },
+            ]
+          : [total],
+      totalCount: 250001,
+    }));
+    render(
+      <TileResultTable
+        insight={insight}
+        totalCount={250001}
+        fetchData={fetchData}
+        columnDisplayNames={{}}
+        columns={[{ name: "field_country" }, { name: "metric_rate" }]}
+      />,
+    );
+    expect(await screen.findByText("Total")).toBeTruthy();
+    expect(
+      within(await screen.findByLabelText("Report totals")).getByText("25.0%"),
+    ).toBeTruthy();
+    expect(fetchData).toHaveBeenCalledWith({ offset: 250000, limit: 1 });
+    expect(fetchData).toHaveBeenCalledTimes(2);
+  });
   it("loads all pages and renders the canonical weighted total without summing or averaging cells", async () => {
     const fetchData = vi
       .fn()
