@@ -7,8 +7,17 @@ import {
 import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
-import { artifactTables, type ArtifactTable } from "./model";
-import { Graph, LIMIT, rowValue, graphKey, type Overlay } from "./graph";
+import { artifactTables, type ArtifactRow, type ArtifactTable } from "./model";
+import {
+  Graph,
+  LIMIT,
+  rowValue,
+  graphKey,
+  trackInsightSources,
+  type Change,
+  type Overlay,
+} from "./graph";
+import { frameHistory, pruneFrames } from "./frameRetention";
 export { LIMIT, rowValue };
 import { clean } from "./values";
 import { deploymentMode } from "./admissionConfig";
@@ -82,6 +91,104 @@ export async function persist(
   graph: Graph,
 ) {
   const diff = await graph.changes();
+  const retiring: ArtifactRow[] = [];
+  for (const change of diff) {
+    if (change.table !== "dashboards" || change.value) continue;
+    const own = await ctx.db
+      .query("insights")
+      .withIndex("by_report_owner", (q) =>
+        q
+          .eq("workspaceId", workspaceId)
+          .eq("newChart.reportId", change.id)
+          .eq("newChart.owner", graph.owner),
+      )
+      .first();
+    if (own) throw new ConvexError("unfinished_charts");
+    // This index range contains exactly the marks this deletion must retire.
+    // Truncating it would strand recovery records on a missing report.
+    const marks = await ctx.db
+      .query("insights")
+      .withIndex("by_report_owner", (q) =>
+        q.eq("workspaceId", workspaceId).eq("newChart.reportId", change.id),
+      )
+      .collect();
+    retiring.push(...marks.map(rowValue));
+  }
+  await writeChanges(ctx, workspaceId, diff);
+  // See references written by this very batch. All writes and cleanup jobs
+  // roll back together if retirement fails.
+  const tables = new Set(diff.map((c) => c.table));
+  if (retiring.length) {
+    await retireCharts(ctx, workspaceId, retiring);
+    tables.add("insights");
+  }
+  return [...tables];
+}
+
+// Only pass version-checked discards or marks selected by the report index.
+// An existing reference keeps the insight, never its recovery mark.
+export async function retireCharts(
+  ctx: MutationCtx,
+  workspaceId: string,
+  rows: ArtifactRow[],
+) {
+  // definition is a JSON record, so Convex cannot index its nested source.
+  // Include hidden dependents once per batch. On overflow only unmark.
+  const insights = await ctx.db
+    .query("insights")
+    .withIndex("by_workspaceId_and_id", (q) => q.eq("workspaceId", workspaceId))
+    .take(LIMIT + 1);
+  const sources = new Set<string>();
+  for (const insight of insights) trackInsightSources(sources, insight);
+  const changes: Change[] = [];
+  const frames: Doc<"dataFrames">[] = [];
+  const candidates = new Set<string>();
+  let remaining = LIMIT;
+  for (const base of rows) {
+    if (!base.newChart) continue;
+    const { newChart: _mark, ...value } = base;
+    changes.push({ table: "insights", id: base.id, base, value });
+    if (insights.length > LIMIT || sources.has(base.id)) continue;
+    const saved = await ctx.db
+      .query("visualizations")
+      .withIndex("by_workspaceId_and_insightId", (q) =>
+        q.eq("workspaceId", workspaceId).eq("insightId", base.id),
+      )
+      .first();
+    if (saved) continue;
+    const history = await frameHistory(
+      ctx,
+      workspaceId,
+      { insightId: base.id },
+      remaining,
+    );
+    if (!history) {
+      remaining = 0;
+      continue;
+    }
+    remaining -= history.length;
+    candidates.add(base.id);
+    frames.push(...history);
+  }
+  // One bounded reference scan across all reports, even with multiple marks.
+  const retained = await pruneFrames(
+    ctx,
+    workspaceId,
+    frames,
+    (frame) => !!frame.sourceId || !!frame.definitionId,
+  );
+  for (const frame of frames)
+    if (retained.has(frame.id)) candidates.delete(frame.insightId!);
+  for (const change of changes)
+    if (candidates.has(change.id)) change.value = null;
+  await writeChanges(ctx, workspaceId, changes);
+}
+
+async function writeChanges(
+  ctx: MutationCtx,
+  workspaceId: string,
+  diff: Change[],
+) {
   await assertResourcesWritable(
     ctx,
     workspaceId,
@@ -94,15 +201,6 @@ export async function persist(
     diff.map((change) => change.value),
   );
   for (const change of diff) {
-    if (change.table === "dashboards" && !change.value) {
-      const unfinished = await ctx.db
-        .query("insights")
-        .withIndex("by_report_owner", (q) =>
-          q.eq("workspaceId", workspaceId).eq("newChart.reportId", change.id),
-        )
-        .first();
-      if (unfinished) throw new ConvexError("unfinished_charts");
-    }
     if (change.table === "visualizations" && !change.base && change.value) {
       const reserved = await ctx.db
         .query("insights")
@@ -131,7 +229,6 @@ export async function persist(
       else await ctx.db.insert(change.table, value);
     }
   }
-  return [...new Set(diff.map((c) => c.table))];
 }
 export async function draft(
   ctx: QueryCtx,

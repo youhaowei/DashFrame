@@ -17,14 +17,15 @@ export function byFreshness(a: FrameDoc, b: FrameDoc): number {
 }
 /**
  * Every frame one owner holds, through the owner's index. `null` when the
- * history is already over LIMIT: nothing can be pruned safely from a history
- * that cannot be read whole, and the write that asked must still commit. The
- * Data Frames page, where frames can be deleted, is the way out.
+ * history exceeds the remaining scan budget. Keep an incomplete history
+ * intact so the write can still commit. Frames can still be deleted from
+ * the Data Frames page.
  */
 export async function frameHistory(
   ctx: QueryCtx,
   workspaceId: string,
   owner: { insightId: string } | { definitionId: string },
+  limit = LIMIT,
 ): Promise<FrameDoc[] | null> {
   const rows = await (
     "insightId" in owner
@@ -40,8 +41,8 @@ export async function frameHistory(
               .eq("workspaceId", workspaceId)
               .eq("definitionId", owner.definitionId),
           )
-  ).take(LIMIT + 1);
-  return rows.length > LIMIT ? null : rows;
+  ).take(limit + 1);
+  return rows.length > limit ? null : rows;
 }
 /**
  * Prune a frame history down to the frames `keep` names plus anything another

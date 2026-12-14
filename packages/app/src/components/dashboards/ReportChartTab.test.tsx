@@ -64,6 +64,7 @@ import type {
 } from "@dashframe/types";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { toast } from "sonner";
+import { ConvexError } from "convex/values";
 import { useReportChartTabs } from "@/lib/reports/chart-tabs";
 import { useConfirmDialogStore } from "@/lib/stores";
 import { newChartName, ReportChartTab } from "./ReportChartTab";
@@ -113,8 +114,14 @@ function renderNewChart(chartInsight: Insight, onLanded = vi.fn()) {
   const view = render(<ReportChartTab {...props} insights={[chartInsight]} />);
   return {
     ...view,
-    update: (next: Insight) =>
-      view.rerender(<ReportChartTab {...props} insights={[next]} />),
+    update: (next: Insight, revision = 1) =>
+      view.rerender(
+        <ReportChartTab
+          {...props}
+          tab={{ ...props.tab, revision }}
+          insights={[next]}
+        />,
+      ),
   };
 }
 
@@ -153,6 +160,38 @@ describe("ReportChartTab — a new chart", () => {
       insightId: chart.id,
       chartId: "chart",
       revision: 2,
+    });
+  });
+
+  it("places the newest ready revision after an in-flight conflict without an error toast", async () => {
+    const pending = Promise.withResolvers<null>();
+    mockCommitBatch.mockReturnValueOnce(pending.promise);
+    const onLanded = vi.fn();
+    const ready = insight({ selectedFields: [FIELD_ID], metrics: [METRIC] });
+    const { update } = renderNewChart(ready, onLanded);
+    update({ ...ready, metrics: [{ ...METRIC, name: "Net" }] }, 2);
+    expect(mockCommitBatch).toHaveBeenCalledTimes(1);
+    pending.reject(new ConvexError("Chart changed"));
+    await waitFor(() => expect(onLanded).toHaveBeenCalledWith("new-chart"));
+    expect(mockCommitBatch).toHaveBeenCalledTimes(2);
+    expect(mockCommitBatch.mock.calls[1]![0]).toMatchObject({
+      revision: 2,
+      commands: [{ args: { name: "Net by Region" } }, {}],
+    });
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("keeps discard available instead of placing a ready chart whose source was deleted", () => {
+    renderNewChart(
+      insight({
+        source: { sourceType: "insight", sourceId: "gone" as UUID },
+        selectedFields: [FIELD_ID],
+        metrics: [METRIC],
+      }),
+    );
+    expect(mockCommitBatch).not.toHaveBeenCalled();
+    within(screen.getByTestId("missing-table")).getByRole("button", {
+      name: "Discard…",
     });
   });
 

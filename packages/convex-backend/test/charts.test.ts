@@ -53,6 +53,7 @@ async function setup() {
     start,
     commit,
     reportId,
+    sourceId,
     tableId,
     fieldId,
   };
@@ -122,6 +123,48 @@ it("keeps unfinished work private on direct, graph, host and recovery paths", as
   ]);
 });
 
+it("protects hidden dependencies during unused cleanup without blocking an explicit delete", async () => {
+  const { owner, other, commit, start, sourceId, tableId } = await setup();
+  const chart = await start();
+  const remove = (id: string, ifUnused: boolean) =>
+    other.mutation(api.app.commitBatch, {
+      commands: [cmd("DeleteNode", { id, ifUnused })],
+    });
+  expect((await remove(tableId, true)).results[0]?.value).toMatchObject({
+    kept: { id: tableId },
+    usedBy: [],
+  });
+  const upstream = id();
+  await commit(
+    cmd("CreateInsight", {
+      id: upstream,
+      name: "Upstream",
+      source: { sourceType: "dataTable", sourceId: tableId },
+      selectedFields: [],
+    }),
+    cmd("SetInsightSource", {
+      id: chart.insightId,
+      source: { sourceType: "insight", sourceId: upstream },
+    }),
+  );
+  expect((await remove(upstream, true)).results[0]?.value).toMatchObject({
+    kept: { id: upstream },
+    usedBy: [],
+  });
+  expect((await remove(upstream, false)).results[0]?.value).toMatchObject({
+    deleted: { id: upstream },
+    orphanedNodes: [],
+  });
+  const second = await start();
+  expect((await remove(sourceId, false)).results[0]?.value).toMatchObject({
+    deleted: { id: sourceId },
+    orphanedNodes: [],
+  });
+  await owner.mutation(api.charts.discard, { ...second, revision: 1 });
+  await owner.mutation(api.charts.discard, { ...chart, revision: 2 });
+  expect(await listAll(owner, api.app.listInsights, {})).toEqual([]);
+});
+
 it("discards recovery even when a downstream insight keeps the definition alive", async () => {
   const { owner, commit, start } = await setup();
   const chart = await start();
@@ -147,15 +190,29 @@ it("discards recovery even when a downstream insight keeps the definition alive"
   await expect(discard()).rejects.toThrow("unavailable");
 });
 
-it("retires only explicitly ownerless marks, protecting saved work, ordinary insights and source data", async () => {
-  const { t, owner, commit, start, reportId, tableId } = await setup();
+it.each(["report deletion", "ownerless cleanup"] as const)(
+  "protects saved work, dependents and source data during %s",
+  checkRetirement,
+);
+
+async function checkRetirement(mode: "report deletion" | "ownerless cleanup") {
+  const { t, owner, other, commit, start, reportId, tableId } = await setup();
   const stale = await start(),
     withSourceFrame = await start(),
     referenced = await start(),
-    saved = await start(),
-    mine = await start();
+    saved = await start();
+  // Another report's unfinished dependent must keep its own mark.
+  const mineReport = mode === "report deletion" ? id() : reportId;
+  if (mineReport !== reportId)
+    await commit(cmd("CreateDashboard", { id: mineReport, name: "Other" }));
+  const mine = await owner.mutation(api.charts.start, {
+    reportId: mineReport,
+    tableId,
+    name: "Mine",
+  });
   const ordinary = id(),
-    frameId = id();
+    frameId = id(),
+    unusedFrame = id();
   await commit(
     cmd("SetInsightSource", {
       id: mine.insightId,
@@ -171,7 +228,9 @@ it("retires only explicitly ownerless marks, protecting saved work, ordinary ins
     }),
   );
   await t.run(async (ctx) => {
-    for (const chart of [stale, saved, referenced, withSourceFrame]) {
+    for (const chart of mode === "report deletion"
+      ? [saved]
+      : [stale, saved, referenced, withSourceFrame]) {
       const row = await ctx.db
         .query("insights")
         .withIndex("by_workspaceId_and_id", (q) =>
@@ -180,6 +239,7 @@ it("retires only explicitly ownerless marks, protecting saved work, ordinary ins
         .unique();
       await ctx.db.patch(row!._id, {
         newChart: { reportId, chartId: chart.chartId },
+        dataFrameId: chart === saved ? frameId : undefined,
       });
     }
     // Even a historical source frame associated with a legacy insight is
@@ -193,6 +253,15 @@ it("retires only explicitly ownerless marks, protecting saved work, ordinary ins
       definitionId: tableId,
       insightId: withSourceFrame.insightId,
       storage: { type: "file", key: frameId },
+    });
+    await ctx.db.insert("dataFrames", {
+      workspaceId: "w",
+      id: unusedFrame,
+      name: "Unused",
+      revision: 1,
+      createdAt: 1,
+      insightId: stale.insightId,
+      storage: { type: "file", key: unusedFrame },
     });
     await ctx.db.insert("visualizations", {
       workspaceId: "w",
@@ -210,10 +279,43 @@ it("retires only explicitly ownerless marks, protecting saved work, ordinary ins
   expect(await t.run((ctx) => ctx.db.query("insights").collect())).toHaveLength(
     6,
   );
-  for (let n = 0; n < 4; n++)
-    expect(await owner.mutation(api.charts.retireUnowned, { reportId })).toBe(
-      n < 3,
+  if (mode === "report deletion") {
+    const commands = [cmd("DeleteNode", { id: reportId })];
+    await expect(
+      owner.mutation(api.app.commitBatch, { commands }),
+    ).rejects.toThrow("unfinished_charts");
+    // A failed retained-row write must roll back the report, pruned frame
+    // and cleanup job together, even after processing other marks.
+    const tombstone = await t.run((ctx) =>
+      ctx.db.insert("resourceTombstones", {
+        workspaceId: "w",
+        kind: "frame",
+        resourceId: frameId,
+      }),
     );
+    await expect(
+      other.mutation(api.app.commitBatch, { commands }),
+    ).rejects.toThrow("retired for cleanup");
+    expect(
+      await owner.query(api.app.getDashboard, { id: reportId }),
+    ).not.toBeNull();
+    expect(
+      await t.run((ctx) => ctx.db.query("dataFrames").collect()),
+    ).toHaveLength(2);
+    expect(await t.run((ctx) => ctx.db.query("cleanupJobs").collect())).toEqual(
+      [],
+    );
+    await t.run((ctx) => ctx.db.delete(tombstone));
+    await other.mutation(api.app.commitBatch, { commands });
+    expect(
+      await owner.query(api.app.getDashboard, { id: reportId }),
+    ).toBeNull();
+  } else {
+    for (let n = 0; n < 4; n++)
+      expect(await owner.mutation(api.charts.retireUnowned, { reportId })).toBe(
+        n < 3,
+      );
+  }
   const rows = await t.run((ctx) => ctx.db.query("insights").collect());
   expect(rows.map((row) => row.id)).toEqual([
     withSourceFrame.insightId,
@@ -227,13 +329,16 @@ it("retires only explicitly ownerless marks, protecting saved work, ordinary ins
   expect(
     await t.run((ctx) => ctx.db.query("dataFrames").unique()),
   ).toMatchObject({ id: frameId, definitionId: tableId });
+  expect(
+    await t.run((ctx) => ctx.db.query("cleanupJobs").unique()),
+  ).toMatchObject({ resourceId: unusedFrame, state: "pending" });
   expect(rows[2]?.newChart).toBeUndefined();
   expect(rows[3]?.newChart?.owner).toBe("user:alice");
   expect(await listAll(owner, api.app.listVisualizations, {})).toHaveLength(1);
   expect(
     await owner.query(api.app.getDataTable, { id: tableId }),
   ).toMatchObject({ name: "Sales" });
-});
+}
 
 it("promotes the chart and tile atomically, and a stale discard cannot delete the saved chart", async () => {
   const { owner, commit, start, reportId, fieldId, tableId } = await setup();

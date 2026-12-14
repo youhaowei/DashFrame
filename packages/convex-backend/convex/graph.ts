@@ -64,12 +64,12 @@ export class Graph {
   /** Keys of `current`, per table, so a scan walks only its own table. */
   private readonly loaded = new Map<ArtifactTable, Set<string>>();
   private readonly scanned = new Set<string>();
+  private readonly hiddenSources = new Set<string>();
   constructor(
     private readonly ctx: QueryCtx,
     readonly workspaceId: string,
     private readonly overlay: Overlay = new Map(),
-    // null is reserved for retiring explicitly unowned chart marks.
-    private readonly owner?: string | null,
+    readonly owner?: string,
   ) {}
 
   private async canonical(
@@ -178,6 +178,12 @@ export class Graph {
     await this.load(table, {}, true);
     return this.collect(table, {}, (key) => this.current.get(key));
   }
+  // Guard ifUnused without exposing a private dependent in usedBy or
+  // orphanedNodes. Keep only upstream ids, never the hidden row.
+  async hasHiddenDependent(id: string) {
+    await this.load("insights", {}, false);
+    return this.hiddenSources.has(id);
+  }
   /** Load one index range (or a whole user-authored table) into the graph, once. */
   private async load(table: ArtifactTable, where: Where, whole: boolean) {
     const cacheKey = `${table}|${whole}|${stable(where)}`;
@@ -185,7 +191,10 @@ export class Graph {
     const docs = await this.select(table, where, whole);
     if (docs.length > LIMIT) throw new ConvexError(capMessage(table));
     for (const doc of docs) {
-      if (!canRead(doc, this.owner)) continue;
+      if (!canRead(doc, this.owner)) {
+        if (table === "insights") trackInsightSources(this.hiddenSources, doc);
+        continue;
+      }
       const row = clean(rowValue(doc)),
         key = graphKey(table, row.id);
       if (!this.original.has(key)) this.original.set(key, row);
@@ -309,11 +318,30 @@ export class Graph {
   }
 }
 
-export function canRead(row: ArtifactRow, owner?: string | null) {
-  return (
-    !row.newChart ||
-    (owner !== undefined && (row.newChart.owner ?? null) === owner)
-  );
+export function trackInsightSources(ids: Set<string>, row: ArtifactRow) {
+  const def = row.definition;
+  const source = def?.source;
+  if (
+    source &&
+    typeof source === "object" &&
+    "sourceId" in source &&
+    typeof source.sourceId === "string"
+  )
+    ids.add(source.sourceId);
+  else if (typeof def?.baseTableId === "string") ids.add(def.baseTableId);
+  if (Array.isArray(def?.joins))
+    for (const join of def.joins)
+      if (
+        join &&
+        typeof join === "object" &&
+        "rightTableId" in join &&
+        typeof join.rightTableId === "string"
+      )
+        ids.add(join.rightTableId);
+}
+
+export function canRead(row: ArtifactRow, owner?: string) {
+  return !row.newChart || (owner !== undefined && row.newChart.owner === owner);
 }
 
 export function capMessage(table: ArtifactTable): string {

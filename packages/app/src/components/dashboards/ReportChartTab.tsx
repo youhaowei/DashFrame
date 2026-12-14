@@ -33,6 +33,7 @@ import {
 } from "@wystack/ui-react";
 import { DeleteIcon, MoreIcon } from "@wystack/ui-react/icons";
 import { useMutation } from "convex/react";
+import { ConvexError } from "convex/values";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
@@ -90,7 +91,13 @@ export function newChartName(
  * whose write never landed before a reload.
  */
 const pickedThisSession = new Set<string>();
-const landing = new Set<string>();
+type Landing = { revision: number; retry?: () => void };
+const landing = new Map<string, Landing>();
+
+function placementError(error: unknown) {
+  if (error instanceof ConvexError) return error.data;
+  return error instanceof Error ? error.message : error;
+}
 
 /**
  * One chart open inside a report: the insight workbench on the chart. A new
@@ -130,44 +137,82 @@ export function ReportChartTab({
       useReportChartTabs.getState().setChartType(report.id, tab.id, undefined);
   }, [report.id, stalePick, tab.id]);
 
+  const sourceTable = resolveInsightSourceDataTable(
+    insight,
+    dataTables,
+    insights,
+  );
   const land = useMutation(api.charts.land);
-  const landAttemptRef = useRef<string | null>(null);
+  const lastAttempt = useRef<{ id: string; revision?: number } | null>(null);
   useEffect(() => {
+    const { id, insightId, revision } = tab;
     if (
-      !tab.insightId ||
-      tab.revision === undefined ||
+      !insightId ||
+      revision === undefined ||
       !insight ||
+      !sourceTable ||
       !isReadyToLand(insight)
     )
       return;
-    // One attempt per tab: StrictMode replays, re-renders, and a remount while
-    // the batch is in flight must not place the chart twice. Once it commits,
-    // the report sees the chart and hands this tab over as a saved chart.
-    if (landing.has(tab.id)) return;
-    if (landAttemptRef.current === tab.id) return;
-    landAttemptRef.current = tab.id;
-    const commands = buildLandChartCommands({
-      chartId: tab.id,
-      report,
-      insight,
-      name: newChartName(insight, dataTables),
-      chartType: tab.chartType,
-    });
-    landing.add(tab.id);
-    land({
-      commands,
-      insightId: tab.insightId,
-      chartId: tab.id,
-      revision: tab.revision,
-    })
-      .then(() => onLanded(tab.id))
-      .catch((error: unknown) => {
+    const last = lastAttempt.current;
+    if (
+      last?.id === id &&
+      (last.revision === undefined || revision <= last.revision)
+    )
+      return;
+
+    const attempt = async () => {
+      const pending: Landing = { revision };
+      landing.set(id, pending);
+      lastAttempt.current = { id, revision };
+      try {
+        await land({
+          commands: buildLandChartCommands({
+            chartId: id,
+            report,
+            insight,
+            name: newChartName(insight, dataTables),
+            chartType: tab.chartType,
+          }),
+          insightId,
+          chartId: id,
+          revision,
+        });
+      } catch (error) {
+        const reason = placementError(error);
+        if (reason === "Chart changed") {
+          pending.retry?.();
+          return;
+        }
+        if (
+          reason === "Unfinished chart unavailable" ||
+          reason === "Insight unavailable"
+        )
+          return;
         console.error("[ReportChartTab] placing the chart failed:", error);
-        landAttemptRef.current = null;
+        lastAttempt.current = null;
         toast.error("Couldn't place the chart on the report");
-      })
-      .finally(() => landing.delete(tab.id));
-  }, [land, dataTables, insight, onLanded, report, tab]);
+        return;
+      } finally {
+        if (landing.get(id) === pending) landing.delete(id);
+      }
+      lastAttempt.current = { id };
+      onLanded(id);
+    };
+
+    // Keep just the latest mounted, ready snapshot, even across a remount.
+    // A conflict can only advance to a strictly newer revision.
+    const pending = landing.get(id);
+    if (!pending) {
+      void attempt();
+      return;
+    }
+    if (revision <= pending.revision) return;
+    pending.retry = attempt;
+    return () => {
+      if (pending.retry === attempt) delete pending.retry;
+    };
+  }, [land, dataTables, insight, onLanded, report, sourceTable, tab]);
 
   const deleteChart = useDeleteChart({
     chart: visualization,
@@ -195,10 +240,7 @@ export function ReportChartTab({
     );
   }
 
-  const tableGone =
-    dataTablesLoaded &&
-    insightsLoaded &&
-    !resolveInsightSourceDataTable(insight, dataTables, insights);
+  const tableGone = dataTablesLoaded && insightsLoaded && !sourceTable;
 
   const usedIn = visualization
     ? reportsUsingChartLabel(countReportsUsingChart(reports, visualization.id))

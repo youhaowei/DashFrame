@@ -1627,7 +1627,11 @@ async function removeNode(
   if (table === "insights")
     for (const item of await graph.scan("visualizations", { insightId: id }))
       deletedViz.add(item.id);
-  for (const insight of await graph.scan("insights")) {
+  const dependents =
+    deletedTables.size || table === "insights"
+      ? await graph.scan("insights")
+      : [];
+  for (const insight of dependents) {
     if (table === "insights" && insight.id === id) continue;
     const def = definition(insight),
       source = record(def.source);
@@ -1661,7 +1665,12 @@ async function removeNode(
       ...orphaned,
       ...tiled.map((dashboard) => ({ id: dashboard.id, kind: "dashboard" })),
     ];
-    if (usedBy.length) return { usedBy };
+    if (
+      usedBy.length ||
+      ((table === "dataTables" || table === "insights") &&
+        (await graph.hasHiddenDependent(id)))
+    )
+      return { usedBy };
   }
   const removedTiles: ObjectValue[] = [];
   for (const dashboard of tiled) {
