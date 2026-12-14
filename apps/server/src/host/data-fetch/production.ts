@@ -367,6 +367,7 @@ async function resolveProductionSource(
   signal?: AbortSignal,
   batchBytes?: number,
   preferPublished = false,
+  restOnly = false,
 ): Promise<SourceGeneration> {
   const binding = await resolveSourceBinding(ctx, tableId);
   const rest =
@@ -384,6 +385,7 @@ async function resolveProductionSource(
         bindingVersion: binding.sourceBindingVersion,
       },
     };
+  if (restOnly) throw new Error("SOURCE_NOT_REFRESHABLE");
   if (preferPublished && binding.table.dataFrameId) {
     return {
       table: binding.table as never,

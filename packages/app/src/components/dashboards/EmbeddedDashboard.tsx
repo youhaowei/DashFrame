@@ -9,42 +9,41 @@ import { useEffect, useState } from "react";
 // These are reporting snapshots. Wait five minutes after a completed refresh,
 // and skip background work until the report is visible again.
 const interval = 5 * 60_000;
+// Leave ten seconds for the host’s two-minute transfer deadline to settle.
+const requestTimeout = 130_000;
 
 export function EmbeddedDashboard({ id, host }: { id: string; host: string }) {
   const query = useQuery({ query: api.app.getDashboard, args: { id } });
   const dashboard = query.status === "success" ? query.data : undefined;
   const [stale, setStale] = useState(false);
-  const [revision, setRevision] = useState<number | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const ready = Boolean(dashboard);
   useEffect(() => {
     if (!ready) return;
-    const controller = new AbortController();
+    let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
-    let running = false;
+    let running: AbortController | undefined;
     let due = 0;
     async function refresh() {
       if (document.hidden || running) return;
-      running = true;
+      const controller = new AbortController();
+      running = controller;
+      const timeout = setTimeout(() => controller.abort(), requestTimeout);
       try {
         const response = await fetch(
           new URL("/api/embed/dashboards/" + id + "/refresh", host),
           { method: "POST", signal: controller.signal },
         );
         if (!response.ok) throw new Error("Refresh failed");
-        const result = await response.json();
-        if (controller.signal.aborted) return;
-        setStale(false);
-        setRevision((value) =>
-          result.refreshed > 0 ? (value ?? 0) + 1 : (value ?? 0),
-        );
+        await response.json();
+        if (!disposed) setStale(false);
       } catch {
-        if (!controller.signal.aborted) {
-          setStale(true);
-          setRevision((value) => value ?? 0);
-        }
+        if (!disposed) setStale(true);
       } finally {
-        running = false;
-        if (!controller.signal.aborted) {
+        clearTimeout(timeout);
+        running = undefined;
+        if (!disposed) {
+          setLoaded(true);
           due = Date.now() + interval;
           timer = setTimeout(refresh, interval);
         }
@@ -59,13 +58,14 @@ export function EmbeddedDashboard({ id, host }: { id: string; host: string }) {
     document.addEventListener("visibilitychange", resume);
     void refresh();
     return () => {
-      controller.abort();
+      disposed = true;
+      running?.abort();
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", resume);
     };
   }, [ready, id, host]);
   let status = "This report is empty.";
-  if (dashboard === undefined || (dashboard?.items.length && revision === null))
+  if (dashboard === undefined || (dashboard?.items.length && !loaded))
     status = "Loading report…";
   if (query.status === "error" || dashboard === null)
     status = "Report unavailable. Reload to try again.";
@@ -83,12 +83,8 @@ export function EmbeddedDashboard({ id, host }: { id: string; host: string }) {
                 automatically.
               </p>
             )}
-            {dashboard?.items.length && revision !== null ? (
-              <DashboardGrid
-                key={revision}
-                dashboard={dashboard}
-                isEditable={false}
-              />
+            {dashboard?.items.length && loaded ? (
+              <DashboardGrid dashboard={dashboard} isEditable={false} />
             ) : (
               <p role="status" className="p-4 text-sm">
                 {status}

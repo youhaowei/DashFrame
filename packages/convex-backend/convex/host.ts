@@ -965,6 +965,7 @@ export const publishMaterialization = internalMutation({
       await ctx.db.patch(table._id, {
         dataFrameId: frame.id,
         lastFetchedAt: fetchedAt,
+        ...(target.kind === "refresh" ? { refreshRevision: frame.id } : {}),
         revision: table.revision + 1,
         updatedAt: Date.now(),
       });
@@ -976,7 +977,7 @@ export const publishMaterialization = internalMutation({
         table.dataFrameId ?? null,
       );
     }
-    if (target.kind !== "transient") {
+    if (target.kind !== "transient" && target.kind !== "refresh") {
       if (target.kind === "saved") {
         if (!(await find(ctx, args.workspaceId, "insights", target.insightId)))
           throw new Error("Insight unavailable");

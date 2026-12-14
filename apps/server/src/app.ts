@@ -22,6 +22,9 @@ import { fileURLToPath } from "node:url";
 import type { Socket } from "node:net";
 import { createConvexIdentity } from "./convex-identity";
 import { createHostAuthenticator } from "./host/auth";
+import type { HostContext } from "./host/context";
+import { refreshEmbeddedTables } from "./host/data-fetch/embed-refresh";
+import { createProductionFetchExecutor } from "./host/data-fetch/production";
 import { createHostMetadata } from "./host/convex-metadata";
 import { createApplicationOperations } from "./host/dispatch";
 import { hostOperationByName } from "./host/registry";
@@ -209,21 +212,24 @@ export async function createDashframeServer(
     });
     await cleanup.recoverPendingBatches();
     await cleanup.run();
+    const createContext = (
+      principal: HostContext["principal"],
+    ): HostContext => ({
+      principal,
+      fetchRestTable: options.standalone?.fetchTable,
+      metadata,
+      cleanupResources: () => cleanup!.run(),
+      vault: options.vault,
+      accessCredentials: options.accessCredentials,
+      getServerEndpoint: () => serverState.endpoint,
+      dataFrameStorage: options.dataFrameStorage,
+      dataPlaneRuntime: native?.engine,
+      googleOAuth: options.googleOAuth ?? readOptionalGoogleOAuthConfig(),
+    });
     const application = createApplicationOperations({
       convexUrl: convex.url,
       identity,
-      context: (principal) => ({
-        principal,
-        fetchRestTable: options.standalone?.fetchTable,
-        metadata,
-        cleanupResources: () => cleanup!.run(),
-        vault: options.vault,
-        accessCredentials: options.accessCredentials,
-        getServerEndpoint: () => serverState.endpoint,
-        dataFrameStorage: options.dataFrameStorage,
-        dataPlaneRuntime: native?.engine,
-        googleOAuth: options.googleOAuth ?? readOptionalGoogleOAuthConfig(),
-      }),
+      context: createContext,
     });
     // Callback and resume requests carry no caller credential. Bind the local
     // server-owned identity at the mount; hosted passes its admitted bound app.
@@ -403,7 +409,7 @@ export async function createDashframeServer(
       options,
       serveWeb,
       authenticate,
-      application,
+      createContext,
       connectorCallbackApplication,
     );
     await sweepConnectorSetup(metadata.connectorSetup, new Date(), 0);
@@ -460,10 +466,11 @@ function mountStandaloneRoutes(
   { standalone, web, publicOrigin }: DashframeServerOptions,
   serveWeb: Awaited<ReturnType<typeof createStaticWebSurface>> | undefined,
   authenticate: ReturnType<typeof createHostAuthenticator>,
-  application: ReturnType<typeof createApplicationOperations>,
+  createContext: (principal: HostContext["principal"]) => HostContext,
   connectorCallbackApplication: ReturnType<typeof createApplicationOperations>,
 ) {
-  if (standalone)
+  if (standalone) {
+    const execute = createProductionFetchExecutor();
     app.post("/api/embed/dashboards/:id/refresh", async (c) => {
       let principal;
       try {
@@ -473,23 +480,14 @@ function mountStandaloneRoutes(
       }
       if (principal.kind !== "user") return c.json({ error: "Forbidden" }, 403);
       const ids = standalone.tableIds(c.req.param("id"));
-      let failed = false;
-      for (const tableId of ids) {
-        const result = await application.execute(
-          "refreshDataTable",
-          { tableId },
-          { principal, signal: c.req.raw.signal },
-        );
-        if (
-          !result ||
-          typeof result !== "object" ||
-          !("status" in result) ||
-          result.status !== "ready"
-        )
-          failed = true;
-      }
-      return c.json({ refreshed: ids.length }, failed ? 502 : 200);
+      const result = await refreshEmbeddedTables(
+        execute,
+        { ...createContext(principal), requestSignal: c.req.raw.signal },
+        ids,
+      );
+      return c.json(result, result.refreshed === ids.length ? 200 : 502);
     });
+  }
   app.get("/", (c, next) =>
     serveWeb && !c.req.query("resumeConnector")
       ? next()

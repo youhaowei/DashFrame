@@ -45,6 +45,16 @@ export async function publishWithConfirmation(
   }
 }
 
+function publicationTarget(
+  target: PublishMaterialization["target"],
+): PublicationMetadata["target"] {
+  if (target.kind === "saved")
+    return { kind: "saved", insightId: target.insightId };
+  if (target.kind === "refresh")
+    return { kind: target.restTableIds ? "refresh" : "transient" };
+  return { kind: target.kind };
+}
+
 /** Publish after every generation is saved; preserve all old frame handles. */
 export async function publishMaterialization(
   ctx: HostContext,
@@ -65,15 +75,7 @@ export async function publishMaterialization(
     bindingVersion: provenance.bindingVersion,
   });
   const request: PublicationMetadata = {
-    target:
-      value.target.kind === "saved"
-        ? { kind: "saved", insightId: value.target.insightId }
-        : {
-            kind:
-              value.target.kind === "refresh"
-                ? ("transient" as const)
-                : value.target.kind,
-          },
+    target: publicationTarget(value.target),
     sources: value.sources.map(({ source, frame }) => ({
       source: {
         table: {

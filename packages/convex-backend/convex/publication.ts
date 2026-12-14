@@ -30,6 +30,7 @@ export const publicationMetadata = v.object({
   target: v.union(
     v.object({ kind: v.literal("ephemeral") }),
     v.object({ kind: v.literal("transient") }),
+    v.object({ kind: v.literal("refresh") }),
     v.object({ kind: v.literal("saved"), insightId: v.string() }),
   ),
   result: frame,
