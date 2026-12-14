@@ -25,10 +25,13 @@ type PrimitiveValue = boolean | number | string;
 // Date.parse also accepts arbitrary prefixes and normalizes February 30.
 export function isDateString(input: string): boolean {
   const value = input.trim();
-  const iso =
-    /^(\d{4})([-/])(\d{1,2})\2(\d{1,2})(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/i.exec(
-      value,
-    );
+  const [calendar, time, extra] = value.split(/[T ]/i);
+  if (!calendar || extra !== undefined) return false;
+  if (time !== undefined) {
+    const clock = time.replace(/(?:Z|[+-]\d{2}:?\d{2})$/i, "");
+    if (!/^\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(clock)) return false;
+  }
+  const iso = /^(\d{4})([-/])(\d{1,2})\2(\d{1,2})$/.exec(calendar);
   const us = iso ? null : /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value);
   if (!iso && !us) return false;
   const year = Number(iso?.[1] ?? us?.[3]);
