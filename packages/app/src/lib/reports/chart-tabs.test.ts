@@ -100,6 +100,13 @@ describe("reconcileNewChartTab", () => {
     // listed may still commit, so it is never dropped from here.
     ["creating, listed", creating, {}, "created"],
     ["creating, not listed", creating, notMine, "wait"],
+    // A duplicated page's copy of a create the original page went on to land.
+    [
+      "creating, landed elsewhere",
+      creating,
+      { visualizations: landed, ...notMine },
+      "landed",
+    ],
     // The caller's chart is shown, and discarded, only under its lock.
     ["mine, not held", tab, { held: false }, "lock"],
     ["mine, closing, not held", closing, { held: false }, "lock"],

@@ -313,15 +313,21 @@ export function reconcileNewChartTab(
   const { mine, insightIds, visualizations } = context;
   if (tab.insightId === undefined || !mine) return "wait";
   const isMine = mine.has(tab.insightId);
+  // It landed: the page reloaded before the tab heard back, or this is a
+  // copy of a page (a duplicated tab) that went on to finish it.
+  const landed = !!visualizations?.some(
+    (visualization) => visualization.id === tab.id,
+  );
   // A create not listed yet may still commit — sent from here, or from a
   // page that has since gone — so it is never taken for a failure here. Only
   // the page that sent it, hearing it fail, drops the tab.
-  if (tab.creating) return isMine ? "created" : "wait";
+  if (tab.creating) {
+    if (isMine) return "created";
+    return landed && !context.landing ? "landed" : "wait";
+  }
   if (isMine && !context.held) return "lock";
   if (context.landing || !insightIds || !visualizations) return "wait";
-  // It landed: the page reloaded before the tab heard back.
-  if (visualizations.some((visualization) => visualization.id === tab.id))
-    return "landed";
+  if (landed) return "landed";
   if (isMine) return tab.closing ? "discard" : "wait";
   // Not the caller's unfinished chart (any more): nothing here to discard.
   if (tab.closing || !insightIds.has(tab.insightId)) return "remove";
