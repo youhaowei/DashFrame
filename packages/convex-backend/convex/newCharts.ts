@@ -201,12 +201,15 @@ export const discard = mutation({
  */
 async function soleUser(ctx: QueryCtx, who: Principal) {
   if (deploymentMode() === "local") return true;
-  const admitted = (
-    await ctx.db
-      .query("admissions")
-      .withIndex("by_workspaceId", (q) => q.eq("workspaceId", who.workspaceId))
-      .take(LIST_LIMIT)
-  ).filter((admission) => admission.status === "admitted");
+  const admissions = await ctx.db
+    .query("admissions")
+    .withIndex("by_workspaceId", (q) => q.eq("workspaceId", who.workspaceId))
+    .take(LIST_LIMIT + 1);
+  // More than were read: an admitted account past them cannot be ruled out.
+  if (admissions.length > LIST_LIMIT) return false;
+  const admitted = admissions.filter(
+    (admission) => admission.status === "admitted",
+  );
   return admitted.length === 1 && `user:${admitted[0]!.subject}` === who.owner;
 }
 

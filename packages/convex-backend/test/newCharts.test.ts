@@ -348,11 +348,17 @@ describe("claim", () => {
         workspaceId: "w",
       });
     async function admit(...subjects: string[]) {
+      await record("admitted", subjects);
+    }
+    async function record(
+      status: "admitted" | "revoked",
+      subjects: readonly string[],
+    ) {
       await t.run(async (ctx) => {
         for (const subject of subjects)
           await ctx.db.insert("admissions", {
             subject,
-            status: "admitted",
+            status,
             workspaceId: "w",
             revision: 1,
             createdAt: 0,
@@ -404,6 +410,26 @@ describe("claim", () => {
           id: shared.insightId,
         }),
       ).not.toBeNull();
+    });
+
+    it("refuses when the workspace has more admissions than it reads", async () => {
+      const report = await seed();
+      const chart = await unmarked(report);
+      vi.stubEnv("DASHFRAME_DEPLOYMENT_MODE", "hosted");
+      vi.stubEnv("DASHFRAME_AUTH_ISSUER", issuer);
+      vi.stubEnv("DASHFRAME_AUTH_JWKS", jwks());
+      vi.stubEnv("DASHFRAME_OPERATOR_AUTH_ISSUER", "https://operator.test");
+      vi.stubEnv("DASHFRAME_OPERATOR_AUTH_JWKS", jwks());
+      // The caller and 49 revoked accounts first, another admitted one after.
+      await admit("a");
+      await record(
+        "revoked",
+        Array.from({ length: 49 }, (_, i) => `gone-${i}`),
+      );
+      await admit("b");
+      expect(await browser("a").mutation(api.newCharts.claim, chart)).toBe(
+        false,
+      );
     });
   });
 });
