@@ -156,7 +156,11 @@ export function EmbeddedDashboard({ id, host }: { id: string; host: string }) {
                 </p>
               )}
               {dashboard?.items.length && loaded ? (
-                <DashboardGrid dashboard={dashboard} isEditable={false} />
+                <DashboardGrid
+                  dashboard={dashboard}
+                  isEditable={false}
+                  embedded
+                />
               ) : (
                 <p role="status" className="p-4 text-sm">
                   {status}

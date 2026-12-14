@@ -1,3 +1,4 @@
+import { ReportTableLayout } from "./ReportTableLayout";
 import { ReportKpis } from "./ReportKpis";
 import { formatDateGrainLabel } from "@/lib/insights/date-grain-label";
 import {
@@ -162,18 +163,22 @@ export function TileResultTable(props: TileTableProps) {
   if (insight?.reporting?.pivotFields?.length)
     return <ReportDataTable {...props} insight={insight} fitRows />;
   return (
-    <>
-      {insight?.reporting?.totals && totalCount > 0 && (
-        <TileTotals {...props} insight={insight} />
-      )}
+    <ReportTableLayout
+      tile
+      summary={
+        insight?.reporting?.totals && totalCount > 0 ? (
+          <TileTotals {...props} insight={insight} />
+        ) : null
+      }
+    >
       <VirtualTable
+        className={insight?.reporting?.totals ? "min-h-40" : undefined}
         onFetchData={fetchPage}
         columnConfigs={configs}
         height="100%"
         fitRows
-        className="min-h-0"
       />
-    </>
+    </ReportTableLayout>
   );
 }
 
@@ -261,18 +266,25 @@ export function ReportDataTable({
       </div>
     );
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-y-auto">
-      <ReportKpis insight={insight} rows={state?.rows ?? []} />
-      <div className="min-h-40 flex-1 shrink-0">
-        <VirtualTable
-          rows={table.rows}
-          columns={table.columns}
-          columnConfigs={table.configs}
-          height="100%"
-          fitRows={fitRows}
-          compact
-        />
-      </div>
-    </div>
+    <ReportTableLayout
+      tile={fitRows}
+      summary={
+        insight.reporting?.totals ? (
+          <ReportKpis insight={insight} rows={state?.rows ?? []} />
+        ) : null
+      }
+    >
+      <VirtualTable
+        rows={table.rows}
+        columns={table.columns}
+        columnConfigs={table.configs}
+        height="100%"
+        className={
+          fitRows && insight.reporting?.totals ? "min-h-40" : undefined
+        }
+        fitRows={fitRows}
+        compact
+      />
+    </ReportTableLayout>
   );
 }

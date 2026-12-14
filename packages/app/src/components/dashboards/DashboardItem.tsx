@@ -290,7 +290,12 @@ export function DashboardItem({
             }
           />
         ) : (
-          <div className="h-full w-full">
+          <div
+            className={cn(
+              "h-full w-full",
+              item.view === "table" && "overflow-y-auto",
+            )}
+          >
             <VisualizationDisplay
               visualizationId={item.visualizationId}
               overrides={effectiveOverrides ?? item.overrides}

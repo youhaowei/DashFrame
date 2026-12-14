@@ -746,7 +746,13 @@ function VisualizationDisplayContent({
 
   // Unified toggle view with Chart, Table, and Both options
   return (
-    <div ref={containerRef} className="flex h-full flex-col">
+    <div
+      ref={containerRef}
+      data-table-tile={tableTile || undefined}
+      className={
+        tableTile ? "flex min-h-full flex-col" : "flex h-full flex-col"
+      }
+    >
       <div
         ref={headerRef}
         // A report tile's chart sits under its title without a rule.
@@ -796,7 +802,7 @@ function VisualizationDisplayContent({
       )}
 
       {tableTile && (
-        <div className="mt-3 flex min-h-0 flex-1 flex-col px-4">
+        <div className="mt-3 flex flex-auto flex-col px-4">
           <TileResultTable
             insight={displayInsight}
             fetchData={fetchData}
