@@ -4,15 +4,18 @@ import {
   buildReportGrid,
   fieldIdToColumnAlias,
   formatReportValue,
+  metricIdToColumnAlias,
 } from "@dashframe/engine";
 import type { DateGrain, Insight } from "@dashframe/types";
 import {
   VirtualTable,
   type FetchDataParams,
   type FetchDataResult,
+  type VirtualTableColumn,
+  type VirtualTableColumnConfig,
 } from "@dashframe/ui";
 import { ErrorState, Spinner } from "@wystack/ui-react";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useReportRows } from "@/hooks/useReportRows";
 
 interface ReportDataTableProps {
@@ -20,6 +23,7 @@ interface ReportDataTableProps {
   fetchData: (params: FetchDataParams) => Promise<FetchDataResult>;
   totalCount: number;
   columnDisplayNames: Record<string, string>;
+  fitRows?: boolean;
 }
 
 const REPORT_DIMENSION_COLUMN_WIDTH = 140;
@@ -42,12 +46,144 @@ export function hasReportTable(
   );
 }
 
+type TileTableProps = Omit<ReportDataTableProps, "insight"> & {
+  insight?: Insight;
+  columns: VirtualTableColumn[];
+};
+
+function configureMeasure(
+  configs: Map<string, VirtualTableColumnConfig>,
+  metric: Insight["metrics"][number],
+) {
+  const alias = metricIdToColumnAlias(metric.id);
+  for (const comparison of [
+    undefined,
+    "previous",
+    "change",
+    "change_percent",
+  ] as const) {
+    const id = comparison ? alias + "_" + comparison : alias;
+    const config = configs.get(id);
+    if (!config) continue;
+    config.align = "right";
+    if (comparison || metric.format)
+      config.format = (value) =>
+        formatReportValue(value, { format: metric.format, comparison });
+    if (comparison)
+      config.label =
+        metric.name +
+        " · " +
+        (comparison === "change_percent" ? "change %" : comparison);
+  }
+}
+
+function tileColumns({
+  insight,
+  columns,
+  columnDisplayNames,
+}: Pick<TileTableProps, "insight" | "columns" | "columnDisplayNames">) {
+  const configs = new Map<string, VirtualTableColumnConfig>();
+  for (const { name, type } of columns) {
+    configs.set(name, {
+      id: name,
+      label: columnDisplayNames[name] ?? name,
+      align: type === "number" ? "right" : undefined,
+    });
+  }
+  for (const [field, grain] of Object.entries(
+    insight?.reporting?.dateGrains ?? {},
+  )) {
+    const config = configs.get(fieldIdToColumnAlias(field));
+    if (config) config.format = (value) => dimensionLabel(value, grain);
+  }
+  for (const metric of insight?.metrics ?? [])
+    configureMeasure(configs, metric);
+  return [...configs.values()];
+}
+
+// Non-pivot totals are ordered last in the canonical result. Fetch just that
+// row for the summary, independently of the table's current sort and page.
+function TileTotals({ insight, fetchData, totalCount }: ReportDataTableProps) {
+  const [result, setResult] = useState<{
+    fetchData: ReportDataTableProps["fetchData"];
+    totalCount: number;
+    rows: FetchDataResult["rows"];
+  }>();
+  useEffect(() => {
+    let current = true;
+    fetchData({ offset: totalCount - 1, limit: 1 })
+      .then((page) => {
+        if (current) setResult({ fetchData, totalCount, rows: page.rows });
+      })
+      .catch(() => {
+        if (current) setResult(undefined);
+      });
+    return () => {
+      current = false;
+    };
+  }, [fetchData, totalCount]);
+  if (result?.fetchData !== fetchData || result.totalCount !== totalCount)
+    return null;
+  return <ReportKpis insight={insight} rows={result.rows} />;
+}
+
+function tilePage(
+  fetchData: TileTableProps["fetchData"],
+  firstDimension?: string,
+) {
+  if (!firstDimension) return fetchData;
+  const alias = fieldIdToColumnAlias(firstDimension);
+  return async (params: FetchDataParams) => {
+    const page = await fetchData(params);
+    return {
+      ...page,
+      rows: page.rows.map((row) =>
+        Number(row.__report_grouping ?? 0) === 0
+          ? row
+          : { ...row, [alias]: "Total" },
+      ),
+    };
+  };
+}
+
+export function TileResultTable(props: TileTableProps) {
+  const { insight, fetchData, totalCount, columnDisplayNames, columns } = props;
+  const configs = useMemo(
+    () => tileColumns({ insight, columns, columnDisplayNames }),
+    [insight, columns, columnDisplayNames],
+  );
+  const firstDimension = insight?.reporting?.totals
+    ? insight.selectedFields[0]
+    : undefined;
+  const fetchPage = useMemo(
+    () => tilePage(fetchData, firstDimension),
+    [fetchData, firstDimension],
+  );
+  if (insight?.reporting?.pivotFields?.length)
+    return <ReportDataTable {...props} insight={insight} fitRows />;
+  return (
+    <>
+      {insight?.reporting?.totals && totalCount > 0 && (
+        <TileTotals {...props} insight={insight} />
+      )}
+      <VirtualTable
+        onFetchData={fetchPage}
+        columnConfigs={configs}
+        height="100%"
+        fitRows
+        className="min-h-0"
+      />
+    </>
+  );
+}
+
 /** Render the shared result frame; never aggregate cells in the browser. */
 export function ReportDataTable({
   insight,
   fetchData,
   totalCount,
   columnDisplayNames,
+  fitRows,
 }: ReportDataTableProps) {
   const state = useReportRows(fetchData, totalCount);
   const table = useMemo(() => {
@@ -133,6 +269,7 @@ export function ReportDataTable({
           columns={table.columns}
           columnConfigs={table.configs}
           height="100%"
+          fitRows={fitRows}
           compact
         />
       </div>

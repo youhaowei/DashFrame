@@ -72,9 +72,17 @@ it("keeps the viewer on failures, skips hidden periods, and cancels on unmount",
   expect(fetch.mock.calls[4]?.[1]?.signal?.aborted).toBe(true);
 });
 
-it.each([true, false])(
-  "only reports settled content to an allowed parent (allowed=%s)",
-  async (allowed) => {
+it.each([
+  { allowed: true, height: 136, scenario: "a two-row tile with a tiny chart" },
+  {
+    allowed: true,
+    height: 501.2,
+    scenario: "a tile that never finishes loading",
+  },
+  { allowed: false, height: 501.2, scenario: "a disallowed parent" },
+])(
+  "reports measurable layout only to allowed parents with $scenario",
+  async ({ allowed, height }) => {
     vi.useFakeTimers();
     const postMessage = vi.fn();
     vi.stubGlobal("parent", { postMessage });
@@ -115,15 +123,14 @@ it.each([true, false])(
       });
     await tick();
     const viewer = screen.getByText("viewer");
+    viewer.style.height = "8px";
     const rect = vi
       .spyOn(viewer.parentElement!, "getBoundingClientRect")
-      .mockReturnValue({ height: 501.2 } as DOMRect);
+      .mockReturnValue({ height } as DOMRect);
     viewer.setAttribute("aria-busy", "true");
     resize();
     await tick();
-    expect(postMessage).not.toHaveBeenCalled();
-    viewer.removeAttribute("aria-busy");
-    await tick();
+    expect(postMessage).toHaveBeenCalledTimes(allowed ? 1 : 0);
     rect.mockReturnValue({ height: 300 } as DOMRect);
     resize();
     resize();
@@ -134,7 +141,11 @@ it.each([true, false])(
       allowed
         ? [
             [
-              { type: "dashframe:embed", event: "ready", height: 502 },
+              {
+                type: "dashframe:embed",
+                event: "ready",
+                height: Math.ceil(height),
+              },
               "https://hub.test",
             ],
             [

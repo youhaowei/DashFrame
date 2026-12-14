@@ -37,7 +37,6 @@ function useEmbedMessages(loaded: boolean, id: string) {
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        if (!previous && element.querySelector('[aria-busy="true"]')) return;
         const height = Math.ceil(element.getBoundingClientRect().height);
         if (!height || height === previous) return;
         const message: DashboardEmbedMessage = {
@@ -46,12 +45,10 @@ function useEmbedMessages(loaded: boolean, id: string) {
           height,
         };
         window.parent.postMessage(message, origin);
-        if (!previous) busy?.disconnect();
         previous = height;
       });
     };
     let resize: ResizeObserver | undefined;
-    let busy: MutationObserver | undefined;
     // Read the same runtime allowlist as frame-ancestors, including on a built host.
     fetch(location.pathname, {
       method: "HEAD",
@@ -70,14 +67,7 @@ function useEmbedMessages(loaded: boolean, id: string) {
         )
           return;
         resize = new ResizeObserver(schedule);
-        busy = new MutationObserver(schedule);
         resize.observe(element);
-        busy.observe(element, {
-          subtree: true,
-          childList: true,
-          attributes: true,
-          attributeFilter: ["aria-busy"],
-        });
         schedule();
       })
       .catch(() => {
@@ -87,7 +77,6 @@ function useEmbedMessages(loaded: boolean, id: string) {
       controller.abort();
       cancelAnimationFrame(frame);
       resize?.disconnect();
-      busy?.disconnect();
     };
   }, [loaded, id]);
   return content;

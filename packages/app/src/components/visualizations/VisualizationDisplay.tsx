@@ -8,7 +8,11 @@ import {
   reportPresentation,
   reportEncoding,
 } from "@/lib/insights/report-runtime";
-import { ReportDataTable, hasReportTable } from "./ReportDataTable";
+import {
+  ReportDataTable,
+  hasReportTable,
+  TileResultTable,
+} from "./ReportDataTable";
 import { queryStatus } from "@/data/query-status";
 import { useArtifactList } from "@/data/artifact-lists";
 import { useChartEngine } from "@/components/providers/ChartEngineProvider";
@@ -791,15 +795,22 @@ function VisualizationDisplayContent({
         </div>
       )}
 
-      {view === "table" && (
+      {tableTile && (
+        <div className="mt-3 flex min-h-0 flex-1 flex-col px-4">
+          <TileResultTable
+            insight={displayInsight}
+            fetchData={fetchData}
+            totalCount={totalCount}
+            columns={columns}
+            columnDisplayNames={columnDisplayNames}
+          />
+        </div>
+      )}
+      {view === "table" && !tableTile && (
         <div className="mt-3 flex min-h-0 flex-1 flex-col px-4">
           <Surface
             elevation="inset"
-            className={
-              reportId === undefined
-                ? "flex min-h-0 flex-1 flex-col p-4"
-                : "flex min-h-0 flex-1 flex-col"
-            }
+            className="flex min-h-0 flex-1 flex-col p-4"
           >
             <SavedResultTable
               insight={displayInsight}
