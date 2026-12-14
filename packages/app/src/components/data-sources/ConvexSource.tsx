@@ -16,6 +16,7 @@ type Field = {
   sample: string | null;
   selected?: boolean;
   isNew?: boolean;
+  previousType?: string;
 };
 type Review = { columns: Field[]; signature: string; previous?: string };
 
@@ -38,6 +39,7 @@ export function ConvexSource({
 }) {
   const runtime = localRuntime();
 
+  const [imported, setImported] = useState<{ tableId: string; name: string }>();
   const [url, setUrl] = useState("");
   const [path, setPath] = useState("");
   const [args, setArgs] = useState("{}");
@@ -70,15 +72,20 @@ export function ConvexSource({
     setBusy(true);
     setError("");
     try {
-      const result = await send(runtime, {
-        url,
-        path,
-        args: JSON.parse(args),
-        selected,
-        signature: review?.signature,
-      });
+      const result =
+        imported ??
+        (await send(runtime, {
+          url,
+          path,
+          args: JSON.parse(args),
+          selected,
+          signature: review?.signature,
+        }));
       if (review) {
-        await onTableSelect(result.tableId, result.name);
+        const table = { tableId: result.tableId, name: result.name };
+        setImported(table);
+        if ((await onTableSelect(table.tableId, table.name)) === null)
+          setError("Table imported. Try opening it again.");
         return;
       }
       if (!result.columns.length)
@@ -97,7 +104,8 @@ export function ConvexSource({
       setBusy(false);
     }
   };
-  const action = review ? "Import selected" : "Review fields";
+  const importAction = review ? "Import selected" : "Review fields";
+  const action = imported ? "Open table" : importAction;
   const input =
     "mt-1 block w-full rounded-md bg-neutral-bg-subtle px-3 py-2 text-sm";
   return (
@@ -110,7 +118,7 @@ export function ConvexSource({
           review={review}
           excluded={excluded}
           setExcluded={setExcluded}
-          busy={busy}
+          busy={busy || !!imported}
         />
       ) : (
         <fieldset disabled={busy} className="space-y-3">
@@ -149,6 +157,8 @@ export function ConvexSource({
           variant="ghost"
           disabled={busy}
           onClick={() => {
+            // A committed import can only be reopened, never resubmitted.
+            if (imported) return setOpen(false);
             setError("");
             if (review) setReview(undefined);
             else setOpen(false);
@@ -202,37 +212,42 @@ function ReviewFields({
         <span>Type</span>
         <span>Sample</span>
       </div>
-      {review.columns.map(({ name, type, sample, selected, isNew }) => (
-        <label
-          key={name}
-          className="grid cursor-pointer grid-cols-[minmax(0,1fr)_4rem_minmax(0,1fr)] items-center gap-2 py-1 hover:bg-neutral-bg-subtle"
-        >
-          <span className="flex items-center gap-2 break-all">
-            <input
-              type="checkbox"
-              disabled={busy || selected}
-              checked={!excluded.includes(name)}
-              onChange={(e) =>
-                setExcluded(
-                  e.target.checked
-                    ? excluded.filter((n) => n !== name)
-                    : [...excluded, name],
-                )
-              }
-            />
-            {name}
-            {isNew && (
-              <span className="rounded bg-neutral-bg-subtle px-1 text-xs font-medium">
-                New
-              </span>
-            )}
-          </span>
-          <span className="text-xs text-neutral-fg-subtle">{type}</span>
-          <span className="truncate" title={sample ?? "null"}>
-            {sample ?? "null"}
-          </span>
-        </label>
-      ))}
+      {review.columns.map(
+        ({ name, type, sample, selected, isNew, previousType }) => (
+          <label
+            key={name}
+            className="grid cursor-pointer grid-cols-[minmax(0,1fr)_4rem_minmax(0,1fr)] items-center gap-2 py-1 hover:bg-neutral-bg-subtle"
+          >
+            <span className="flex items-center gap-2 break-all">
+              <input
+                type="checkbox"
+                disabled={busy || selected}
+                checked={!excluded.includes(name)}
+                onChange={(e) =>
+                  setExcluded(
+                    e.target.checked
+                      ? excluded.filter((n) => n !== name)
+                      : [...excluded, name],
+                  )
+                }
+              />
+              {name}
+              {isNew && (
+                <span className="rounded bg-neutral-bg-subtle px-1 text-xs font-medium">
+                  New
+                </span>
+              )}
+            </span>
+            <span className="text-xs text-neutral-fg-subtle">
+              {previousType && <>{previousType} → </>}
+              {type}
+            </span>
+            <span className="truncate" title={sample ?? "null"}>
+              {sample ?? "null"}
+            </span>
+          </label>
+        ),
+      )}
     </div>
   );
 }

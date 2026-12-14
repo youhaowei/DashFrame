@@ -8,7 +8,12 @@ import {
 import { parseAllowedHosts } from "@dashframe/connector-rest/src/checked-address";
 import { internal } from "@dashframe/convex-backend/api";
 import type { InternalClient } from "@dashframe/convex-local";
-import { supervise, type Binding, type Snapshot } from "./convex-supervisor";
+import {
+  dateChanges,
+  supervise,
+  type Binding,
+  type Snapshot,
+} from "./convex-supervisor";
 import { z } from "zod";
 import type { HostContext } from "./host/context";
 import { refreshEmbeddedTables } from "./host/data-fetch/embed-refresh";
@@ -22,7 +27,7 @@ const request = z.strictObject({
     .array(
       z.object({
         name: z.string(),
-        type: z.enum(["string", "number", "boolean"]),
+        type: z.enum(["string", "number", "boolean", "date"]),
       }),
     )
     .min(1)
@@ -45,8 +50,14 @@ function reviewed(binding: Binding, snapshot: Snapshot) {
 function describeReview(binding: Binding, snapshot: Snapshot) {
   const known = new Set(binding.known);
   const current = new Map(binding.columns.map((c) => [c.name, c]));
+  const changes = dateChanges(binding, snapshot);
   const columns = snapshot.columns.map((column) => ({
     ...column,
+    type:
+      changes.get(column.name) ?? current.get(column.name)?.type ?? column.type,
+    ...(changes.has(column.name)
+      ? { previousType: current.get(column.name)?.type }
+      : {}),
     selected: current.has(column.name),
     isNew:
       !current.has(column.name) &&
@@ -90,7 +101,14 @@ function applySelection(
   const names = new Set(binding.columns.map((column) => column.name));
   const added = body.selected.filter((column) => !names.has(column.name));
   validateSelection(snapshot, added, body.signature);
-  const columns = [...binding.columns, ...added];
+  const changes = dateChanges(binding, snapshot);
+  const requested = new Map(body.selected.map((c) => [c.name, c.type]));
+  const existing = binding.columns.map((column) => {
+    const type = changes.get(column.name) ?? column.type;
+    if (requested.get(column.name) !== type) throw new Error("Review expired");
+    return { ...column, type };
+  });
+  const columns = [...existing, ...added];
   if (new Set(columns.map((c) => c.name.toLowerCase())).size !== columns.length)
     throw new Error("Duplicate fields");
   return reviewed(
@@ -214,6 +232,13 @@ export function convexSources(
     signal.throwIfAborted();
     return { tableId, name };
   }
+  function prune() {
+    // Publication cleanup must never join its own queue. The periodic pass
+    // also covers direct metadata commits that bypass the host publisher.
+    for (const source of active.values()) source.reconcile();
+  }
+  const sweep = setInterval(prune, 30000);
+  sweep.unref();
   return {
     async restore() {
       const sources = await client.query(internal.host.convexSources, {
@@ -225,11 +250,9 @@ export function convexSources(
         ),
       );
     },
-    prune() {
-      // Called from within publication. Never join the publisher's own queue.
-      for (const source of active.values()) source.reconcile();
-    },
+    prune,
     async close() {
+      clearInterval(sweep);
       projectLifetime.abort();
       await Promise.all([...active.values()].map((source) => source.stop()));
       active.clear();
