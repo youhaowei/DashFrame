@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { convexTest } from "convex-test";
 import { internal } from "../convex/_generated/api";
 import { validateMetric } from "../convex/engine";
+import { readGraph } from "../convex/store";
 import schema from "../convex/schema";
 import { parseStoredDataTableState } from "../convex/tableCodec";
 
@@ -215,6 +216,80 @@ it("scopes legacy GA4 dates without changing Count measures or other sources", a
           row.metrics?.[0]?.name === "Sum of Active users",
       ),
   ).toBe(true);
+});
+
+it("repairs the insight overlay read by a legacy GA4 draft preview", async () => {
+  vi.useFakeTimers();
+  const who = {
+    workspaceId: "workspace",
+    owner: "user:a",
+    kind: "user" as const,
+  };
+  const row = {
+    workspaceId: who.workspaceId,
+    revision: 1,
+    createdAt: 1,
+    name: "Report",
+  };
+  await t.run(async (ctx) => {
+    const staged = {
+      workspaceId: who.workspaceId,
+      draftId: "draft",
+      base: null,
+    };
+    await ctx.db.insert("draftChanges", {
+      ...staged,
+      table: "dataSources",
+      id: "ga4",
+      value: { ...row, id: "ga4", kind: "googleAnalytics" },
+    });
+    await ctx.db.insert("draftChanges", {
+      ...staged,
+      table: "dataTables",
+      id: "table",
+      value: {
+        ...row,
+        id: "table",
+        dataSourceId: "ga4",
+        fields: [dateField("table")],
+        metrics: [],
+      },
+    });
+    await ctx.db.insert("drafts", {
+      workspaceId: who.workspaceId,
+      draftId: "draft",
+      owner: who.owner,
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      commandCount: 1,
+    });
+    await ctx.db.insert("draftChanges", {
+      ...staged,
+      table: "insights",
+      id: "question",
+      value: {
+        ...row,
+        id: "question",
+        name: "Edited",
+        definition: { metrics: [sumOfActiveUsers("table")] },
+      },
+    });
+  });
+  await repair(1);
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  const [table, preview] = await t.run(async (ctx) => {
+    const graph = await readGraph(ctx, who, "draft");
+    return Promise.all([
+      graph.get("dataTables", "table"),
+      graph.get("insights", "question"),
+    ]);
+  });
+  expect(table.fields?.[0]?.scope).toBe("time");
+  expect(preview).toMatchObject({
+    name: "Edited",
+    definition: { metrics: [{ contract: { kind: "non-additive" } }] },
+  });
 });
 
 it("repairs legacy v2 GA4 contracts and field scopes exactly once", async () => {

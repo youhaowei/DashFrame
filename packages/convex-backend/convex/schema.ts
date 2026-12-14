@@ -66,7 +66,18 @@ export const localImportClaimKind = v.union(
   v.literal("connector-snapshot"),
 );
 const artifactTable = () =>
-  defineTable(artifactFields)
+  defineTable({
+    ...artifactFields,
+    // Private to the canonical document. Replacements cannot inherit proof
+    // from a deleted row with the same application id.
+    ga4Migration: v.optional(
+      v.object({
+        fromRevision: v.number(),
+        previousToken: v.optional(v.string()),
+        nextToken: v.optional(v.string()),
+      }),
+    ),
+  })
     .index("by_workspaceId_and_id", ["workspaceId", "id"])
     .index("by_workspaceId_and_dataSourceId", ["workspaceId", "dataSourceId"])
     .index("by_workspaceId_and_insightId", ["workspaceId", "insightId"])
@@ -157,9 +168,12 @@ export default defineSchema({
     draftId: v.string(),
     table: v.string(),
     id: v.string(),
+    editedKeys: v.optional(v.array(v.string())),
     base: v.union(artifact, v.null()),
     value: v.union(artifact, v.null()),
-  }).index("by_workspaceId_and_draftId", ["workspaceId", "draftId"]),
+  })
+    .index("by_workspaceId_and_draftId", ["workspaceId", "draftId"])
+    .index("by_draft_artifact", ["workspaceId", "draftId", "table", "id"]),
   revokedCredentials: defineTable({
     workspaceId: v.string(),
     credentialId: v.string(),
