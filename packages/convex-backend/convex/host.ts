@@ -829,6 +829,7 @@ export const commitImportedFrame = internalMutation({
       definitionId: args.dataTableId,
       sourceId: args.dataSourceId,
     });
+    await assertResourcesWritable(ctx, args.workspaceId, tableUpdate);
     await ctx.db.patch(table._id, {
       ...tableUpdate,
       refreshRevision: crypto.randomUUID(),
@@ -1067,6 +1068,10 @@ export const prepareRemoteDataTable = internalMutation({
       { ...row, fields: args.fields, metrics },
       "Remote fields",
     );
+    await assertResourcesWritable(ctx, args.workspaceId, [
+      args.fields,
+      metrics,
+    ]);
     await ctx.db.patch(row._id, {
       fields: args.fields,
       metrics,

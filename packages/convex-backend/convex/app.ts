@@ -418,23 +418,19 @@ export async function replaceDraft(
   const prior =
     replayPrior ?? (await draftChanges(ctx, row.workspaceId, row.draftId));
   const diff = await stageMeasures(graph, prior, replayPrior !== undefined);
-  await assertResourcesWritable(ctx, row.workspaceId, [
-    commands,
-    diff.map((c) => c.value),
-  ]);
   await enqueueCleanup(
     ctx,
     row.workspaceId,
     resources([prior, await log(ctx, row.workspaceId, row.draftId)]).values(),
   );
+  const changes = diff.map((c) => ({
+    workspaceId: row.workspaceId,
+    draftId: row.draftId,
+    ...c,
+  }));
+  await assertResourcesWritable(ctx, row.workspaceId, [commands, changes]);
   for (const c of prior) await ctx.db.delete(c._id);
-  for (const c of diff) {
-    await ctx.db.insert("draftChanges", {
-      workspaceId: row.workspaceId,
-      draftId: row.draftId,
-      ...c,
-    });
-  }
+  for (const change of changes) await ctx.db.insert("draftChanges", change);
   for (const e of await log(ctx, row.workspaceId, row.draftId))
     await ctx.db.delete(e._id);
   for (let sequence = 0; sequence < commands.length; sequence++)
