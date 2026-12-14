@@ -815,6 +815,8 @@ async function run(
         throw new Error("GetOrCreateInsightDraft source must be a DataTable");
       await requireSource(graph, source);
       const existing = (await graph.scan("insights")).find((row) => {
+        // An unfinished new chart's insight belongs to its starter.
+        if (row.newChart) return false;
         const candidate = record(row.definition?.source ?? {});
         if (
           candidate.sourceType !== "dataTable" ||

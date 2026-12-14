@@ -110,6 +110,20 @@ describe("start", () => {
     expect(await listed(report.reportId, as("u", "w2"))).toEqual([]);
     // The mark never leaves the server.
     expect(await insight(chart.insightId)).not.toHaveProperty("newChart");
+    // Nor is its still-empty insight handed out as a reusable draft.
+    const draft = await as("u2").mutation(api.app.commitBatch, {
+      commands: [
+        cmd("GetOrCreateInsightDraft", {
+          id: uuid(),
+          name: "D",
+          source: { sourceType: "dataTable", sourceId: report.tableId },
+        }),
+      ],
+    });
+    const { id: draftId } = (draft.results[0] as { value: { id: string } })
+      .value;
+    expect(draftId).toEqual(expect.any(String));
+    expect(draftId).not.toBe(chart.insightId);
   });
 
   it("creates nothing it cannot mark, and nothing but an insight", async () => {
