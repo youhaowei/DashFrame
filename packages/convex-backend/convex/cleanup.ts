@@ -1,5 +1,6 @@
 import { paginationOptsValidator } from "convex/server";
-import { ConvexError, v } from "convex/values";
+import type { Doc } from "./_generated/dataModel";
+import { ConvexError, getDocumentSize, v } from "convex/values";
 import {
   internalMutation,
   internalQuery,
@@ -66,14 +67,31 @@ async function tombstone(ctx: QueryCtx, workspaceId: string, r: Resource) {
     )
     .unique();
 }
+function cleanupJob(ctx: QueryCtx, workspaceId: string, r: Resource) {
+  return ctx.db
+    .query("cleanupJobs")
+    .withIndex("by_workspaceId_and_kind_and_resourceId", (q) =>
+      q
+        .eq("workspaceId", workspaceId)
+        .eq("kind", r.kind)
+        .eq("resourceId", r.resourceId),
+    )
+    .unique();
+}
 export async function assertResourcesWritable(
-  ctx: QueryCtx,
+  ctx: MutationCtx,
   workspaceId: string,
   value: unknown,
 ) {
-  for (const r of resources(value).values())
+  for (const r of resources(value).values()) {
     if (await tombstone(ctx, workspaceId, r))
       throw new Error("Resource has been retired for cleanup");
+    // Invalidate even when no cursor was visible at the start of this write:
+    // reading the job conflicts with a concurrent first page. A final claim
+    // also writes the tombstone, so a racing writer must retry or abort.
+    const job = await cleanupJob(ctx, workspaceId, r);
+    if (job?.scan) await ctx.db.patch(job._id, { scan: undefined });
+  }
 }
 export async function enqueueCleanup(
   ctx: MutationCtx,
@@ -82,15 +100,7 @@ export async function enqueueCleanup(
 ) {
   for (const r of new Map([...items].map((r) => [key(r), r])).values()) {
     if (await tombstone(ctx, workspaceId, r)) continue;
-    const existing = await ctx.db
-      .query("cleanupJobs")
-      .withIndex("by_workspaceId_and_kind_and_resourceId", (q) =>
-        q
-          .eq("workspaceId", workspaceId)
-          .eq("kind", r.kind)
-          .eq("resourceId", r.resourceId),
-      )
-      .unique();
+    const existing = await cleanupJob(ctx, workspaceId, r);
     if (!existing)
       await ctx.db.insert("cleanupJobs", {
         workspaceId,
@@ -126,6 +136,49 @@ export const WORKSPACE_REFERENCE_TABLES = [
 export type WorkspaceReferenceTable =
   (typeof WORKSPACE_REFERENCE_TABLES)[number];
 
+function referenceQuery(
+  ctx: QueryCtx,
+  workspaceId: string,
+  table: WorkspaceReferenceTable,
+) {
+  switch (table) {
+    case "draftChanges":
+      return ctx.db
+        .query(table)
+        .withIndex("by_workspaceId_and_draftId", (q) =>
+          q.eq("workspaceId", workspaceId),
+        );
+    case "draftLog":
+      return ctx.db
+        .query(table)
+        .withIndex("by_workspaceId_and_draftId_and_sequence", (q) =>
+          q.eq("workspaceId", workspaceId),
+        );
+    case "hostSettings":
+      return ctx.db
+        .query(table)
+        .withIndex("by_workspaceId_and_kind_and_id", (q) =>
+          q.eq("workspaceId", workspaceId),
+        );
+    case "connectorSetupSessions":
+      return ctx.db
+        .query(table)
+        .withIndex("by_workspaceId", (q) => q.eq("workspaceId", workspaceId));
+    case "hostBatches":
+      return ctx.db
+        .query(table)
+        .withIndex("by_workspaceId_and_status", (q) =>
+          q.eq("workspaceId", workspaceId).eq("status", "pending"),
+        );
+    default:
+      return ctx.db
+        .query(table)
+        .withIndex("by_workspaceId_and_id", (q) =>
+          q.eq("workspaceId", workspaceId),
+        );
+  }
+}
+
 export async function scanWorkspaceReferenceRows(
   ctx: QueryCtx,
   workspaceId: string,
@@ -140,79 +193,78 @@ export async function scanWorkspaceReferenceRows(
       throw new ConvexError({
         code: RESOURCE_REFERENCE_SCAN_CAP_CODE,
         table,
-        message: `resource reference scan cap exceeded for ${table}; cleanup outbox halted`,
+        message: `resource reference scan cap exceeded for ${table}; frame pruning deferred`,
       });
     scanned.push({ table, rows: transform(table, rows) });
   };
-  for (const table of artifactTables)
-    add(
-      table,
-      await ctx.db
-        .query(table)
-        .withIndex("by_workspaceId_and_id", (q) =>
-          q.eq("workspaceId", workspaceId),
-        )
-        .take(1001),
-    );
-  add(
-    "draftChanges",
-    await ctx.db
-      .query("draftChanges")
-      .withIndex("by_workspaceId_and_draftId", (q) =>
-        q.eq("workspaceId", workspaceId),
-      )
-      .take(1001),
-  );
-  add(
-    "draftLog",
-    await ctx.db
-      .query("draftLog")
-      .withIndex("by_workspaceId_and_draftId_and_sequence", (q) =>
-        q.eq("workspaceId", workspaceId),
-      )
-      .take(1001),
-  );
-  add(
-    "hostSettings",
-    await ctx.db
-      .query("hostSettings")
-      .withIndex("by_workspaceId_and_kind_and_id", (q) =>
-        q.eq("workspaceId", workspaceId),
-      )
-      .take(1001),
-  );
-  add(
-    "connectorSetupSessions",
-    await ctx.db
-      .query("connectorSetupSessions")
-      .withIndex("by_workspaceId", (q) => q.eq("workspaceId", workspaceId))
-      .take(1001),
-  );
-  const pending = await ctx.db
-    .query("hostBatches")
-    .withIndex("by_workspaceId_and_status", (q) =>
-      q.eq("workspaceId", workspaceId).eq("status", "pending"),
-    )
-    .take(1001);
-  add("hostBatches", pending);
+  for (const table of WORKSPACE_REFERENCE_TABLES)
+    add(table, await referenceQuery(ctx, workspaceId, table).take(1001));
   return scanned;
 }
 
-export async function referencedResources(ctx: QueryCtx, workspaceId: string) {
-  const found = new Map<string, Resource>();
-  const scanned = await scanWorkspaceReferenceRows(ctx, workspaceId);
-  for (const { rows } of scanned)
-    for (const [k, v] of resources(rows)) found.set(k, v);
-  const pending = scanned.find(({ table }) => table === "hostBatches")?.rows;
-  for (const batch of pending ?? []) {
-    if (!batch || typeof batch !== "object" || Array.isArray(batch))
-      throw new Error("Invalid pending host batch");
-    const refs = (batch as Record<string, unknown>).stagedRefs;
-    if (!Array.isArray(refs) || !refs.every((ref) => typeof ref === "string"))
-      throw new Error("Invalid staged SecretRef list");
-    for (const r of secretResources(refs)) found.set(key(r), r);
+function references(row: Doc<WorkspaceReferenceTable>, job: Resource) {
+  return (
+    resources(row).has(key(job)) ||
+    ("stagedRefs" in row &&
+      secretResources(row.stagedRefs).some((r) => key(r) === key(job)))
+  );
+}
+
+const PAGE_ROWS = 256;
+const PAGE_BYTES = 4 * 1024 * 1024;
+
+// Convex allows one paginate per transaction. Resume that table first, then
+// stream small tables within a shared budget so ordinary claims finish in one
+// call. On overflow restart just that table with native pagination next pass.
+async function canClaim(ctx: MutationCtx, job: Doc<"cleanupJobs">) {
+  const { workspaceId, scan } = job;
+  let start = 0;
+  if (scan) {
+    const index = WORKSPACE_REFERENCE_TABLES.findIndex((t) => t === scan.table);
+    const table = WORKSPACE_REFERENCE_TABLES[index];
+    if (!table) {
+      await ctx.db.patch(job._id, { scan: undefined });
+      return false;
+    }
+    const result = await referenceQuery(ctx, workspaceId, table).paginate({
+      cursor: scan.cursor,
+      numItems: scan.smallPage ? 3 : PAGE_ROWS,
+      maximumBytesRead: PAGE_BYTES,
+    });
+    if (result.page.some((row) => references(row, job))) {
+      await ctx.db.patch(job._id, { scan: undefined });
+      return false;
+    }
+    // Never advance over a possibly incomplete page. Three documents
+    // (at most 1 MiB each) fit below the byte budget even at maximum size.
+    if (result.pageStatus === "SplitRequired") {
+      await ctx.db.patch(job._id, { scan: { ...scan, smallPage: true } });
+      return false;
+    }
+    if (!result.isDone) {
+      await ctx.db.patch(job._id, {
+        scan: { table, cursor: result.continueCursor },
+      });
+      return false;
+    }
+    start = index + 1;
   }
-  return found;
+  let remaining = PAGE_ROWS;
+  let bytes = PAGE_BYTES;
+  for (const table of WORKSPACE_REFERENCE_TABLES.slice(start)) {
+    for await (const row of referenceQuery(ctx, workspaceId, table)) {
+      if (references(row, job)) {
+        if (scan) await ctx.db.patch(job._id, { scan: undefined });
+        return false;
+      }
+      bytes -= getDocumentSize(row);
+      if (--remaining === 0 || bytes <= 0) {
+        await ctx.db.patch(job._id, { scan: { table, cursor: null } });
+        return false;
+      }
+    }
+  }
+  return true;
 }
 export const listCleanup = internalQuery({
   args: { workspaceId: v.string(), paginationOpts: paginationOptsValidator },
@@ -254,15 +306,18 @@ export const claimCleanup = internalMutation({
     const { cleanupId, kind, resourceId } = row;
     if (row.state === "claimed")
       return { cleanupId, kind, resourceId, claimToken: row.claimToken! };
-    if ((await referencedResources(ctx, args.workspaceId)).has(key(row)))
-      return null;
+    if (!(await canClaim(ctx, row))) return null;
     const claimToken = crypto.randomUUID();
     await ctx.db.insert("resourceTombstones", {
       workspaceId: args.workspaceId,
       kind,
       resourceId,
     });
-    await ctx.db.patch(row._id, { state: "claimed", claimToken });
+    await ctx.db.patch(row._id, {
+      state: "claimed",
+      claimToken,
+      scan: undefined,
+    });
     return { cleanupId, kind, resourceId, claimToken };
   },
 });
