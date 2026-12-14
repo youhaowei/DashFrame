@@ -1,5 +1,5 @@
+import { hostedAccount } from "@/lib/project-scope";
 import { queryStatus } from "@/data/query-status";
-import { getRuntimeConfig } from "@/data/runtime";
 import { api } from "@dashframe/convex-backend/api";
 import { useQuery_experimental as useQuery } from "convex/react";
 import { createContext, useContext, useMemo, type ReactNode } from "react";
@@ -12,16 +12,6 @@ import {
   useShelfItems,
   type ShelfItemRef,
 } from "./shelf-store";
-
-/** The signed-in account on a hosted deployment; local mode has none. */
-function hostedAccount(): string | undefined {
-  try {
-    const config = getRuntimeConfig() as { subject?: unknown };
-    return typeof config.subject === "string" ? config.subject : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 const ShelfScopeContext = createContext<string | null>(null);
 

@@ -35,31 +35,38 @@ function tile(visualizationId: string, y = 0, height = 6): DashboardItem {
 }
 
 describe("resolveChartTabs", () => {
+  const all = () => true;
   it("always opens the chart named in the URL", () => {
-    expect(resolveChartTabs([{ id: "a" }], "b", new Set(["a", "b"]))).toEqual([
-      { id: "a" },
-      { id: "b" },
-    ]);
+    expect(
+      resolveChartTabs([{ id: "a" }], "b", new Set(["a", "b"]), all),
+    ).toEqual([{ id: "a" }, { id: "b" }]);
   });
 
   it("drops a saved chart that is gone, once the charts have loaded", () => {
     const stored = [{ id: "gone" }, { id: "kept" }];
-    expect(resolveChartTabs(stored, null, null)).toEqual(stored);
-    expect(resolveChartTabs(stored, "gone", new Set(["kept"]))).toEqual([
+    expect(resolveChartTabs(stored, null, null, all)).toEqual(stored);
+    expect(resolveChartTabs(stored, "gone", new Set(["kept"]), all)).toEqual([
       { id: "kept" },
     ]);
   });
 
   it("keeps a new chart, which has no saved chart yet", () => {
     const fresh = { id: "new-1", insightId: "insight-1" };
-    expect(resolveChartTabs([fresh], "new-1", new Set())).toEqual([fresh]);
+    expect(resolveChartTabs([fresh], "new-1", new Set(), all)).toEqual([fresh]);
+  });
+
+  it("hides a new chart this page cannot work on", () => {
+    const fresh = { id: "new-1", insightId: "insight-1" };
+    expect(resolveChartTabs([fresh], "new-1", new Set(), () => false)).toEqual(
+      [],
+    );
   });
 
   it("treats a new chart whose chart exists as landed, after a reload mid-landing", () => {
     const fresh = { id: "new-1", insightId: "insight-1" };
-    expect(resolveChartTabs([fresh], "new-1", new Set(["new-1"]))).toEqual([
-      { id: "new-1" },
-    ]);
+    expect(resolveChartTabs([fresh], "new-1", new Set(["new-1"]), all)).toEqual(
+      [{ id: "new-1" }],
+    );
   });
 });
 
@@ -68,7 +75,6 @@ describe("reconcileNewChartTab", () => {
   const loaded = {
     insightIds: new Set(["insight-1"]),
     visualizations: [] as { id: string; insightId: string }[],
-    creating: false,
     landing: false,
   };
 
@@ -84,21 +90,16 @@ describe("reconcileNewChartTab", () => {
     expect(
       reconcileNewChartTab(creating, { ...loaded, insightIds: null }),
     ).toBe("wait");
-    expect(
-      reconcileNewChartTab(creating, {
-        ...loaded,
-        insightIds: new Set(),
-        creating: true,
-      }),
-    ).toBe("wait");
   });
 
-  it("settles a create from whether the insight is listed", () => {
+  it("settles a create once its insight is listed, and never takes it for failed", () => {
     const creating = { ...tab, creating: true as const };
     expect(reconcileNewChartTab(creating, loaded)).toBe("created");
+    // Not listed yet: a create sent by a page that has since closed may
+    // still commit.
     expect(
       reconcileNewChartTab(creating, { ...loaded, insightIds: new Set() }),
-    ).toBe("remove");
+    ).toBe("wait");
   });
 
   it("discards a closed chart only when nothing is built on its insight", () => {

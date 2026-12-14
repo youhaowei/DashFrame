@@ -24,15 +24,20 @@ import {
   chartDiscards,
   disambiguateLabels,
   reconcileNewChartTab,
-  recoverUnfinishedCharts,
   reportBottom,
   resolveChartTabs,
-  startNewChartTab,
   tabAfterClose,
   useChartWrites,
   useReportChartTabs,
   type ChartTab,
 } from "@/lib/reports/chart-tabs";
+import {
+  ownsChart,
+  recoverUnfinishedCharts,
+  startNewChartTab,
+  useChartOwnership,
+} from "@/lib/reports/chart-ownership";
+import { useProjectScope } from "@/lib/project-scope";
 import { useWebMCPPageStore } from "@/lib/stores/webmcp-page-store";
 import { api } from "@dashframe/convex-backend/api";
 import {
@@ -155,6 +160,17 @@ export default function DashboardDetailContent({
   const markChartCreated = useReportChartTabs((state) => state.created);
   const landChartTab = useReportChartTabs((state) => state.land);
   const chartWrites = useChartWrites();
+  const ownership = useChartOwnership();
+  const scope = useProjectScope();
+  // A new chart is worked on only by the page that owns it, and only once its
+  // insight is listed or being created here; until then it stays out of the
+  // strip and nothing decides its fate.
+  const isActiveChart = useCallback(
+    (tab: ChartTab) =>
+      ownsChart(ownership, tab.id) &&
+      (!tab.creating || chartWrites.creating.has(tab.id)),
+    [chartWrites, ownership],
+  );
   const chartIds = useMemo(
     () =>
       visualizationsLoading
@@ -175,8 +191,9 @@ export default function DashboardDetailContent({
         storedChartTabs,
         chartId === closedChartId ? null : chartId,
         chartIds,
+        isActiveChart,
       ),
-    [storedChartTabs, chartId, chartIds, closedChartId],
+    [storedChartTabs, chartId, chartIds, closedChartId, isActiveChart],
   );
   const activeChartTab = chartTabs.find((tab) => tab.id === chartId) ?? null;
 
@@ -192,11 +209,20 @@ export default function DashboardDetailContent({
     if (storedChartTabs.some((tab) => tab.id === activeChartTab.id)) return;
     openChartTab(dashboardId, activeChartTab);
   }, [activeChartTab, dashboardId, openChartTab, storedChartTabs]);
+  // Restored new charts are not shown until this page knows they are its own.
+  const ownershipPending = ownership.mode === "pending";
   useEffect(() => {
-    if (!chartId || !chartIds || activeChartTab) return;
+    if (!chartId || !chartIds || activeChartTab || ownershipPending) return;
     if (chartId === closedChartId) return;
     selectChart(null);
-  }, [activeChartTab, chartId, chartIds, closedChartId, selectChart]);
+  }, [
+    activeChartTab,
+    chartId,
+    chartIds,
+    closedChartId,
+    ownershipPending,
+    selectChart,
+  ]);
 
   const editChart = useCallback(
     (visualizationId: string) => {
@@ -230,17 +256,28 @@ export default function DashboardDetailContent({
   );
 
   // New charts a closed browser or quit app left unfinished come back as
-  // tabs, so their work is not lost and their insight is not left unowned.
+  // tabs, so their work is not lost and their insight is not left unowned —
+  // once the report is known to be this project's and account's. A takeover
+  // that finishes after the page moved on is dropped.
+  const reportFound = dashboard !== undefined;
   useEffect(() => {
-    recoverUnfinishedCharts(dashboardId).catch((error: unknown) =>
-      console.error("Failed to recover unfinished charts", error),
+    if (!reportFound || !scope) return;
+    let current = true;
+    recoverUnfinishedCharts(dashboardId, scope, () => current).catch(
+      (error: unknown) =>
+        console.error("Failed to recover unfinished charts", error),
     );
-  }, [dashboardId]);
+    return () => {
+      current = false;
+    };
+  }, [dashboardId, reportFound, scope]);
 
   // Brings each new chart's tab in line with what the server has: a create
   // that finished or never happened, a landing a reload interrupted, a close
   // waiting to discard. Decides nothing from a list that has not loaded.
   useEffect(() => {
+    // Lists of another project or account say nothing about this report.
+    if (!reportFound) return;
     // A failed query is not an empty one: it decides nothing either.
     const insightIds =
       insightsLoading || insightsLoadError
@@ -249,10 +286,10 @@ export default function DashboardDetailContent({
     const loadedVisualizations =
       visualizationsLoading || visualizationsLoadError ? null : visualizations;
     for (const tab of storedChartTabs) {
+      if (!ownsChart(ownership, tab.id)) continue;
       const step = reconcileNewChartTab(tab, {
         insightIds,
         visualizations: loadedVisualizations,
-        creating: chartWrites.creating.has(tab.id),
         landing: chartWrites.landing.has(tab.id),
       });
       if (step === "created") {
@@ -294,6 +331,8 @@ export default function DashboardDetailContent({
     insightsLoading,
     landChartTab,
     markChartCreated,
+    ownership,
+    reportFound,
     setChartTabClosing,
     storedChartTabs,
     visualizations,
@@ -312,7 +351,7 @@ export default function DashboardDetailContent({
   const startNewChart = async (tableId: string, tableName: string) => {
     if (startingChartRef.current) return null;
     startingChartRef.current = true;
-    const tabId = await startNewChartTab(dashboardId, (insightId) =>
+    const tabId = await startNewChartTab(dashboardId, scope, (insightId) =>
       createChartInsight(tableId, tableName, insightId),
     ).finally(() => {
       startingChartRef.current = false;

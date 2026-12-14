@@ -15,7 +15,14 @@ import {
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 const {
   mockCommitBatch,
@@ -32,6 +39,8 @@ const {
   server: {
     visualizations: undefined as unknown[] | undefined,
     insights: undefined as unknown[] | undefined,
+    dashboards: [] as unknown[],
+    projectId: "project-1",
   },
 }));
 
@@ -81,7 +90,9 @@ const REPORT = {
 vi.mock("convex/react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("convex/react")>()),
   ...nativeQueryMocks((ref: { _path: string }) => {
-    if (ref._path === "listDashboards") return { data: [REPORT] };
+    if (ref._path === "listDashboards") return { data: server.dashboards };
+    if (ref._path === "projectInfo")
+      return { data: { projectId: server.projectId } };
     if (ref._path === "listVisualizations")
       return { data: server.visualizations };
     if (ref._path === "listInsights") return { data: server.insights };
@@ -160,10 +171,14 @@ import { PlatformProvider } from "@/lib/platform";
 import {
   chartCreating,
   chartLanding,
-  startNewChartTab,
   useChartWrites,
   useReportChartTabs,
 } from "@/lib/reports/chart-tabs";
+import {
+  chartOwnershipReady,
+  startNewChartTab,
+  useChartOwnership,
+} from "@/lib/reports/chart-ownership";
 import { installFakeLocks } from "@/test/fake-locks";
 import DashboardDetailContent from "./DashboardDetailContent";
 
@@ -259,6 +274,14 @@ beforeEach(() => {
   useChartWrites.setState({ creating: new Set(), landing: new Set() });
   server.visualizations = [REVENUE, ORDERS];
   server.insights = [];
+  server.dashboards = [REPORT];
+  server.projectId = "project-1";
+  useChartOwnership.setState({
+    mode: "session",
+    pageId: null,
+    owned: new Map(),
+    ready: Promise.resolve(),
+  });
   mockCommitBatch.mockResolvedValue(null);
 });
 
@@ -545,11 +568,21 @@ describe("DashboardDetailContent — chart tabs", () => {
     expect(chartCreating.isPending(storedTabs()[0]!.id)).toBe(false);
   });
 
-  it("drops a tab whose create a reload interrupted before it was sent", async () => {
-    withNewChart({ insightId: "never-created", creating: true });
-    render(<Page />);
+  it("keeps a tab whose create a reload interrupted out of sight until it is listed", async () => {
+    // The create may still commit: a missing insight is not a failed create.
+    withNewChart({ insightId: "late-insight", creating: true });
+    const { rerender } = render(<Page initialChart="new-chart" />);
+    await expectUrl("");
+    expect(tabLabels()).toEqual(["Weekly sales"]);
+    expect(storedTabs()).toEqual([
+      { id: "new-chart", insightId: "late-insight", creating: true },
+    ]);
 
-    await waitFor(() => expect(storedTabs()).toEqual([]));
+    server.insights = [{ id: "late-insight", name: "orders" }];
+    rerender(<Page />);
+    await waitFor(() =>
+      expect(tabLabels()).toEqual(["Weekly sales", "Untitled chart"]),
+    );
     expect(discards()).toHaveLength(0);
   });
 
@@ -564,39 +597,189 @@ describe("DashboardDetailContent — chart tabs", () => {
       ]),
     );
   });
+});
 
-  it("recovers a new chart from a session that ended, never from a live one", async () => {
-    const locks = installFakeLocks();
-    try {
-      // A page started a chart; it has an insight but no field or metric yet.
-      let insightId = "";
-      await startNewChartTab(REPORT_ID, async (id) => {
+/**
+ * One browser, several pages. Each page is a document: its own session
+ * storage and memory, sharing local storage and locks with the others.
+ */
+describe("DashboardDetailContent — new charts across pages", () => {
+  const SESSION_KEY = "dashframe:report-chart-tabs";
+  let locks: ReturnType<typeof installFakeLocks>;
+  beforeEach(() => {
+    locks = installFakeLocks();
+  });
+  afterEach(() => locks.uninstall());
+
+  interface BrowserPage {
+    session: string | null;
+    tabs: ReturnType<typeof useReportChartTabs.getState>["tabsByReport"];
+    ownership: ReturnType<typeof useChartOwnership.getState>;
+    writes: ReturnType<typeof useChartWrites.getState>;
+  }
+  /** Steps out of the current page, keeping it to come back to. */
+  const leave = (): BrowserPage => ({
+    session: sessionStorage.getItem(SESSION_KEY),
+    tabs: useReportChartTabs.getState().tabsByReport,
+    ownership: useChartOwnership.getState(),
+    writes: useChartWrites.getState(),
+  });
+  const enter = (page: BrowserPage) => {
+    sessionStorage.clear();
+    if (page.session) sessionStorage.setItem(SESSION_KEY, page.session);
+    useChartOwnership.setState(page.ownership);
+    useChartWrites.setState(page.writes);
+    useReportChartTabs.setState({ tabsByReport: page.tabs });
+  };
+  /**
+   * Opens a new document with `session` as its session storage: a reload's
+   * own, a duplicated tab's copy, or none for a new tab.
+   */
+  const openPage = async (session: string | null = null) => {
+    sessionStorage.clear();
+    if (session) sessionStorage.setItem(SESSION_KEY, session);
+    useChartOwnership.setState({
+      mode: "pending",
+      pageId: null,
+      owned: new Map(),
+      ready: null,
+    });
+    useChartWrites.setState({ creating: new Set(), landing: new Set() });
+    useReportChartTabs.setState({ tabsByReport: {} });
+    await useReportChartTabs.persist.rehydrate();
+    await act(() => chartOwnershipReady());
+  };
+  const closePage = (page: BrowserPage) =>
+    locks.release(`dashframe:page:${page.ownership.pageId}`);
+  /** Starts a chart whose insight is created and listed. */
+  const startChart = async () => {
+    let insightId = "";
+    const tabId = (await startNewChartTab(
+      REPORT_ID,
+      "project-1",
+      async (id) => {
         insightId = id;
         return true;
-      });
-      server.insights = [{ id: insightId, name: "orders" }];
-      // Another browser tab opens the report while that page is still open:
-      // the chart is not its to show, or to discard.
-      sessionStorage.clear();
-      useReportChartTabs.setState({ tabsByReport: {} });
-      const { unmount } = render(<Page />);
-      await act(async () => {});
-      expect(tabLabels()).toEqual(["Weekly sales"]);
-      unmount();
-
-      // The browser closes (or the app quits); the next session opens the
-      // report and finds the chart where it was left.
-      locks.releaseAll();
-      sessionStorage.clear();
-      useReportChartTabs.setState({ tabsByReport: {} });
-      render(<Page />);
-      await waitFor(() =>
-        expect(tabLabels()).toEqual(["Weekly sales", "Untitled chart"]),
-      );
-      expect(storedTabs()).toEqual([{ id: expect.any(String), insightId }]);
-      expect(discards()).toHaveLength(0);
-    } finally {
-      locks.uninstall();
+      },
+    ))!;
+    server.insights = [...(server.insights ?? []), { id: insightId }];
+    return { tabId, insightId };
+  };
+  /** Which page owns each new chart, as local storage records it. */
+  const owners = () => {
+    const found: Record<string, string> = {};
+    for (let index = 0; index < localStorage.length; index++) {
+      const key = localStorage.key(index)!;
+      if (!key.startsWith("dashframe:new-chart:")) continue;
+      const { owner } = JSON.parse(localStorage.getItem(key)!);
+      found[key.slice("dashframe:new-chart:".length)] = owner;
     }
+    return found;
+  };
+  const settle = () => act(async () => {});
+
+  it("never shares a chart with a duplicated tab, and keeps both tabs' charts", async () => {
+    await openPage();
+    const x = await startChart();
+    const a = leave();
+
+    // Duplicate Tab copies session storage, and with it A's new chart.
+    await openPage(a.session);
+    const { unmount } = render(<Page />);
+    await settle();
+    expect(tabLabels()).toEqual(["Weekly sales"]);
+    const y = await startChart();
+    const b = leave();
+    unmount();
+
+    enter(a);
+    act(() =>
+      useReportChartTabs.getState().setChartType(REPORT_ID, x.tabId, "line"),
+    );
+    expect(owners()).toEqual({
+      [x.tabId]: a.ownership.pageId,
+      [y.tabId]: b.ownership.pageId,
+    });
+  });
+
+  it("gives a chart taken over while its page reloaded back to no one", async () => {
+    await openPage();
+    const x = await startChart();
+    const a = leave();
+    // A reloads on another route; before it is back, B takes the chart over.
+    closePage(a);
+    await openPage();
+    const first = render(<Page />);
+    await waitFor(() =>
+      expect(tabLabels()).toEqual(["Weekly sales", "Untitled chart"]),
+    );
+    const b = leave();
+    first.unmount();
+
+    // A's reload comes back to the report, the chart still in its session.
+    await openPage(a.session);
+    render(<Page initialChart={x.tabId} />);
+    await expectUrl("");
+    expect(tabLabels()).toEqual(["Weekly sales"]);
+    expect(owners()).toEqual({ [x.tabId]: b.ownership.pageId });
+    expect(discards()).toHaveLength(0);
+  });
+
+  it("takes over only within the chart's own project, once its report is there", async () => {
+    await openPage();
+    const x = await startChart();
+    const a = leave();
+    closePage(a);
+
+    // Another project opens an old link to the report: it has no such report.
+    await openPage();
+    server.projectId = "project-2";
+    server.dashboards = [];
+    server.insights = [];
+    const other = render(<Page initialChart={x.tabId} />);
+    await settle();
+    other.unmount();
+    // Nor does a report with that id make the chart another project's.
+    server.dashboards = [REPORT];
+    server.insights = [{ id: x.insightId }];
+    const same = render(<Page />);
+    await settle();
+    expect(tabLabels()).toEqual(["Weekly sales"]);
+    same.unmount();
+    expect(owners()).toEqual({ [x.tabId]: a.ownership.pageId });
+
+    server.projectId = "project-1";
+    render(<Page />);
+    await waitFor(() =>
+      expect(tabLabels()).toEqual(["Weekly sales", "Untitled chart"]),
+    );
+    expect(discards()).toHaveLength(0);
+  });
+
+  it("waits for a create sent by a page that closed, rather than dropping it", async () => {
+    await openPage();
+    let insightId = "";
+    void startNewChartTab(REPORT_ID, "project-1", (id) => {
+      insightId = id;
+      return new Promise(() => {});
+    });
+    await settle();
+    const a = leave();
+    closePage(a);
+
+    // The next page lists no such insight yet: the create may still land.
+    await openPage();
+    const { rerender } = render(<Page />);
+    await settle();
+    expect(tabLabels()).toEqual(["Weekly sales"]);
+    const [tabId] = Object.keys(owners());
+    expect(owners()).toEqual({ [tabId!]: leave().ownership.pageId });
+
+    server.insights = [{ id: insightId }];
+    rerender(<Page />);
+    await waitFor(() =>
+      expect(tabLabels()).toEqual(["Weekly sales", "Untitled chart"]),
+    );
+    expect(discards()).toHaveLength(0);
   });
 });

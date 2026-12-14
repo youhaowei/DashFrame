@@ -1,7 +1,7 @@
 /**
  * An exclusive-only stand-in for the Web Locks API, which jsdom lacks. Every
- * page of a browser shares one lock manager; `releaseAll` is every page
- * closing at once, which lets go of the locks they held.
+ * page of a browser shares one lock manager; `release` is the page holding a
+ * lock closing, and `releaseAll` every page closing at once.
  */
 export function installFakeLocks() {
   /** Each held lock's release, which settles its `request`. */
@@ -13,7 +13,10 @@ export function installFakeLocks() {
     const released = new Promise<undefined>((resolve) => {
       release = () => resolve(undefined);
     });
-    held.set(name, release);
+    held.set(name, () => {
+      held.delete(name);
+      release();
+    });
     try {
       return await Promise.race([Promise.resolve().then(callback), released]);
     } finally {
@@ -43,6 +46,8 @@ export function installFakeLocks() {
   });
 
   return {
+    /** The page that held `name` closes. */
+    release: (name: string) => held.get(name)?.(),
     releaseAll: () => {
       for (const release of Array.from(held.values())) release();
       queues.clear();
