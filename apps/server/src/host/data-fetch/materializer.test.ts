@@ -9,6 +9,7 @@ import {
   type PublishMaterialization,
   type SourceGeneration,
 } from "./materializer";
+import { createDashboardRefresh, refreshEmbeddedTables } from "./embed-refresh";
 import { stubQueryEngine } from "../query-engine.fixture";
 import { trustedPublishedSourceGenerations } from "./published-source-error";
 import { DEFAULT_TRANSFER_LIMITS } from "./transfer";
@@ -224,6 +225,68 @@ describe("immutable Insight materializer", () => {
     ).rejects.toThrow("SOURCE_NOT_REFRESHABLE");
     expect(h.storage.save).not.toHaveBeenCalled();
     expect(h.publish).not.toHaveBeenCalled();
+  });
+
+  it("shares only overlapping dashboard refreshes and survives one viewer leaving", async () => {
+    const h = harness();
+    const refresh = createDashboardRefresh(({ target, insight }) =>
+      h.materialize(target, insight),
+    );
+    const first = new AbortController();
+    const run = (id: string, signal?: AbortSignal) =>
+      refresh(id, { requestSignal: signal } as HostContext, ["base"]);
+    const left = run("report", first.signal);
+    const second = run("report", new AbortController().signal);
+    const other = run("other");
+    first.abort();
+    await expect(left).rejects.toMatchObject({ name: "AbortError" });
+    expect((await second).refreshed).toBe(1);
+    expect((await other).refreshed).toBe(1);
+    expect(h.publish).toHaveBeenCalledTimes(2);
+    await run("report");
+    expect(h.publish).toHaveBeenCalledTimes(3);
+  });
+
+  it("publishes all six mapped tables once or leaves every previous frame in place", async () => {
+    const ids = ["one", "two", "three", "four", "five", "six"];
+    let failure: "fetch" | "schema" | undefined;
+    const h = harness({
+      resolveSource: async (_ctx, id) => {
+        const generation = source(id);
+        if (id === "six") {
+          if (failure === "fetch") throw new Error("unavailable");
+          if (failure === "schema") generation.fields = [];
+        }
+        generation.provenance.connectorKind = "rest";
+        return generation;
+      },
+    });
+    const run = () =>
+      refreshEmbeddedTables(
+        ({ target, insight }) => h.materialize(target, insight),
+        {} as HostContext,
+        ids,
+      );
+    for (failure of ["fetch", "schema"] as const) {
+      expect(await run()).toEqual({
+        refreshed: 0,
+        tables: ids.map((tableId) => ({
+          tableId,
+          status: tableId === "six" ? "failed" : "unchanged",
+        })),
+      });
+      expect(h.publish).not.toHaveBeenCalled();
+      expect(h.storage.save).not.toHaveBeenCalled();
+    }
+    failure = undefined;
+    expect(await run()).toEqual({
+      refreshed: 6,
+      tables: ids.map((tableId) => ({ tableId, status: "refreshed" })),
+    });
+    expect(h.publish).toHaveBeenCalledTimes(1);
+    expect(
+      h.publish.mock.calls[0]![1].sources.map((item) => item.source.table.id),
+    ).toEqual(ids);
   });
 
   it("refreshes one source without creating an unused result frame", async () => {

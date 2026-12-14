@@ -946,6 +946,16 @@ export const publishMaterialization = internalMutation({
         table.table !== binding.table
       )
         throw new Error("SOURCE_BINDING_CHANGED");
+      // REST validated the schema of the captured generation. A same-name
+      // replacement can change both fields and frame while the GET is in flight.
+      if (
+        source.provenance.connectorKind === "rest" &&
+        binding.expectedDataFrameId !== (table.dataFrameId ?? null)
+      )
+        throw new ConvexError({
+          code: "REST_GENERATION_CHANGED",
+          tableId: binding.id,
+        });
       await putFrame(ctx, args.workspaceId, {
         id: frame.id,
         fieldIds: frame.fieldIds,
@@ -965,6 +975,7 @@ export const publishMaterialization = internalMutation({
       await ctx.db.patch(table._id, {
         dataFrameId: frame.id,
         lastFetchedAt: fetchedAt,
+        ...(target.kind === "refresh" ? { refreshRevision: frame.id } : {}),
         revision: table.revision + 1,
         updatedAt: Date.now(),
       });
@@ -976,7 +987,7 @@ export const publishMaterialization = internalMutation({
         table.dataFrameId ?? null,
       );
     }
-    if (target.kind !== "transient") {
+    if (target.kind !== "transient" && target.kind !== "refresh") {
       if (target.kind === "saved") {
         if (!(await find(ctx, args.workspaceId, "insights", target.insightId)))
           throw new Error("Insight unavailable");

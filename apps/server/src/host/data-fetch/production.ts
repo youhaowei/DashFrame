@@ -166,7 +166,14 @@ export function createProductionFetchExecutor(): LiveFetchExecutor {
     tableName: frameTableName,
   });
   return async ({ context, insight, target }) =>
-    materializer.materialize({ ctx: context, insight, target });
+    materializer.materialize({
+      ctx:
+        target.kind === "refresh"
+          ? context
+          : { ...context, fetchRestTable: undefined },
+      insight,
+      target,
+    });
 }
 
 export async function productionMaterializationScope(
@@ -360,8 +367,25 @@ async function resolveProductionSource(
   signal?: AbortSignal,
   batchBytes?: number,
   preferPublished = false,
+  restOnly = false,
 ): Promise<SourceGeneration> {
   const binding = await resolveSourceBinding(ctx, tableId);
+  const rest =
+    binding.connectorKind === "local"
+      ? await ctx.fetchRestTable?.(tableId, signal)
+      : undefined;
+  if (rest)
+    return {
+      table: binding.table as never,
+      fields: rest.fields,
+      arrow: new Uint8Array(rest.arrowBuffer),
+      rowCount: rest.rowCount,
+      provenance: {
+        connectorKind: "rest",
+        bindingVersion: binding.sourceBindingVersion,
+      },
+    };
+  if (restOnly) throw new Error("SOURCE_NOT_REFRESHABLE");
   if (preferPublished && binding.table.dataFrameId) {
     return {
       table: binding.table as never,

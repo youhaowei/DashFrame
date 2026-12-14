@@ -47,9 +47,18 @@ export type MaterializationTarget =
    * receives its frame id and the caller may remove the frame once read.
    */
   | { kind: "ephemeral"; exclusive?: true }
-  | { kind: "refresh" }
+  | { kind: "refresh"; restTableIds?: readonly UUID[] }
   | { kind: "transient" }
   | { kind: "saved"; insightId: UUID };
+
+export class TableRefreshError extends Error {
+  constructor(
+    readonly tableId: UUID,
+    cause: unknown,
+  ) {
+    super("TABLE_REFRESH_FAILED", { cause });
+  }
+}
 
 export type SourceGeneration = {
   table: DataTable;
@@ -123,6 +132,7 @@ export interface InsightMaterializerDependencies {
     signal?: AbortSignal,
     batchBytes?: number,
     preferPublished?: boolean,
+    restOnly?: boolean,
   ): Promise<SourceGeneration>;
   resolveInsight(
     ctx: HostContext,
@@ -346,7 +356,10 @@ export function createInsightMaterializer(
 
   return {
     materialize(args) {
-      if (args.target.kind === "ephemeral" && args.target.exclusive)
+      if (
+        (args.target.kind === "ephemeral" && args.target.exclusive) ||
+        (args.target.kind === "refresh" && args.target.restTableIds)
+      )
         return start("", args, false);
       const scope = dependencies.coalescingScope(
         args.ctx,
@@ -358,6 +371,29 @@ export function createInsightMaterializer(
         : scope.then((key) => start(key, args));
     },
   };
+}
+
+function refreshReceipt(
+  sources: PublishMaterialization["sources"],
+  expectedCount: number,
+) {
+  // A refresh creates no separate result frame. Use the first generation
+  // as the receipt for the single publication of all sources.
+  const first = sources[0];
+  if (!first || sources.length !== expectedCount)
+    throw new Error("TARGET_NOT_READY");
+  return first;
+}
+
+function sourceGenerations(
+  sources: PublishMaterialization["sources"],
+  fetchedAt: number,
+) {
+  return sources.map(({ source, frame }) => ({
+    tableId: source.table.id,
+    dataFrameId: frame.id,
+    lastFetchedAt: fetchedAt,
+  }));
 }
 
 async function materializeOnce(
@@ -378,12 +414,16 @@ async function materializeOnce(
 
   const created: Array<{ id: UUID; registered: boolean }> = [];
   let publicationAttempted = false;
+  const batch =
+    args.target.kind === "refresh" ? args.target.restTableIds : undefined;
+  let activeTable: UUID | undefined;
   try {
-    const tableIds = referencedTableIds(args.insight);
+    const tableIds = batch ?? referencedTableIds(args.insight);
     const sources: SourceGeneration[] = [];
     // An upstream Insight can itself materialize data. Resolve sequentially
     // so a failed source never leaves a sibling materialization running.
-    for (const tableId of tableIds)
+    for (const tableId of tableIds) {
+      activeTable = tableId;
       sources.push(
         await resolveMaterializationSource(
           dependencies,
@@ -396,7 +436,9 @@ async function materializeOnce(
           preferPublishedSources,
         ),
       );
+    }
     for (const source of sources) {
+      activeTable = source.table.id;
       assertSourceSchema(source);
       // Connector discovery may regenerate Field ids on every request. The
       // persisted DataTable schema owns stable identity; once structure is
@@ -408,6 +450,7 @@ async function materializeOnce(
     const pendingSources: PublishMaterialization["sources"] = [];
     const tables = new Map<UUID, DataTable>();
     for (const source of sources) {
+      activeTable = source.table.id;
       if (source.existingFrameId) {
         assertPersistedSourceRefreshable(args.target);
         await registerStoredFrame(
@@ -444,10 +487,9 @@ async function materializeOnce(
       tables.set(source.table.id, { ...source.table, dataFrameId: frameId });
     }
 
+    activeTable = undefined;
     if (args.target.kind === "refresh") {
-      const refreshed = pendingSources[0];
-      if (!refreshed || pendingSources.length !== 1)
-        throw new Error("TARGET_NOT_READY");
+      const refreshed = refreshReceipt(pendingSources, batch?.length ?? 1);
       const fetchedAt = dependencies.now();
       const definitionFingerprint = dependencies.fingerprint({
         insight: args.insight,
@@ -463,12 +505,9 @@ async function materializeOnce(
         provenance: refreshed.source.provenance,
         fetchedAt,
       });
-      const sourceGeneration = {
-        tableId: refreshed.source.table.id,
-        dataFrameId: refreshed.frame.id,
-        lastFetchedAt: fetchedAt,
-      };
-      publishedSourceGenerations.push(sourceGeneration);
+      publishedSourceGenerations.push(
+        ...sourceGenerations(pendingSources, fetchedAt),
+      );
       return {
         status: "ready",
         dataFrameId: refreshed.frame.id,
@@ -536,11 +575,7 @@ async function materializeOnce(
       fetchedAt,
     });
     publishedSourceGenerations.push(
-      ...pendingSources.map(({ source, frame }) => ({
-        tableId: source.table.id,
-        dataFrameId: frame.id,
-        lastFetchedAt: fetchedAt,
-      })),
+      ...sourceGenerations(pendingSources, fetchedAt),
     );
     if (args.target.kind === "transient") {
       transientResults.push({ id: result.id, registered: true });
@@ -568,7 +603,9 @@ async function materializeOnce(
       created,
       transientResults,
       publicationAttempted,
+      error,
     );
+    if (batch && activeTable) throw new TableRefreshError(activeTable, error);
     throw withPublishedSourceGenerations(error, publishedSourceGenerations);
   }
 }
@@ -581,8 +618,10 @@ async function cleanupFailedMaterialization(
   created: Array<{ id: UUID; registered: boolean }>,
   transientResults: Array<{ id: UUID; registered: boolean }>,
   publicationAttempted: boolean,
+  error: unknown,
 ): Promise<void> {
-  if (!publicationAttempted)
+  // A table-generation conflict definitively rejected the entire transaction.
+  if (!publicationAttempted || error instanceof TableRefreshError)
     await cleanupNewFrames(storage, runtime, dependencies, created);
   if (target.kind === "transient") return;
   await cleanupNewFrames(storage, runtime, dependencies, transientResults);
@@ -613,6 +652,7 @@ async function resolveMaterializationSource(
       transfer.signal,
       transfer.limits.batchBytes,
       preferPublishedSources,
+      args.target.kind === "refresh" && !!args.target.restTableIds,
     );
   if (ancestry.includes(tableId) || ancestry.length >= 16)
     throw new Error("TARGET_NOT_READY");

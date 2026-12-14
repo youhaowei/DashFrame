@@ -19,6 +19,7 @@ export const publicationMetadata = v.object({
         table: v.object({
           id: v.string(),
           dataSourceId: v.string(),
+          expectedDataFrameId: v.optional(v.union(v.string(), v.null())),
           table: v.string(),
           name: v.string(),
         }),
@@ -30,6 +31,7 @@ export const publicationMetadata = v.object({
   target: v.union(
     v.object({ kind: v.literal("ephemeral") }),
     v.object({ kind: v.literal("transient") }),
+    v.object({ kind: v.literal("refresh") }),
     v.object({ kind: v.literal("saved"), insightId: v.string() }),
   ),
   result: frame,

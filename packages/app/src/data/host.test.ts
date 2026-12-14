@@ -8,6 +8,7 @@ vi.mock("./runtime", () => ({
   getRuntimeConfig: () => ({
     url: "http://127.0.0.1:4000",
     token: "host-token",
+    scheduleInsight: <T>(run: () => Promise<T>) => run(),
     onAccessInvalidated,
   }),
   hostHeaders: () => ({ Authorization: "Bearer host-token" }),
@@ -17,6 +18,7 @@ import { requestHost, HostOperationError } from "./host";
 describe("host resource transport", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
     onAccessInvalidated.mockClear();
   });
 
@@ -41,6 +43,34 @@ describe("host resource transport", () => {
         body: JSON.stringify({ sessionId: "setup-1" }),
       }),
     );
+  });
+
+  it("interrupts a scheduled Insight even if only the response body stalls", async () => {
+    const deadline = new AbortController();
+    vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(deadline.signal);
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockImplementationOnce(
+        async (_url, init) =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                init?.signal?.addEventListener("abort", () =>
+                  controller.error(new Error("deadline")),
+                );
+              },
+            }),
+          ),
+      )
+      .mockResolvedValueOnce(Response.json({ status: "ready" }));
+    vi.stubGlobal("fetch", fetch);
+    const first = requestHost("runInsight", { insightId: "one" });
+    await Promise.resolve();
+    deadline.abort();
+    await expect(first).rejects.toMatchObject({ code: "HOST_UNREACHABLE" });
+    await expect(
+      requestHost("runInsight", { insightId: "two" }),
+    ).resolves.toMatchObject({ status: "ready" });
   });
 
   it("surfaces authorization failures instead of treating error payloads as data", async () => {

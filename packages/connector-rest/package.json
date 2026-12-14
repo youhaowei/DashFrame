@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@dashframe/engine": "workspace:*",
+    "@dashframe/json": "workspace:*",
     "@wystack/secret-vault": "workspace:*",
     "apache-arrow": "^21.1.0",
     "ipaddr.js": "2.4.0"

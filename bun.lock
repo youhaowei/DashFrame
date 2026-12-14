@@ -101,6 +101,7 @@
         "@dashframe/connector-ga4": "workspace:*",
         "@dashframe/connector-notion": "workspace:*",
         "@dashframe/connector-postgres": "workspace:*",
+        "@dashframe/connector-rest": "workspace:*",
         "@dashframe/convex-backend": "workspace:*",
         "@dashframe/convex-local": "workspace:*",
         "@dashframe/csv": "workspace:*",
@@ -556,6 +557,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@dashframe/engine": "workspace:*",
+        "@dashframe/json": "workspace:*",
         "@wystack/secret-vault": "workspace:*",
         "apache-arrow": "^21.1.0",
         "ipaddr.js": "2.4.0",

@@ -223,6 +223,37 @@ it("rejects changed source binding dataSourceId without publishing partial frame
     }),
   ).toBeNull();
 });
+it("rolls back a refresh on a later binding mismatch and invalidates every table on success", async () => {
+  const original = await fixture();
+  const second = await fixture();
+  const sources = [...original.sources, ...second.sources];
+  const readTables = () =>
+    Promise.all(
+      sources.map(({ source }) =>
+        user().query(api.app.getDataTable, { id: source.table.id }),
+      ),
+    );
+  const batch = {
+    ...original,
+    sources,
+    target: { kind: "refresh" as const },
+    result: sources[0]!.frame,
+  };
+  await publish(batch);
+  const before = await readTables();
+  for (const item of sources) item.frame.id = crypto.randomUUID();
+  sources[1]!.source.table.table = "wrong.csv";
+  await expect(publish(batch)).rejects.toThrow("SOURCE_BINDING_CHANGED");
+  expect(await readTables()).toEqual(before);
+  sources[1]!.source.table.table = "t.csv";
+  await publish(batch);
+  expect(await readTables()).toMatchObject(
+    sources.map(({ frame }) => ({
+      dataFrameId: frame.id,
+      refreshRevision: frame.id,
+    })),
+  );
+});
 it("publishes transient sources without retaining their intermediate result", async () => {
   const original = await fixture(),
     value = { ...original, target: { kind: "transient" as const } };

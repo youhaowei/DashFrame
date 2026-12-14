@@ -4,7 +4,8 @@ import type { PublicationMetadata } from "@dashframe/convex-backend/model";
 import type { UUID } from "@dashframe/types";
 
 import type { HostContext } from "../context";
-import type { PublishMaterialization } from "./materializer";
+import { TableRefreshError, type PublishMaterialization } from "./materializer";
+import { publicationErrorData } from "../metadata";
 
 /** A missing acknowledgement cannot distinguish rejection from a later commit. */
 export class PublicationOutcomeUnknownError extends Error {
@@ -45,6 +46,19 @@ export async function publishWithConfirmation(
   }
 }
 
+function publicationTarget({
+  target,
+  provenance,
+}: PublishMaterialization): PublicationMetadata["target"] {
+  if (target.kind === "saved")
+    return { kind: "saved", insightId: target.insightId };
+  if (target.kind === "refresh")
+    return {
+      kind: provenance.connectorKind === "rest" ? "refresh" : "transient",
+    };
+  return { kind: target.kind };
+}
+
 /** Publish after every generation is saved; preserve all old frame handles. */
 export async function publishMaterialization(
   ctx: HostContext,
@@ -65,15 +79,7 @@ export async function publishMaterialization(
     bindingVersion: provenance.bindingVersion,
   });
   const request: PublicationMetadata = {
-    target:
-      value.target.kind === "saved"
-        ? { kind: "saved", insightId: value.target.insightId }
-        : {
-            kind:
-              value.target.kind === "refresh"
-                ? ("transient" as const)
-                : value.target.kind,
-          },
+    target: publicationTarget(value),
     sources: value.sources.map(({ source, frame }) => ({
       source: {
         table: {
@@ -81,6 +87,9 @@ export async function publishMaterialization(
           dataSourceId: source.table.dataSourceId,
           table: source.table.table,
           name: source.table.name,
+          ...(source.provenance.connectorKind === "rest"
+            ? { expectedDataFrameId: source.table.dataFrameId ?? null }
+            : {}),
         },
         provenance: provenanceMetadata(source.provenance),
       },
@@ -95,7 +104,20 @@ export async function publishMaterialization(
     ctx.metadata,
     `materialize:${value.result.id}`,
     request,
-    () => ctx.metadata.publishMaterialization(request),
+    async () => {
+      try {
+        await ctx.metadata.publishMaterialization(request);
+      } catch (error) {
+        const failure = publicationErrorData(error);
+        if (
+          failure?.code === "REST_GENERATION_CHANGED" &&
+          typeof failure.tableId === "string"
+        )
+          throw new TableRefreshError(failure.tableId, error);
+        throw error;
+      }
+    },
+    (error) => error instanceof TableRefreshError,
   );
   // Publication can prune generations and enqueue their frame handles. Drain
   // that durable outbox while this workspace is active instead of waiting for

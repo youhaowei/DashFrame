@@ -6,6 +6,7 @@
  * PostHog host. Two more pin sources the policy must not allow again.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { applyEmbedHeaders, embedOrigins } from "./embed-headers";
 import { getSecurityHeaders } from "./security-headers";
 
 describe("Security Headers", () => {
@@ -143,4 +144,35 @@ describe("Security Headers", () => {
       expect(cspHeader?.value).toContain("https://custom.posthog.example.com");
     });
   });
+});
+
+it("relaxes only exact report documents and rejects unsafe ancestor inputs", () => {
+  const path = "/embed/dashboards/00000000-0000-4000-8000-000000000000";
+  const origin = "https://hub.example.test:4320";
+  const headers = new Headers();
+  for (const { key, value } of getSecurityHeaders()) headers.set(key, value);
+  const original = headers.get("Content-Security-Policy")!;
+  const local = new Headers(headers);
+  applyEmbedHeaders(local, path, [origin], "http://127.0.0.1:4000");
+  expect(local.get("Content-Security-Policy")).not.toContain(
+    "upgrade-insecure-requests",
+  );
+  for (const invalid of [
+    "*",
+    "https://*.example.test",
+    origin + "/path",
+    origin + "; script-src *",
+    origin + ",",
+  ])
+    expect(() => embedOrigins(invalid)).toThrow();
+  applyEmbedHeaders(headers, path, embedOrigins());
+  for (const other of ["/", path + "/edit", "/dashboards", path + ".js"])
+    applyEmbedHeaders(headers, other, [origin]);
+  expect(headers.get("X-Frame-Options")).toBe("DENY");
+  expect(headers.get("Content-Security-Policy")).toBe(original);
+  applyEmbedHeaders(headers, path, embedOrigins(origin));
+  expect(headers.has("X-Frame-Options")).toBe(false);
+  expect(headers.get("Content-Security-Policy")).toBe(
+    original.replace("frame-ancestors 'none'", "frame-ancestors " + origin),
+  );
 });

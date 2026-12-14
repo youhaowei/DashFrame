@@ -29,6 +29,21 @@ export async function requestHost<K extends HostOperationName>(
   args: HostOperationArgs<K>,
 ): Promise<HostOperationResult<K>> {
   const config = getRuntimeConfig();
+  if (operation === "runInsight" && config.scheduleInsight)
+    return config.scheduleInsight(() =>
+      // Start the deadline when the tile reaches the front of the queue.
+      // The fetch signal also interrupts a stalled response.text() read.
+      sendHostRequest(config, operation, args, AbortSignal.timeout(130_000)),
+    );
+  return sendHostRequest(config, operation, args);
+}
+
+async function sendHostRequest<K extends HostOperationName>(
+  config: ReturnType<typeof getRuntimeConfig>,
+  operation: K,
+  args: HostOperationArgs<K>,
+  signal?: AbortSignal,
+): Promise<HostOperationResult<K>> {
   let operationId: string | undefined;
   if (operation === "commitBatch") {
     operationId =
@@ -44,6 +59,7 @@ export async function requestHost<K extends HostOperationName>(
       headers: { ...hostHeaders(config), "Content-Type": "application/json" },
       body: JSON.stringify(payload),
       credentials: "same-origin",
+      signal,
     },
     operationId,
     config.onAccessInvalidated,

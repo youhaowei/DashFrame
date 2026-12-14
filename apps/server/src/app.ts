@@ -1,4 +1,7 @@
 /** Native host + local Convex composition, shared by desktop and standalone web. */
+import type { standaloneEmbed } from "./standalone-embed";
+import { createStaticWebSurface } from "./host/web-surface";
+import { applyEmbedHeaders } from "../../web/lib/embed-headers";
 import { MAX_LOCAL_ARROW_BYTES } from "@dashframe/types";
 import type { DataFrameStorage, QueryEngine } from "@dashframe/engine";
 import { createArrowDataPath } from "@dashframe/engine-server/arrow-data-path";
@@ -19,6 +22,9 @@ import { fileURLToPath } from "node:url";
 import type { Socket } from "node:net";
 import { createConvexIdentity } from "./convex-identity";
 import { createHostAuthenticator } from "./host/auth";
+import type { HostContext } from "./host/context";
+import { createDashboardRefresh } from "./host/data-fetch/embed-refresh";
+import { createProductionFetchExecutor } from "./host/data-fetch/production";
 import { createHostMetadata } from "./host/convex-metadata";
 import { createApplicationOperations } from "./host/dispatch";
 import { hostOperationByName } from "./host/registry";
@@ -52,6 +58,8 @@ type CorsOrigin =
 export interface DashframeServerOptions {
   project: Pick<LocalProjectHandle, "dir" | "workspaceId" | "name">;
   dataFrameStorage?: DataFrameStorage;
+  standalone?: ReturnType<typeof standaloneEmbed>;
+  web?: { root: string; origins: readonly string[] };
   hostname?: string;
   port?: number;
   authToken?: string;
@@ -114,6 +122,7 @@ export interface DashframeServer {
 export async function createDashframeServer(
   options: DashframeServerOptions,
 ): Promise<DashframeServer> {
+  const serveWeb = await loadStandaloneWeb(options.web);
   const hostname = options.hostname ?? "127.0.0.1";
   // Validate before anything starts: a bad origin must not surface as a
   // client that cannot reach Convex after the server is already up.
@@ -203,20 +212,24 @@ export async function createDashframeServer(
     });
     await cleanup.recoverPendingBatches();
     await cleanup.run();
+    const createContext = (
+      principal: HostContext["principal"],
+    ): HostContext => ({
+      principal,
+      fetchRestTable: options.standalone?.fetchTable,
+      metadata,
+      cleanupResources: () => cleanup!.run(),
+      vault: options.vault,
+      accessCredentials: options.accessCredentials,
+      getServerEndpoint: () => serverState.endpoint,
+      dataFrameStorage: options.dataFrameStorage,
+      dataPlaneRuntime: native?.engine,
+      googleOAuth: options.googleOAuth ?? readOptionalGoogleOAuthConfig(),
+    });
     const application = createApplicationOperations({
       convexUrl: convex.url,
       identity,
-      context: (principal) => ({
-        principal,
-        metadata,
-        cleanupResources: () => cleanup!.run(),
-        vault: options.vault,
-        accessCredentials: options.accessCredentials,
-        getServerEndpoint: () => serverState.endpoint,
-        dataFrameStorage: options.dataFrameStorage,
-        dataPlaneRuntime: native?.engine,
-        googleOAuth: options.googleOAuth ?? readOptionalGoogleOAuthConfig(),
-      }),
+      context: createContext,
     });
     // Callback and resume requests carry no caller credential. Bind the local
     // server-owned identity at the mount; hosted passes its admitted bound app.
@@ -391,8 +404,13 @@ export async function createDashframeServer(
     app.get("/api/connectors/setup/:sessionId/resume", (c) =>
       handleConnectorSetupResume(c, connectorCallbackApplication),
     );
-    app.get("/", (c) =>
-      handleConnectorResumeLanding(c, connectorCallbackApplication),
+    mountStandaloneRoutes(
+      app,
+      options,
+      serveWeb,
+      authenticate,
+      createContext,
+      connectorCallbackApplication,
     );
     await sweepConnectorSetup(metadata.connectorSetup, new Date(), 0);
     const { server, port } = await new Promise<{
@@ -437,4 +455,55 @@ export async function createDashframeServer(
 /** initializeProject is idempotent; a freshly deployed backend may briefly throttle it. */
 async function initializeProject(run: () => Promise<unknown>): Promise<void> {
   await retryConvexMutation(run);
+}
+
+async function loadStandaloneWeb(web: DashframeServerOptions["web"]) {
+  return web ? createStaticWebSurface(web.root) : undefined;
+}
+
+function mountStandaloneRoutes(
+  app: Hono,
+  { standalone, web, publicOrigin }: DashframeServerOptions,
+  serveWeb: Awaited<ReturnType<typeof createStaticWebSurface>> | undefined,
+  authenticate: ReturnType<typeof createHostAuthenticator>,
+  createContext: (principal: HostContext["principal"]) => HostContext,
+  connectorCallbackApplication: ReturnType<typeof createApplicationOperations>,
+) {
+  if (standalone) {
+    const refresh = createDashboardRefresh(createProductionFetchExecutor());
+    app.post("/api/embed/dashboards/:id/refresh", async (c) => {
+      let principal;
+      try {
+        principal = await authenticate(c.req.raw);
+      } catch {
+        return c.json({ error: "Unauthorized" }, 401);
+      }
+      if (principal.kind !== "user") return c.json({ error: "Forbidden" }, 403);
+      const id = c.req.param("id");
+      const ids = standalone.tableIds(id);
+      const result = await refresh(
+        id,
+        { ...createContext(principal), requestSignal: c.req.raw.signal },
+        ids,
+      );
+      return c.json(result, result.refreshed === ids.length ? 200 : 502);
+    });
+  }
+  app.get("/", (c, next) =>
+    serveWeb && !c.req.query("resumeConnector")
+      ? next()
+      : handleConnectorResumeLanding(c, connectorCallbackApplication),
+  );
+  if (serveWeb && web)
+    app.get("*", async (c) => {
+      if (/^\/(api|data|mcp)(?:\/|$)/.test(c.req.path)) return c.notFound();
+      const response = await serveWeb(c.req.raw);
+      applyEmbedHeaders(
+        response.headers,
+        new URL(c.req.url).pathname,
+        web.origins,
+        publicOrigin,
+      );
+      return response;
+    });
 }
