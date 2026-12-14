@@ -89,7 +89,7 @@ vi.mock("@dashframe/types", async (importOriginal) => ({
 }));
 
 vi.mock("@dashframe/ui", () => ({
-  VirtualTable: () => null,
+  VirtualTable: () => <div role="table" />,
 }));
 
 vi.mock("./ReportSwitchers", () => ({
@@ -144,6 +144,7 @@ vi.mock("@wystack/ui-react", () => ({
 }));
 
 vi.mock("@wystack/ui-react/icons", () => ({
+  DatabaseIcon: () => null,
   ChartIcon: () => null,
   LayersIcon: () => null,
   TableIcon: () => null,
@@ -623,6 +624,21 @@ describe("VisualizationDisplay — report tile", () => {
     vi.clearAllMocks();
     cleanup();
     setupCommonMocks();
+  });
+
+  it("shows the saved result only for tiles switched to table", async () => {
+    const { rerender } = render(
+      <VisualizationDisplay
+        visualizationId="viz-1"
+        reportId="report-a"
+        tileView="table"
+      />,
+    );
+    expect(await screen.findByRole("table")).toBeTruthy();
+    rerender(
+      <VisualizationDisplay visualizationId="viz-1" reportId="report-a" />,
+    );
+    expect(screen.queryByRole("table")).toBeNull();
   });
 
   it("says a tile's saved view was deleted instead of loading forever", async () => {

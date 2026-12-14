@@ -116,6 +116,7 @@ export interface DashboardControl {
 export interface DashboardItem {
   id: UUID;
   type: DashboardItemType;
+  view?: "chart" | "table";
   visualizationId?: UUID; // Only for type="visualization"
   content?: string; // Only for type="markdown"
   /** Grid position */
@@ -189,3 +190,9 @@ export type DashboardItemOverridePatch =
   // One key at most: see `DashboardItemOverrides.sorts`.
   | { kind: "sorts"; value: InsightSort[] | null }
   | { kind: "limit"; value: number | null };
+
+export interface DashboardEmbedMessage {
+  type: "dashframe:embed";
+  event: "ready" | "resize";
+  height: number;
+}

@@ -1467,7 +1467,15 @@ async function dashboardCommand(
     const i = itemAt(),
       old = items[i]!,
       updates = record(a.updates);
-    const allowed = ["visualizationId", "content", "x", "y", "width", "height"];
+    const allowed = [
+      "visualizationId",
+      "view",
+      "content",
+      "x",
+      "y",
+      "width",
+      "height",
+    ];
     if (
       Object.keys(updates).some(
         (k) => !allowed.includes(k) && k !== "id" && k !== "type",

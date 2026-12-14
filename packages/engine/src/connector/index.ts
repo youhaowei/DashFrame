@@ -33,6 +33,7 @@ export {
   createSourceSchema,
   detectPrimaryKeyColumn,
   inferStringColumnType,
+  isDateString,
   parsePrimitiveBoolean,
   parsePrimitiveValueByType,
   parseStringValueByType,

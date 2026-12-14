@@ -71,3 +71,79 @@ it("keeps the viewer on failures, skips hidden periods, and cancels on unmount",
   unmount();
   expect(fetch.mock.calls[4]?.[1]?.signal?.aborted).toBe(true);
 });
+
+it.each([true, false])(
+  "only reports settled content to an allowed parent (allowed=%s)",
+  async (allowed) => {
+    vi.useFakeTimers();
+    const postMessage = vi.fn();
+    vi.stubGlobal("parent", { postMessage });
+    vi.spyOn(document, "referrer", "get").mockReturnValue(
+      "https://hub.test/report",
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url, init) =>
+        init.method === "HEAD"
+          ? new Response(null, {
+              headers: {
+                "X-DashFrame-Embed-Origins": allowed
+                  ? "https://hub.test https://other.test"
+                  : "https://hub.test.evil",
+              },
+            })
+          : Response.json({ refreshed: 0 }),
+      ),
+    );
+    let resize = () => {};
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resize = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const { unmount } = render(
+      <EmbeddedDashboard id="report" host="https://example.test" />,
+    );
+    const tick = () =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(50);
+      });
+    await tick();
+    const viewer = screen.getByText("viewer");
+    const rect = vi
+      .spyOn(viewer.parentElement!, "getBoundingClientRect")
+      .mockReturnValue({ height: 501.2 } as DOMRect);
+    viewer.setAttribute("aria-busy", "true");
+    resize();
+    await tick();
+    expect(postMessage).not.toHaveBeenCalled();
+    viewer.removeAttribute("aria-busy");
+    await tick();
+    rect.mockReturnValue({ height: 300 } as DOMRect);
+    resize();
+    resize();
+    await tick();
+    resize();
+    await tick();
+    expect(postMessage.mock.calls).toEqual(
+      allowed
+        ? [
+            [
+              { type: "dashframe:embed", event: "ready", height: 502 },
+              "https://hub.test",
+            ],
+            [
+              { type: "dashframe:embed", event: "resize", height: 300 },
+              "https://hub.test",
+            ],
+          ]
+        : [],
+    );
+    unmount();
+  },
+);

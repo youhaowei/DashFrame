@@ -22,6 +22,28 @@ export type SystemFieldInput = {
 
 type PrimitiveValue = boolean | number | string;
 
+// Date.parse also accepts arbitrary prefixes and normalizes February 30.
+export function isDateString(input: string): boolean {
+  const value = input.trim();
+  const iso =
+    /^(\d{4})([-/])(\d{1,2})\2(\d{1,2})(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/i.exec(
+      value,
+    );
+  const us = iso ? null : /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value);
+  if (!iso && !us) return false;
+  const year = Number(iso?.[1] ?? us?.[3]);
+  const month = Number(iso?.[3] ?? us?.[1]);
+  const day = Number(iso?.[4] ?? us?.[2]);
+  return (
+    year >= 100 &&
+    month >= 1 &&
+    month <= 12 &&
+    day >= 1 &&
+    day <= new Date(Date.UTC(year, month, 0)).getUTCDate() &&
+    Number.isFinite(Date.parse(value))
+  );
+}
+
 export function inferStringColumnType(value: string | undefined): ColumnType {
   if (!value?.length) return "unknown";
   if (!Number.isNaN(Number(value))) return "number";
@@ -36,8 +58,7 @@ export function inferStringColumnType(value: string | undefined): ColumnType {
   ) {
     return "boolean";
   }
-  const date = Date.parse(value);
-  if (!Number.isNaN(date)) return "date";
+  if (isDateString(value)) return "date";
   return "string";
 }
 

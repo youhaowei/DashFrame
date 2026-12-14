@@ -125,6 +125,7 @@ interface VisualizationDisplayProps {
    * and stay off it.
    */
   reportId?: string;
+  tileView?: "chart" | "table";
 }
 
 function SavedResultTable({
@@ -183,12 +184,6 @@ function MissingSavedViewState() {
   );
 }
 
-/** A tile is its chart; the table is a workbench view. */
-function displayView(reportId: string | undefined, activeTab: string) {
-  return reportId === undefined ? activeTab : "chart";
-}
-
-/** A report tile gets its trust header; the workbench gets the view switch. */
 function DisplayHeader({
   name,
   insight,
@@ -261,6 +256,7 @@ function VisualizationDisplayContent({
   visualizationId,
   overrides,
   reportId,
+  tileView = "chart",
 }: VisualizationDisplayProps) {
   // Whole-engine-down signals. `engineError` is the native bootstrap failure
   // (connector never came up); `visualizationError` is the provider failing to
@@ -395,12 +391,13 @@ function VisualizationDisplayContent({
   // the loopback server stopped or returned 500). Without consuming it here the
   // view never becomes ready and the component would spin forever.
   //
+  const tableTile = reportId !== undefined && tileView === "table";
   const {
     viewName: insightViewName,
     isReady: isInsightViewReady,
     error: insightViewError,
     totalCount: chartFrameCount,
-  } = useInsightView(!isPaginationReady ? null : insight, {
+  } = useInsightView(tableTile || !isPaginationReady ? null : insight, {
     runtime: effectiveRuntime,
     presentation: chartPresentation,
   });
@@ -428,7 +425,8 @@ function VisualizationDisplayContent({
   };
 
   // Watch container size changes to detect available space for "Show Both" mode
-  const isDataReady = !!activeViz && isPaginationReady;
+  const isDataReady =
+    reportId === undefined && !!activeViz && isPaginationReady;
 
   // Immediate measurement on layout (before paint) to set correct initial tab
   useLayoutEffect(() => {
@@ -599,7 +597,7 @@ function VisualizationDisplayContent({
     canonicalReady: isPaginationReady,
     canonicalError: paginationError,
     retryCanonical: retryPagination,
-    presentationError: insightViewError,
+    presentationError: tableTile ? undefined : insightViewError,
   });
 
   // A question's result with totals carries total rows; drawn without a
@@ -621,7 +619,7 @@ function VisualizationDisplayContent({
     ),
   });
 
-  const view = displayView(reportId, activeTab);
+  const view = reportId === undefined ? activeTab : tileView;
   // Check if there's enough space to show both views
   const canShowBoth = visibleRows >= MIN_VISIBLE_ROWS_FOR_BOTH;
   const bothTooltip = canShowBoth
@@ -674,12 +672,15 @@ function VisualizationDisplayContent({
   const isWaitingForData =
     (visualizationId && !activeViz) ||
     isVizLoading ||
-    !isInsightViewReady ||
+    (!tableTile && !isInsightViewReady) ||
     !isPaginationReady;
 
   if (!isMounted || isWaitingForData) {
     return (
-      <div className="flex h-full w-full items-center justify-center px-6">
+      <div
+        aria-busy="true"
+        className="flex h-full w-full items-center justify-center px-6"
+      >
         <Surface
           elevation="inset"
           className="w-full max-w-lg rounded-3xl p-10 text-center"
@@ -772,23 +773,15 @@ function VisualizationDisplayContent({
         </div>
       )}
 
-      {reportId !== undefined && (
-        <TileFooter
-          sourceName={tileSource}
-          rowCount={chartRows}
-          provenance={tileProvenance(
-            activeViz.name,
-            insight?.name,
-            dataTable?.name,
-          )}
-        />
-      )}
-
       {view === "table" && (
         <div className="mt-3 flex min-h-0 flex-1 flex-col px-4">
           <Surface
             elevation="inset"
-            className="flex min-h-0 flex-1 flex-col p-4"
+            className={
+              reportId === undefined
+                ? "flex min-h-0 flex-1 flex-col p-4"
+                : "flex min-h-0 flex-1 flex-col"
+            }
           >
             <SavedResultTable
               insight={displayInsight}
@@ -800,6 +793,19 @@ function VisualizationDisplayContent({
             />
           </Surface>
         </div>
+      )}
+
+      {reportId !== undefined && (
+        <TileFooter
+          sourceName={tileSource}
+          rowCount={tableTile ? totalCount : chartRows}
+          tableTile={tableTile}
+          provenance={tileProvenance(
+            activeViz.name,
+            insight?.name,
+            dataTable?.name,
+          )}
+        />
       )}
 
       {view === "both" && tableName && (
@@ -870,10 +876,11 @@ function TileHeader({
 function TileFooter({
   sourceName,
   rowCount,
+  tableTile,
   provenance,
 }: {
   sourceName?: string;
-  /** Rows the chart draws; omitted while unknown. */
+  tableTile: boolean;
   rowCount: number | undefined;
   provenance: string | null;
 }) {
@@ -883,7 +890,7 @@ function TileFooter({
   const rows =
     rowCount === undefined
       ? undefined
-      : `${rowCount.toLocaleString()} ${rowNoun} charted`;
+      : `${rowCount.toLocaleString()} ${rowNoun}${tableTile ? "" : " charted"}`;
   const pill = [sourceName, rows].filter(Boolean).join(" · ");
   return (
     <div className="flex min-w-0 shrink-0 items-center gap-2 px-5 pt-1 pb-3.5 text-[11px] leading-4 text-neutral-fg-subtle">

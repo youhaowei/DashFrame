@@ -157,6 +157,7 @@ export type {
   Dashboard,
   DashboardControl,
   DashboardItem,
+  DashboardEmbedMessage,
   DashboardItemOverridePatch,
   DashboardItemOverrides,
   DashboardItemPatch,
