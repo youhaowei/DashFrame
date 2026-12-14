@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vite-plus/test";
 import { ConvexSource } from "./ConvexSource";
@@ -25,7 +26,13 @@ it("retries opening an imported table without creating a second live source", as
       .fn()
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce("tab");
-    render(<ConvexSource open setOpen={() => {}} onTableSelect={select} />);
+    function Picker() {
+      const [open, setOpen] = useState(true);
+      return (
+        <ConvexSource open={open} setOpen={setOpen} onTableSelect={select} />
+      );
+    }
+    render(<Picker />);
     fireEvent.change(screen.getByLabelText("Deployment URL"), {
       target: { value: "https://example.convex.cloud" },
     });
@@ -36,7 +43,10 @@ it("retries opening an imported table without creating a second live source", as
     fireEvent.click(
       await screen.findByRole("button", { name: "Import selected" }),
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Open table" }));
+    await screen.findByRole("button", { name: "Open table" });
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.click(screen.getByRole("button", { name: /Convex/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Open table" }));
     expect(select.mock.calls).toEqual([
       ["existing", "Weekly"],
       ["existing", "Weekly"],

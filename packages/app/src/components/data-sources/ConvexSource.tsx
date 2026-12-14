@@ -156,8 +156,9 @@ export function ConvexSource({
           variant="ghost"
           disabled={busy}
           onClick={() => {
+            // A committed import can only be reopened, never resubmitted.
+            if (imported) return setOpen(false);
             setError("");
-            setImported(undefined);
             if (review) setReview(undefined);
             else setOpen(false);
           }}
