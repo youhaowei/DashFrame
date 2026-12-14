@@ -15,8 +15,11 @@ import { cmd } from "@dashframe/types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Responsive, WidthProvider, type Layout } from "react-grid-layout";
 import { toast } from "sonner";
+import { EmbedTableHeight } from "../visualizations/ReportTableLayout";
 import { DashboardItem } from "./DashboardItem";
 
+const rowHeight = 60;
+const gap = 16;
 const ResponsiveGridLayout = WidthProvider(Responsive);
 
 /**
@@ -67,6 +70,7 @@ export function projectReportLayouts(items: readonly GridItem[]) {
 interface DashboardGridProps {
   dashboard: Dashboard;
   isEditable: boolean;
+  embedded?: boolean;
   /**
    * View-local transient values for controls (from the viewer's session).
    * These are layered on top of saved `control.defaultValue` without mutating
@@ -80,6 +84,7 @@ interface DashboardGridProps {
 export function DashboardGrid({
   dashboard,
   isEditable,
+  embedded = false,
   controlTransientValues,
   onEditChart,
 }: DashboardGridProps) {
@@ -89,9 +94,26 @@ export function DashboardGrid({
   const commitBatch = useMutation(api.app.commitBatch);
   const [activeBreakpoint, setActiveBreakpoint] = useState("lg");
 
+  // Only the embed may expand beyond the author's saved grid. Project the
+  // extra rows before stacking so following tiles and the frame move together.
+  const [minimumRows, setMinimumRows] = useState<Record<string, number>>({});
+  const reportHeight = useCallback((id: string, pixels: number) => {
+    const rows = pixels ? Math.ceil((pixels + gap) / (rowHeight + gap)) : 0;
+    setMinimumRows((previous) =>
+      (previous[id] ?? 0) === rows ? previous : { ...previous, [id]: rows },
+    );
+  }, []);
   const layouts = useMemo(
-    () => projectReportLayouts(dashboard.items),
-    [dashboard.items],
+    () =>
+      projectReportLayouts(
+        embedded
+          ? dashboard.items.map((item) => ({
+              ...item,
+              height: Math.max(item.height, minimumRows[item.id] ?? 0),
+            }))
+          : dashboard.items,
+      ),
+    [dashboard.items, embedded, minimumRows],
   );
   // Track the latest submitted canonical layout so rapid keyboard moves and
   // resizes build on each other before the Convex subscription catches up.
@@ -234,7 +256,7 @@ export function DashboardGrid({
   }, [dashboard.controls, dashboard.items, controlTransientValues]);
 
   return (
-    <>
+    <EmbedTableHeight.Provider value={embedded ? reportHeight : undefined}>
       {isEditable && !canArrange && (
         <p className="px-2.5 pt-1 text-xs text-neutral-fg-subtle">
           Widen the window to move or resize items.
@@ -244,14 +266,14 @@ export function DashboardGrid({
         layouts={layouts}
         breakpoints={REPORT_GRID_BREAKPOINTS}
         cols={REPORT_GRID_COLS}
-        rowHeight={60}
+        rowHeight={rowHeight}
         isDraggable={canArrange}
         isResizable={canArrange}
         draggableHandle=".grid-drag-handle"
         onBreakpointChange={setActiveBreakpoint}
         onDragStop={persistCanonicalLayout}
         onResizeStop={persistCanonicalLayout}
-        margin={[16, 16]}
+        margin={[gap, gap]}
         resizeHandle={
           canArrange ? (
             // Tucked inside the tile's rounded corner, shown on hover.
@@ -285,6 +307,6 @@ export function DashboardGrid({
           </div>
         ))}
       </ResponsiveGridLayout>
-    </>
+    </EmbedTableHeight.Provider>
   );
 }

@@ -370,21 +370,10 @@ async function resolveProductionSource(
   restOnly = false,
 ): Promise<SourceGeneration> {
   const binding = await resolveSourceBinding(ctx, tableId);
-  const rest =
-    binding.connectorKind === "local"
-      ? await ctx.fetchRestTable?.(tableId, signal)
-      : undefined;
-  if (rest)
-    return {
-      table: binding.table as never,
-      fields: rest.fields,
-      arrow: new Uint8Array(rest.arrowBuffer),
-      rowCount: rest.rowCount,
-      provenance: {
-        connectorKind: "rest",
-        bindingVersion: binding.sourceBindingVersion,
-      },
-    };
+  const replacement = await resolveReplacement(ctx, binding, signal);
+  if (replacement) {
+    return replacement;
+  }
   if (restOnly) throw new Error("SOURCE_NOT_REFRESHABLE");
   if (preferPublished && binding.table.dataFrameId) {
     return {
@@ -434,12 +423,51 @@ async function resolveProductionSource(
     arrow: new Uint8Array(Buffer.from(result.arrowBuffer, "base64")),
     fields: result.fields,
     rowCount: result.rowCount,
-    ...(binding.connectorKind === "local" && binding.table.dataFrameId
+    ...(["local", "convex"].includes(binding.connectorKind) &&
+    binding.table.dataFrameId
       ? { existingFrameId: binding.table.dataFrameId }
       : {}),
     provenance: {
       connectorKind: result.provenance.connectorKind,
       bindingVersion: result.provenance.sourceBindingVersion,
+    },
+  };
+}
+
+async function resolveReplacement(
+  ctx: HostContext,
+  binding: Awaited<ReturnType<typeof resolveSourceBinding>>,
+  signal?: AbortSignal,
+): Promise<SourceGeneration | undefined> {
+  const { id } = binding.table;
+  const convex =
+    binding.connectorKind === "convex" && ctx.convexUpdate?.tableId === id;
+  const rest =
+    binding.connectorKind === "local"
+      ? await ctx.fetchRestTable?.(id, signal)
+      : undefined;
+  const frame = convex ? ctx.convexUpdate?.frame : rest;
+  if (!frame) return;
+  // A review only appends fields. Keep IDs, labels and sensitivity of all
+  // existing fields so saved insights continue to reference the same table.
+  const table =
+    convex && ctx.convexUpdate?.review
+      ? {
+          ...binding.table,
+          fields: [
+            ...binding.table.fields,
+            ...frame.fields.slice(binding.table.fields.length),
+          ],
+        }
+      : binding.table;
+  return {
+    table: table as never,
+    fields: frame.fields,
+    arrow: new Uint8Array(frame.arrowBuffer),
+    rowCount: frame.rowCount,
+    provenance: {
+      connectorKind: convex ? "convex" : "rest",
+      bindingVersion: binding.sourceBindingVersion,
     },
   };
 }

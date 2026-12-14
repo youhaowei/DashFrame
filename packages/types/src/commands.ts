@@ -137,6 +137,7 @@ export interface DashboardItemOverridesInput {
 export interface DashboardItemInput {
   id: UUID;
   type: "visualization" | "markdown";
+  view?: "chart" | "table";
   visualizationId?: UUID;
   content?: string;
   x: number;
@@ -377,6 +378,7 @@ export function restoreDashboardItemCommand(
     item: {
       id: item.id,
       type: item.type,
+      ...(item.view ? { view: item.view } : {}),
       ...(item.visualizationId
         ? { visualizationId: item.visualizationId }
         : {}),

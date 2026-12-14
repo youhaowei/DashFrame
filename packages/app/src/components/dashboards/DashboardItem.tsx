@@ -12,7 +12,13 @@ import {
 import { groupHoverAndFocusWithinReveal } from "@dashframe/ui";
 
 import { Button, cn } from "@wystack/ui-react";
-import { DeleteIcon, DragHandleIcon, EditIcon } from "@wystack/ui-react/icons";
+import {
+  ChartIcon,
+  TableIcon,
+  DeleteIcon,
+  DragHandleIcon,
+  EditIcon,
+} from "@wystack/ui-react/icons";
 import { useState } from "react";
 import { toast } from "sonner";
 import { PutTileChartOnShelfButton } from "@/components/shelf/sources";
@@ -192,6 +198,31 @@ export function DashboardItem({
             className="flex items-center gap-0.5"
             onMouseDown={(e) => e.stopPropagation()}
           >
+            {item.type === "visualization" && item.visualizationId && (
+              <Button
+                label={
+                  item.view === "table" ? "Show as chart" : "Show as table"
+                }
+                icon={item.view === "table" ? ChartIcon : TableIcon}
+                iconOnly
+                variant="ghost"
+                size="sm"
+                className={toolButton}
+                onClick={() => {
+                  commitBatch({
+                    commands: [
+                      cmd("UpdateDashboardItem", {
+                        dashboardId: dashboardId as UUID,
+                        itemId: item.id,
+                        updates: {
+                          view: item.view === "table" ? "chart" : "table",
+                        },
+                      }),
+                    ],
+                  }).catch(() => toast.error("Couldn't change the tile view"));
+                }}
+              />
+            )}
             {item.type === "markdown" && (
               <Button
                 label="Edit note"
@@ -259,11 +290,17 @@ export function DashboardItem({
             }
           />
         ) : (
-          <div className="h-full w-full">
+          <div
+            className={cn(
+              "h-full w-full",
+              item.view === "table" && "overflow-y-auto",
+            )}
+          >
             <VisualizationDisplay
               visualizationId={item.visualizationId}
               overrides={effectiveOverrides ?? item.overrides}
               reportId={dashboardId}
+              tileView={item.view}
             />
           </div>
         )}

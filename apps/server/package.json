@@ -39,6 +39,7 @@
     "@dashframe/connector-ga4": "workspace:*",
     "@dashframe/connector-notion": "workspace:*",
     "@dashframe/connector-postgres": "workspace:*",
+    "@dashframe/connector-convex": "workspace:*",
     "@dashframe/connector-rest": "workspace:*",
     "@dashframe/convex-backend": "workspace:*",
     "@dashframe/convex-local": "workspace:*",

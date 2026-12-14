@@ -756,6 +756,8 @@ async function run(
   }
   if (p === "setDataSourceConfig") {
     const row = await graph.get("dataSources", id(a.id));
+    if (row.kind === "convex")
+      throw new Error("Convex queries require column review");
     const config = { ...row.config };
     // Persisted rows have positive revisions. Revision zero identifies a source
     // created only in this batch/draft, whose credential came from this caller
@@ -1467,7 +1469,15 @@ async function dashboardCommand(
     const i = itemAt(),
       old = items[i]!,
       updates = record(a.updates);
-    const allowed = ["visualizationId", "content", "x", "y", "width", "height"];
+    const allowed = [
+      "visualizationId",
+      "view",
+      "content",
+      "x",
+      "y",
+      "width",
+      "height",
+    ];
     if (
       Object.keys(updates).some(
         (k) => !allowed.includes(k) && k !== "id" && k !== "type",

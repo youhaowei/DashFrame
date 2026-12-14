@@ -86,6 +86,8 @@ export interface VirtualTableProps {
   // === UI options ===
   /** Container height (default: 400px) */
   height?: number | string;
+  /** Limit the viewport to the header and actual rows for short tables. */
+  fitRows?: boolean;
   /** Number of rows to fetch per page (default: 100) */
   pageSize?: number;
   /** Smaller padding/font for dense views */
@@ -146,6 +148,7 @@ export function VirtualTable({
   onFetchData,
   columnConfigs,
   height = 400,
+  fitRows = false,
   pageSize = 100,
   compact = false,
   stickyFirstColumn = false,
@@ -160,7 +163,7 @@ export function VirtualTable({
   // Async mode state
   const [data, setData] = useState<Record<string, unknown>[]>([]);
   const [totalCount, setTotalCount] = useState(0);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(Boolean(onFetchData));
   const [inferredColumns, setInferredColumns] = useState<VirtualTableColumn[]>(
     [],
   );
@@ -589,10 +592,16 @@ export function VirtualTable({
     return sortedStaticRows[index] ?? null;
   };
 
-  const heightValue = typeof height === "number" ? `${height}px` : height;
+  const heightLimit = typeof height === "number" ? `${height}px` : height;
+  // The body includes 4px of trailing space, plus the viewport's two borders.
+  const heightValue =
+    fitRows && headerHeight && virtualRowCount
+      ? `min(${heightLimit}, ${headerHeight + totalSize + 6}px)`
+      : heightLimit;
 
   return (
     <div
+      aria-busy={isLoading}
       className={cn(
         "relative flex max-h-(--virtual-table-height) flex-col",
         className,

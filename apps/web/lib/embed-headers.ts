@@ -37,5 +37,6 @@ export function applyEmbedHeaders(
       "frame-ancestors " + origins.join(" "),
     ),
   );
+  headers.set("X-DashFrame-Embed-Origins", origins.join(" "));
   headers.delete("X-Frame-Options");
 }

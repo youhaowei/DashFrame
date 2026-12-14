@@ -1,4 +1,5 @@
 /** Native host + local Convex composition, shared by desktop and standalone web. */
+import { convexSources } from "./convex-sources";
 import type { standaloneEmbed } from "./standalone-embed";
 import { createStaticWebSurface } from "./host/web-surface";
 import { applyEmbedHeaders } from "../../web/lib/embed-headers";
@@ -158,6 +159,7 @@ export async function createDashframeServer(
       );
     },
   });
+  let live: ReturnType<typeof convexSources> | undefined;
   let cleanup: HostResourceCleanup | undefined;
   const native = options.arrowEngine
     ? new NativeTableLifecycle(options.arrowEngine)
@@ -218,7 +220,10 @@ export async function createDashframeServer(
       principal,
       fetchRestTable: options.standalone?.fetchTable,
       metadata,
-      cleanupResources: () => cleanup!.run(),
+      cleanupResources: async () => {
+        await cleanup!.run();
+        live?.prune();
+      },
       vault: options.vault,
       accessCredentials: options.accessCredentials,
       getServerEndpoint: () => serverState.endpoint,
@@ -404,6 +409,38 @@ export async function createDashframeServer(
     app.get("/api/connectors/setup/:sessionId/resume", (c) =>
       handleConnectorSetupResume(c, connectorCallbackApplication),
     );
+    live = convexSources(
+      convex.internalClient,
+      options.project.workspaceId,
+      createContext({ kind: "user", userId: LOCAL_USER_ID }),
+    );
+    app.post(
+      "/api/sources/convex",
+      bodyLimit({ maxSize: 65536 }),
+      async (c) => {
+        try {
+          const principal = await authenticate(c.req.raw);
+          if (principal.kind !== "user")
+            return c.json({ error: "Forbidden" }, 403);
+        } catch {
+          return c.json({ error: "Unauthorized" }, 401);
+        }
+        if (!c.req.header("Content-Type")?.startsWith("application/json"))
+          return c.json({ error: "Expected JSON" }, 415);
+        try {
+          return c.json(await live!.handle(await c.req.json()));
+        } catch {
+          return c.json(
+            {
+              error:
+                "Check the deployment, allowed hosts, query and arguments, then review fields again.",
+            },
+            400,
+          );
+        }
+      },
+    );
+    await live.restore();
     mountStandaloneRoutes(
       app,
       options,
@@ -435,6 +472,7 @@ export async function createDashframeServer(
     let stopping: Promise<void> | undefined;
     stop = () =>
       (stopping ??= (async () => {
+        await live?.close();
         await cleanup?.close();
         native?.close();
         try {
@@ -445,6 +483,7 @@ export async function createDashframeServer(
       })());
     return { url, port, convexUrl: convex.url, stop };
   } catch (error) {
+    await live?.close();
     await cleanup?.close();
     native?.close();
     await convex.stop();
