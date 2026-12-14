@@ -118,6 +118,7 @@ export function ReportDataTable({
       <div
         className="flex h-full items-center justify-center"
         role="status"
+        aria-busy="true"
         aria-label="Loading report"
       >
         <Spinner />

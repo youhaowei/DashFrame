@@ -160,7 +160,7 @@ export function VirtualTable({
   // Async mode state
   const [data, setData] = useState<Record<string, unknown>[]>([]);
   const [totalCount, setTotalCount] = useState(0);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(Boolean(onFetchData));
   const [inferredColumns, setInferredColumns] = useState<VirtualTableColumn[]>(
     [],
   );
@@ -593,6 +593,7 @@ export function VirtualTable({
 
   return (
     <div
+      aria-busy={isLoading}
       className={cn(
         "relative flex max-h-(--virtual-table-height) flex-col",
         className,
