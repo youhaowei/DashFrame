@@ -78,6 +78,39 @@ it("serves draft-less indexed reads without loading unrelated artifact tables", 
   ).toBe(insightFrameId);
 }, 15_000);
 
+it.each([
+  { table: "retiredTable", cursor: "obsolete" },
+  { table: "dataSources", cursor: null, smallPage: true },
+])("resumes normal cleanup after a saved $table scan", async (scan) => {
+  const workspaceId = "w",
+    cleanupId = crypto.randomUUID();
+  await t.run(async (ctx) => {
+    // More than two three-row retries, but well within one normal page.
+    for (let i = 0; i < 10; i++)
+      await ctx.db.insert("dataSources", {
+        workspaceId,
+        id: crypto.randomUUID(),
+        name: "Source",
+        revision: 1,
+        createdAt: i,
+      });
+    await ctx.db.insert("cleanupJobs", {
+      workspaceId,
+      cleanupId,
+      scan,
+      kind: "secret",
+      resourceId: `secret:${crypto.randomUUID()}`,
+      state: "pending",
+      claimToken: null,
+      createdAt: Date.now(),
+    });
+  });
+  const claim = () =>
+    t.mutation(internal.host.claimCleanup, { workspaceId, cleanupId });
+  expect(await claim()).toBeNull();
+  expect(await claim()).toMatchObject({ cleanupId });
+});
+
 it("protects late log entries and invalidates a scan on a concurrent reference write", async () => {
   const cleanupId = crypto.randomUUID();
   const lateRef = `secret:${crypto.randomUUID()}`;

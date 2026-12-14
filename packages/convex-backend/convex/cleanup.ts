@@ -222,7 +222,10 @@ async function canClaim(ctx: MutationCtx, job: Doc<"cleanupJobs">) {
   if (scan) {
     const index = WORKSPACE_REFERENCE_TABLES.findIndex((t) => t === scan.table);
     const table = WORKSPACE_REFERENCE_TABLES[index];
-    if (!table) throw new Error("Unknown cleanup scan table");
+    if (!table) {
+      await ctx.db.patch(job._id, { scan: undefined });
+      return false;
+    }
     const result = await referenceQuery(ctx, workspaceId, table).paginate({
       cursor: scan.cursor,
       numItems: scan.smallPage ? 3 : PAGE_ROWS,
@@ -240,7 +243,7 @@ async function canClaim(ctx: MutationCtx, job: Doc<"cleanupJobs">) {
     }
     if (!result.isDone) {
       await ctx.db.patch(job._id, {
-        scan: { ...scan, cursor: result.continueCursor },
+        scan: { table, cursor: result.continueCursor },
       });
       return false;
     }
