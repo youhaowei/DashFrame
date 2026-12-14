@@ -4,6 +4,7 @@ import {
   createSourceSchema,
   detectPrimaryKeyColumn,
   inferPrimitiveColumnType,
+  isDateString,
   parsePrimitiveValueByType,
 } from "@dashframe/engine";
 import { createArrowIPCBufferFromRows } from "@dashframe/engine-browser";
@@ -36,18 +37,9 @@ export interface JSONConversionOptions {
  * JSON values are already typed, so this is simpler than CSV type inference.
  */
 const inferType = (value: JsonPrimitive): ColumnType => {
-  return inferPrimitiveColumnType(value, (stringValue) => {
-    // Check if it's a date string
-    const date = Date.parse(stringValue);
-    if (!Number.isNaN(date)) {
-      // Additional check: ensure it looks like a date (has separators like - or /)
-      // This avoids matching simple numeric strings
-      if (/[-/:]/.test(stringValue) && stringValue.length >= 8) {
-        return "date";
-      }
-    }
-    return "string";
-  });
+  return inferPrimitiveColumnType(value, (text) =>
+    isDateString(text) ? "date" : "string",
+  );
 };
 
 /**

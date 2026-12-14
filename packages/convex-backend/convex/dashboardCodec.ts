@@ -39,6 +39,7 @@ const storedDashboardItemSchema = z
   .object({
     id: z.string(),
     type: z.enum(["visualization", "markdown"]),
+    view: z.enum(["chart", "table"]).optional(),
     visualizationId: z.string().optional(),
     content: z.string().optional(),
     x: z.number(),

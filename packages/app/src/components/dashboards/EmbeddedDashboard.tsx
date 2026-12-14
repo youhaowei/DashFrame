@@ -4,7 +4,8 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { api } from "@dashframe/convex-backend/api";
 import { TooltipProvider } from "@wystack/ui-react";
 import { useQuery_experimental as useQuery } from "convex/react";
-import { useEffect, useState } from "react";
+import type { DashboardEmbedMessage } from "@dashframe/types";
+import { useEffect, useRef, useState } from "react";
 
 // These are reporting snapshots. Wait five minutes after a completed refresh,
 // and skip background work until the report is visible again.
@@ -12,11 +13,81 @@ const interval = 5 * 60_000;
 // Leave ten seconds for the host’s two-minute transfer deadline to settle.
 const requestTimeout = 130_000;
 
+function parentOrigin() {
+  const ancestor = location.ancestorOrigins?.[0];
+  if (ancestor) return ancestor;
+  try {
+    return new URL(document.referrer).origin;
+  } catch {
+    return undefined;
+  }
+}
+
+function useEmbedMessages(loaded: boolean, id: string) {
+  const content = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!loaded || window.parent === window) return;
+    const origin = parentOrigin();
+    const element = content.current;
+    if (!origin || origin === "null" || !element) return;
+    const controller = new AbortController();
+    let frame = 0;
+    let previous = 0;
+    const schedule = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const height = Math.ceil(element.getBoundingClientRect().height);
+        if (!height || height === previous) return;
+        const message: DashboardEmbedMessage = {
+          type: "dashframe:embed",
+          event: previous ? "resize" : "ready",
+          height,
+        };
+        window.parent.postMessage(message, origin);
+        previous = height;
+      });
+    };
+    let resize: ResizeObserver | undefined;
+    // Read the same runtime allowlist as frame-ancestors, including on a built host.
+    fetch(location.pathname, {
+      method: "HEAD",
+      cache: "no-store",
+      redirect: "error",
+      signal: controller.signal,
+    })
+      .then((response) => {
+        if (
+          controller.signal.aborted ||
+          !response.ok ||
+          !response.headers
+            .get("X-DashFrame-Embed-Origins")
+            ?.split(" ")
+            .includes(origin)
+        )
+          return;
+        resize = new ResizeObserver(schedule);
+        resize.observe(element);
+        schedule();
+      })
+      .catch(() => {
+        /* Missing policy: stay silent. */
+      });
+    return () => {
+      controller.abort();
+      cancelAnimationFrame(frame);
+      resize?.disconnect();
+    };
+  }, [loaded, id]);
+  return content;
+}
+
 export function EmbeddedDashboard({ id, host }: { id: string; host: string }) {
   const query = useQuery({ query: api.app.getDashboard, args: { id } });
   const dashboard = query.status === "success" ? query.data : undefined;
   const [stale, setStale] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const content = useEmbedMessages(loaded && Boolean(dashboard), id);
   const ready = Boolean(dashboard);
   useEffect(() => {
     if (!ready) return;
@@ -77,19 +148,25 @@ export function EmbeddedDashboard({ id, host }: { id: string; host: string }) {
             className="h-full overflow-y-auto bg-surface-base font-sans text-neutral-fg"
             aria-label={dashboard?.name}
           >
-            {stale && (
-              <p role="alert" className="px-4 pt-3 text-sm">
-                Refresh failed. Data may be out of date. The report will retry
-                automatically.
-              </p>
-            )}
-            {dashboard?.items.length && loaded ? (
-              <DashboardGrid dashboard={dashboard} isEditable={false} />
-            ) : (
-              <p role="status" className="p-4 text-sm">
-                {status}
-              </p>
-            )}
+            <div ref={content} className="flow-root">
+              {stale && (
+                <p role="alert" className="px-4 pt-3 text-sm">
+                  Refresh failed. Data may be out of date. The report will retry
+                  automatically.
+                </p>
+              )}
+              {dashboard?.items.length && loaded ? (
+                <DashboardGrid
+                  dashboard={dashboard}
+                  isEditable={false}
+                  embedded
+                />
+              ) : (
+                <p role="status" className="p-4 text-sm">
+                  {status}
+                </p>
+              )}
+            </div>
           </main>
         </VisualizationSetup>
       </TooltipProvider>

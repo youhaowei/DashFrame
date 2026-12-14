@@ -22,6 +22,54 @@ export type SystemFieldInput = {
 
 type PrimitiveValue = boolean | number | string;
 
+function validCalendar(year: number, month: number, day: number) {
+  return (
+    year >= 100 &&
+    month >= 1 &&
+    month <= 12 &&
+    day >= 1 &&
+    day <= new Date(Date.UTC(year, month, 0)).getUTCDate()
+  );
+}
+
+const months = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
+
+function isMailDate(value: string) {
+  const date = value.replace(/^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s+/i, "");
+  const match =
+    /^(\d{1,2}) ([a-z]{3}) (\d{4}) \d{2}:\d{2}(?::\d{2})? (?:[a-z]{2,3}|[+-]\d{4})$/i.exec(
+      date,
+    );
+  return (
+    !!match &&
+    validCalendar(
+      Number(match[3]),
+      months.indexOf(match[2]!.toLowerCase()) + 1,
+      Number(match[1]),
+    )
+  );
+}
+
+// Date.parse also accepts arbitrary prefixes and normalizes February 30.
+export function isDateString(input: string): boolean {
+  const value = input.trim();
+  if (!Number.isFinite(Date.parse(value))) return false;
+  if (value.includes(" ") && /[a-z]{3}/i.test(value)) return isMailDate(value);
+  const [calendar, time, extra] = value.split(/[T ]/i);
+  if (!calendar || extra !== undefined) return false;
+  if (time !== undefined) {
+    const clock = time.replace(/(?:Z|[+-]\d{2}(?::?\d{2})?)$/i, "");
+    if (!/^\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(clock)) return false;
+  }
+  const iso = /^(\d{4})([-/])(\d{1,2})\2(\d{1,2})$/.exec(calendar);
+  const us = iso ? null : /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(calendar);
+  if (!iso && !us) return false;
+  const year = Number(iso?.[1] ?? us?.[3]);
+  const month = Number(iso?.[3] ?? us?.[1]);
+  const day = Number(iso?.[4] ?? us?.[2]);
+  return validCalendar(year, month, day);
+}
+
 export function inferStringColumnType(value: string | undefined): ColumnType {
   if (!value?.length) return "unknown";
   if (!Number.isNaN(Number(value))) return "number";
@@ -36,8 +84,7 @@ export function inferStringColumnType(value: string | undefined): ColumnType {
   ) {
     return "boolean";
   }
-  const date = Date.parse(value);
-  if (!Number.isNaN(date)) return "date";
+  if (isDateString(value)) return "date";
   return "string";
 }
 

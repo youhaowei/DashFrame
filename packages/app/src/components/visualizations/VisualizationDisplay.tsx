@@ -8,7 +8,11 @@ import {
   reportPresentation,
   reportEncoding,
 } from "@/lib/insights/report-runtime";
-import { ReportDataTable, hasReportTable } from "./ReportDataTable";
+import {
+  ReportDataTable,
+  hasReportTable,
+  TileResultTable,
+} from "./ReportDataTable";
 import { queryStatus } from "@/data/query-status";
 import { useArtifactList } from "@/data/artifact-lists";
 import { useChartEngine } from "@/components/providers/ChartEngineProvider";
@@ -16,7 +20,10 @@ import {
   resolveInsightSourceDataTable,
   useInsightPagination,
 } from "@/hooks/useInsightPagination";
-import { useInsightView } from "@/hooks/useInsightView";
+import {
+  useInsightView,
+  type UseInsightViewOptions,
+} from "@/hooks/useInsightView";
 import { resolveInsightAvailableFields } from "@/lib/insights/compute-combined-fields";
 import {
   type DashboardRuntimeResolution,
@@ -125,6 +132,7 @@ interface VisualizationDisplayProps {
    * and stay off it.
    */
   reportId?: string;
+  tileView?: "chart" | "table";
 }
 
 function SavedResultTable({
@@ -183,12 +191,6 @@ function MissingSavedViewState() {
   );
 }
 
-/** A tile is its chart; the table is a workbench view. */
-function displayView(reportId: string | undefined, activeTab: string) {
-  return reportId === undefined ? activeTab : "chart";
-}
-
-/** A report tile gets its trust header; the workbench gets the view switch. */
 function DisplayHeader({
   name,
   insight,
@@ -257,10 +259,26 @@ function DisplayHeader({
   );
 }
 
+// A table tile reads the canonical pages directly. It does not need a second
+// materialization for chart marks, or depend on its loading/error state.
+function useChartFrame(
+  tableTile: boolean,
+  insight: Insight | null | undefined,
+  options: UseInsightViewOptions,
+) {
+  const frame = useInsightView(tableTile ? null : insight, options);
+  return tableTile ? { ...frame, isReady: true, error: undefined } : frame;
+}
+
+function reportView(reportId: string | undefined, tileView: string) {
+  return reportId === undefined ? undefined : tileView;
+}
+
 function VisualizationDisplayContent({
   visualizationId,
   overrides,
   reportId,
+  tileView = "chart",
 }: VisualizationDisplayProps) {
   // Whole-engine-down signals. `engineError` is the native bootstrap failure
   // (connector never came up); `visualizationError` is the provider failing to
@@ -395,12 +413,14 @@ function VisualizationDisplayContent({
   // the loopback server stopped or returned 500). Without consuming it here the
   // view never becomes ready and the component would spin forever.
   //
+  const savedView = reportView(reportId, tileView);
+  const tableTile = savedView === "table";
   const {
     viewName: insightViewName,
     isReady: isInsightViewReady,
     error: insightViewError,
     totalCount: chartFrameCount,
-  } = useInsightView(!isPaginationReady ? null : insight, {
+  } = useChartFrame(tableTile, isPaginationReady ? insight : null, {
     runtime: effectiveRuntime,
     presentation: chartPresentation,
   });
@@ -621,7 +641,7 @@ function VisualizationDisplayContent({
     ),
   });
 
-  const view = displayView(reportId, activeTab);
+  const view = savedView ?? activeTab;
   // Check if there's enough space to show both views
   const canShowBoth = visibleRows >= MIN_VISIBLE_ROWS_FOR_BOTH;
   const bothTooltip = canShowBoth
@@ -679,7 +699,10 @@ function VisualizationDisplayContent({
 
   if (!isMounted || isWaitingForData) {
     return (
-      <div className="flex h-full w-full items-center justify-center px-6">
+      <div
+        aria-busy="true"
+        className="flex h-full w-full items-center justify-center px-6"
+      >
         <Surface
           elevation="inset"
           className="w-full max-w-lg rounded-3xl p-10 text-center"
@@ -723,7 +746,13 @@ function VisualizationDisplayContent({
 
   // Unified toggle view with Chart, Table, and Both options
   return (
-    <div ref={containerRef} className="flex h-full flex-col">
+    <div
+      ref={containerRef}
+      data-table-tile={tableTile || undefined}
+      className={
+        tableTile ? "flex min-h-full flex-col" : "flex h-full flex-col"
+      }
+    >
       <div
         ref={headerRef}
         // A report tile's chart sits under its title without a rule.
@@ -772,19 +801,18 @@ function VisualizationDisplayContent({
         </div>
       )}
 
-      {reportId !== undefined && (
-        <TileFooter
-          sourceName={tileSource}
-          rowCount={chartRows}
-          provenance={tileProvenance(
-            activeViz.name,
-            insight?.name,
-            dataTable?.name,
-          )}
-        />
+      {tableTile && (
+        <div className="mt-3 flex flex-auto flex-col px-4">
+          <TileResultTable
+            insight={displayInsight}
+            fetchData={fetchData}
+            totalCount={totalCount}
+            columns={columns}
+            columnDisplayNames={columnDisplayNames}
+          />
+        </div>
       )}
-
-      {view === "table" && (
+      {view === "table" && !tableTile && (
         <div className="mt-3 flex min-h-0 flex-1 flex-col px-4">
           <Surface
             elevation="inset"
@@ -800,6 +828,20 @@ function VisualizationDisplayContent({
             />
           </Surface>
         </div>
+      )}
+
+      {reportId !== undefined && (
+        <TileFooter
+          sourceName={tileSource}
+          chartRows={chartRows}
+          totalCount={totalCount}
+          tableTile={tableTile}
+          provenance={tileProvenance(
+            activeViz.name,
+            insight?.name,
+            dataTable?.name,
+          )}
+        />
       )}
 
       {view === "both" && tableName && (
@@ -869,21 +911,24 @@ function TileHeader({
  */
 function TileFooter({
   sourceName,
-  rowCount,
+  chartRows,
+  totalCount,
+  tableTile,
   provenance,
 }: {
   sourceName?: string;
-  /** Rows the chart draws; omitted while unknown. */
-  rowCount: number | undefined;
+  tableTile: boolean;
+  chartRows: number | undefined;
+  totalCount: number;
   provenance: string | null;
 }) {
-  // Rows of the frame the chart draws, not table size: the table itself
-  // keeps no row count.
+  const rowCount = tableTile ? totalCount : chartRows;
+  const suffix = tableTile ? "" : " charted";
   const rowNoun = rowCount === 1 ? "row" : "rows";
   const rows =
     rowCount === undefined
       ? undefined
-      : `${rowCount.toLocaleString()} ${rowNoun} charted`;
+      : `${rowCount.toLocaleString()} ${rowNoun}${suffix}`;
   const pill = [sourceName, rows].filter(Boolean).join(" · ");
   return (
     <div className="flex min-w-0 shrink-0 items-center gap-2 px-5 pt-1 pb-3.5 text-[11px] leading-4 text-neutral-fg-subtle">
