@@ -9,13 +9,16 @@
 import { expect, type Page } from "@playwright/test";
 import { queryAll } from "./native-api";
 
-/** The report opened on a new chart tab, showing the picked table's rows. */
-export async function expectNewChartTab(page: Page): Promise<void> {
+/** Until placement, the tab uses the insight's name from Unfinished charts. */
+export async function expectNewChartTab(
+  page: Page,
+  insightName: string,
+): Promise<void> {
   await expect(page).toHaveURL(/\/dashboards\/[a-zA-Z0-9-]+\?chart=[\w-]+/, {
     timeout: 15_000,
   });
   await expect(
-    page.getByRole("tab", { name: "Untitled chart", exact: true }),
+    page.getByRole("tab", { name: insightName, exact: true }),
   ).toHaveAttribute("aria-selected", "true", { timeout: 15_000 });
 }
 

@@ -20,7 +20,7 @@ test.describe("Start a report from a data source", () => {
     // A first report with one chart, from an upload in its chart picker.
     await homePage();
     await uploadFile("sales_data.csv");
-    await expectNewChartTab(page);
+    await expectNewChartTab(page, "sales_data");
     await buildCountChart(page, "Product");
     firstReportId = reportId(page);
 
@@ -37,7 +37,7 @@ test.describe("Start a report from a data source", () => {
       .getByRole("option", { name: /Untitled report/ })
       .click();
 
-    await expectNewChartTab(page);
+    await expectNewChartTab(page, "sales_data (2)");
     expect(reportId(page)).toBe(firstReportId);
     // The table is already picked: its rows show.
     await expect(page.getByText(/5 rows/).first()).toBeVisible({
@@ -52,7 +52,7 @@ test.describe("Start a report from a data source", () => {
       .getByRole("button", { name: "New report", exact: true })
       .click();
 
-    await expectNewChartTab(page);
+    await expectNewChartTab(page, "sales_data (2)");
     expect(reportId(page)).not.toBe(firstReportId);
     expect(await queryAll<unknown>("listDashboards", {})).toHaveLength(2);
   });
