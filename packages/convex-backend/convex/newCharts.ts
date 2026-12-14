@@ -25,7 +25,10 @@ import { publicCommand, type Command } from "./values";
  * found like any other.
  */
 
-/** More unfinished charts than this on one report are not offered back. */
+/**
+ * The most unfinished charts one person can have on a report. Starting or
+ * claiming one more is refused, so every marked chart stays in `list`.
+ */
 const LIST_LIMIT = 50;
 
 type NewChart = { owner: string; reportId: string; chartId: string };
@@ -60,21 +63,29 @@ async function commit(
   return results;
 }
 
+function unfinishedOn(ctx: QueryCtx, who: Principal, reportId: string) {
+  return ctx.db
+    .query("insights")
+    .withIndex("by_workspaceId_and_newChart", (q) =>
+      q
+        .eq("workspaceId", who.workspaceId)
+        .eq("newChart.owner", who.owner)
+        .eq("newChart.reportId", reportId),
+    )
+    .take(LIST_LIMIT);
+}
+
+async function atLimit(ctx: QueryCtx, who: Principal, reportId: string) {
+  return (await unfinishedOn(ctx, who, reportId)).length >= LIST_LIMIT;
+}
+
 /** The unfinished charts the caller started on a report. */
 export const list = query({
   args: { reportId: v.string() },
   returns: v.array(v.object({ insightId: v.string(), chartId: v.string() })),
   handler: async (ctx, args) => {
     const who = await requireUser(ctx);
-    const rows = await ctx.db
-      .query("insights")
-      .withIndex("by_workspaceId_and_newChart", (q) =>
-        q
-          .eq("workspaceId", who.workspaceId)
-          .eq("newChart.owner", who.owner)
-          .eq("newChart.reportId", args.reportId),
-      )
-      .take(LIST_LIMIT);
+    const rows = await unfinishedOn(ctx, who, args.reportId);
     return rows.flatMap((row) => {
       const mark = markOf(row);
       return mark ? [{ insightId: row.id, chartId: mark.chartId }] : [];
@@ -93,6 +104,10 @@ export const start = mutation({
     await requireReport(ctx, who, args.reportId);
     if (await chartExists(ctx, who, args.chartId))
       throw new ConvexError("Chart already exists");
+    if (await atLimit(ctx, who, args.reportId))
+      throw new ConvexError(
+        "Finish or close some of this report's unsaved charts first",
+      );
     const insightId = String((args.command.args as { id?: unknown }).id);
     await commit(ctx, who, [args.command], async (graph) => {
       const insight = await graph.get("insights", insightId);
@@ -220,6 +235,7 @@ export const claim = mutation({
       )
       .first();
     if (charted || !(await soleUser(ctx, who))) return false;
+    if (await atLimit(ctx, who, args.reportId)) return false;
     await ctx.db.patch(row._id, {
       newChart: {
         owner: who.owner,

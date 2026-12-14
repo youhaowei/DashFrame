@@ -169,6 +169,21 @@ describe("start", () => {
     ).rejects.toThrow("User permission required");
     expect(await listed(report.reportId)).toHaveLength(1);
   });
+
+  it("refuses a chart the list could not show", async () => {
+    const report = await seed();
+    for (let i = 0; i < 50; i++) await startChart(report);
+    const past = uuid();
+    await expect(
+      as().mutation(api.newCharts.start, {
+        reportId: report.reportId,
+        chartId: uuid(),
+        command: createInsight(past, report.tableId),
+      }),
+    ).rejects.toThrow("unsaved charts first");
+    expect(await insight(past)).toBeNull();
+    expect(await listed(report.reportId)).toHaveLength(50);
+  });
 });
 
 describe("land", () => {
