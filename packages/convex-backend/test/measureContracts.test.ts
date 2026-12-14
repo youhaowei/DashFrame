@@ -232,22 +232,29 @@ it("repairs the insight overlay read by a legacy GA4 draft preview", async () =>
     name: "Report",
   };
   await t.run(async (ctx) => {
-    await ctx.db.insert("dataSources", {
-      ...row,
-      id: "ga4",
-      kind: "googleAnalytics",
-    });
-    await ctx.db.insert("dataTables", {
-      ...row,
-      id: "table",
-      dataSourceId: "ga4",
-    });
-    const base = {
-      ...row,
-      id: "question",
-      definition: { metrics: [sumOfActiveUsers("table")] },
+    const staged = {
+      workspaceId: who.workspaceId,
+      draftId: "draft",
+      base: null,
     };
-    await ctx.db.insert("insights", base);
+    await ctx.db.insert("draftChanges", {
+      ...staged,
+      table: "dataSources",
+      id: "ga4",
+      value: { ...row, id: "ga4", kind: "googleAnalytics" },
+    });
+    await ctx.db.insert("draftChanges", {
+      ...staged,
+      table: "dataTables",
+      id: "table",
+      value: {
+        ...row,
+        id: "table",
+        dataSourceId: "ga4",
+        fields: [dateField("table")],
+        metrics: [],
+      },
+    });
     await ctx.db.insert("drafts", {
       workspaceId: who.workspaceId,
       draftId: "draft",
@@ -258,19 +265,27 @@ it("repairs the insight overlay read by a legacy GA4 draft preview", async () =>
       commandCount: 1,
     });
     await ctx.db.insert("draftChanges", {
-      workspaceId: who.workspaceId,
-      draftId: "draft",
+      ...staged,
       table: "insights",
-      id: base.id,
-      base,
-      value: { ...base, name: "Edited" },
+      id: "question",
+      value: {
+        ...row,
+        id: "question",
+        name: "Edited",
+        definition: { metrics: [sumOfActiveUsers("table")] },
+      },
     });
   });
   await repair(1);
   await t.finishAllScheduledFunctions(vi.runAllTimers);
-  const preview = await t.run(async (ctx) =>
-    (await readGraph(ctx, who, "draft")).get("insights", "question"),
-  );
+  const [table, preview] = await t.run(async (ctx) => {
+    const graph = await readGraph(ctx, who, "draft");
+    return Promise.all([
+      graph.get("dataTables", "table"),
+      graph.get("insights", "question"),
+    ]);
+  });
+  expect(table.fields?.[0]?.scope).toBe("time");
   expect(preview).toMatchObject({
     name: "Edited",
     definition: { metrics: [{ contract: { kind: "non-additive" } }] },

@@ -159,7 +159,9 @@ export default defineSchema({
     id: v.string(),
     base: v.union(artifact, v.null()),
     value: v.union(artifact, v.null()),
-  }).index("by_workspaceId_and_draftId", ["workspaceId", "draftId"]),
+  })
+    .index("by_workspaceId_and_draftId", ["workspaceId", "draftId"])
+    .index("by_draft_artifact", ["workspaceId", "draftId", "table", "id"]),
   revokedCredentials: defineTable({
     workspaceId: v.string(),
     credentialId: v.string(),

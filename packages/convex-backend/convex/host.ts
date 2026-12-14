@@ -1,3 +1,4 @@
+import { ga4Repair, legacyGa4Source, repairedGa4Table } from "./ga4Contracts";
 import { operation, runHostCommit, runHostDraft } from "./hostCommands";
 import {
   assertResourcesWritable,
@@ -176,12 +177,6 @@ async function endBulkRun(
   const current = await bulkRunRecord(ctx, workspaceId, operation);
   if (current?.value.runId === runId) await ctx.db.delete(current._id);
 }
-// Keep this map aligned with DIMENSION_SCOPES in connector-ga4/src/metadata.ts.
-const GA4_FIELD_SCOPES = {
-  date: "time",
-  yearWeek: "time",
-  sessionDefaultChannelGroup: "session",
-} as const;
 /**
  * Bound the frames a data table accumulates across refreshes: keep the frame
  * the table now points at and the one it pointed at before (one-step rollback,
@@ -303,93 +298,14 @@ type Ga4RepairResult = {
   complete: boolean;
 };
 const GA4_REPAIR = "ga4MeasureContracts";
-/** Whether a source is a GA4 source whose binding predates measure contracts. */
-function legacyGa4Source(source: Doc<"dataSources"> | null): boolean {
-  const version = source?.config?.sourceBindingVersion;
-  return (
-    source?.kind === "googleAnalytics" &&
-    (version === undefined || version === "v1" || version === "v2")
-  );
-}
-/** Whether a table, named by an insight metric, belongs to a legacy GA4 source. */
-function legacyGa4TableLookup(
-  ctx: QueryCtx,
-  workspaceId: string,
-  budget: BulkBudget,
-) {
-  // Each table and source is read once per batch, and charged to it.
-  const sources = new Map<string, boolean>();
-  const tables = new Map<string, boolean>();
-  return async (tableId: string) => {
-    let eligible = tables.get(tableId);
-    if (eligible !== undefined) return eligible;
-    const table = await find(ctx, workspaceId, "dataTables", tableId);
-    budget.chargeLookup(table);
-    const dataSourceId = table?.dataSourceId;
-    if (dataSourceId === undefined) eligible = false;
-    else {
-      eligible = sources.get(dataSourceId);
-      if (eligible === undefined) {
-        const source = (await find(
-          ctx,
-          workspaceId,
-          "dataSources",
-          dataSourceId,
-        )) as Doc<"dataSources"> | null;
-        budget.chargeLookup(source);
-        eligible = legacyGa4Source(source);
-        sources.set(dataSourceId, eligible);
-      }
-    }
-    tables.set(tableId, eligible);
-    return eligible;
-  };
-}
 async function repairGa4Table(
   ctx: MutationCtx,
   table: Doc<"dataTables">,
 ): Promise<boolean> {
-  let changed = false;
-  const fields = (table.fields ?? []).map((field) => {
-    const columnName = field.columnName;
-    const scope =
-      typeof columnName === "string"
-        ? GA4_FIELD_SCOPES[columnName as keyof typeof GA4_FIELD_SCOPES]
-        : undefined;
-    if (field.scope !== undefined || scope === undefined) return field;
-    changed = true;
-    return { ...field, scope };
-  });
-  const metrics = (table.metrics ?? []).map((metric) => {
-    if (
-      metric.columnName !== "activeUsers" ||
-      metric.aggregation !== "sum" ||
-      metric.expression !== undefined ||
-      metric.contract !== undefined
-    )
-      return metric;
-    changed = true;
-    return {
-      ...metric,
-      ...(metric.name === "Sum of Active users"
-        ? { name: "Active users" }
-        : {}),
-      contract: { kind: "non-additive" },
-    };
-  });
-  if (!changed) return false;
-  try {
-    parseStoredDataTableState(
-      { ...table, fields, metrics },
-      "GA4 measure repair",
-    );
-  } catch (error) {
-    console.warn(`Skipped malformed GA4 table ${table.id}`, error);
-    return false;
-  }
+  const patch = repairedGa4Table(table);
+  if (!patch) return false;
   await ctx.db.patch(table._id, {
-    fields,
-    metrics,
+    ...patch,
     revision: table.revision + 1,
     // Saved measure edits invalidate imported data; this metadata-only
     // repair changes query semantics without requiring a connector fetch.
@@ -397,56 +313,55 @@ async function repairGa4Table(
   });
   return true;
 }
-async function repairedGa4Definition(
-  insight: ArtifactRow,
-  ga4Table: (tableId: string) => Promise<boolean>,
-): Promise<ObjectValue | undefined> {
-  const definition = insight.definition;
-  if (!definition || !Array.isArray(definition.metrics)) return undefined;
-  let changed = false;
-  const metrics: typeof definition.metrics = [];
-  try {
-    for (const value of definition.metrics) {
-      if (!value || typeof value !== "object" || Array.isArray(value)) {
-        metrics.push(value);
-        continue;
-      }
-      const metric = value as ObjectValue;
-      if (
-        metric.columnName !== "activeUsers" ||
-        metric.aggregation !== "sum" ||
-        metric.expression !== undefined ||
-        metric.contract !== undefined ||
-        !(await ga4Table(String(metric.sourceTable)))
-      ) {
-        metrics.push(metric);
-        continue;
-      }
-      const repaired = {
-        ...metric,
-        ...(metric.name === "Sum of Active users"
-          ? { name: "Active users" }
-          : {}),
-        contract: { kind: "non-additive" },
-      } satisfies ObjectValue;
-      validateMetric(repaired, true);
-      changed = true;
-      metrics.push(repaired);
-    }
-  } catch (error) {
-    console.warn(`Skipped malformed GA4 insight ${insight.id}`, error);
-    return undefined;
-  }
-  return changed ? { ...definition, metrics } : undefined;
+async function repairDraftChange(
+  ctx: MutationCtx,
+  change: Doc<"draftChanges">,
+  budget: BulkBudget,
+) {
+  if (
+    !change.value ||
+    (change.table !== "insights" && change.table !== "dataTables")
+  )
+    return;
+  const { workspaceId, draftId, table } = change;
+  const repair = ga4Repair(async (dependency, id) => {
+    const staged = await ctx.db
+      .query("draftChanges")
+      .withIndex("by_draft_artifact", (q) =>
+        q
+          .eq("workspaceId", workspaceId)
+          .eq("draftId", draftId)
+          .eq("table", dependency)
+          .eq("id", id),
+      )
+      .unique();
+    budget.chargeLookup(staged);
+    if (staged) return staged.value;
+    const saved = await find(ctx, workspaceId, dependency, id);
+    budget.chargeLookup(saved);
+    return saved;
+  });
+  // Apply the transformation to each snapshot, never substitute today's
+  // canonical row for the original. An earlier repair could have rotated
+  // only the staged insight token. Insight commands don't edit this token.
+  const base = change.base && (await repair(table, change.base));
+  const value = await repair(table, change.value);
+  if (!base && !value) return;
+  const next = { ...change.value, ...value };
+  if (table === "insights" && base && change.base)
+    next.refreshRevision = change.base.refreshRevision;
+  await ctx.db.patch(change._id, {
+    ...(base && change.base ? { base: { ...change.base, ...base } } : {}),
+    value: clean(next),
+  });
 }
 /**
  * Repair legacy GA4 field scopes and active-user measures shipped before
  * contracts. The repair walks the GA4 sources, the tables of each legacy one
- * through the source's index, then saved and staged insights, one `BulkBudget` per
+ * through the source's index, then saved insights and staged changes, one `BulkBudget` per
  * transaction, and schedules itself with where it stopped until everything is
- * walked. Tables of other sources are never read, and a workspace without a
- * legacy source skips the insights. Every boot walks again: a draft written
- * before contracts can still publish legacy rows, so no walk is final.
+ * walked. Without a saved legacy source we skip saved insights, but drafts
+ * may contain their own sources and tables. Every boot walks again.
  *
  * The counts cover canonical rows only. When `complete` is false the
  * next batch is already scheduled; its counts are not reported to the caller,
@@ -485,7 +400,11 @@ export const repairGa4MeasureContracts = internalMutation({
     if (runId === null)
       return { tablesRepaired: 0, insightsRepaired: 0, complete: true };
     const budget = new BulkBudget(bulkBatch(args.batchSize));
-    const legacyGa4Table = legacyGa4TableLookup(ctx, workspaceId, budget);
+    const repair = ga4Repair(async (table, id) => {
+      const row = await find(ctx, workspaceId, table, id);
+      budget.chargeLookup(row);
+      return row;
+    });
     let phase: Ga4RepairPhase = args.phase ?? "tables";
     let sources: CreationKeyset = {
       after: args.sourceAfter,
@@ -558,31 +477,19 @@ export const repairGa4MeasureContracts = internalMutation({
         if (rows.length < requested) sourceId = undefined;
         continue;
       }
-      if (!legacySources) return finish();
+      // Drafts can create their own GA4 sources even in an empty workspace.
+      if (!legacySources) phase = "drafts";
       if (phase === "drafts") {
         // Change ids repeat across drafts. Use one cursor page per mutation,
-        // preserving the original base snapshot and draft conflict metadata.
+        // including when the workspace contains no saved GA4 sources.
         const page = await ctx.db
           .query("draftChanges")
           .withIndex("by_workspaceId_and_draftId", (q) =>
             q.eq("workspaceId", workspaceId),
           )
           .paginate({ cursor: after ?? null, numItems: budget.chunk });
-        for (const change of page.page) {
-          if (change.table !== "insights" || !change.value) continue;
-          const definition = await repairedGa4Definition(
-            change.value,
-            legacyGa4Table,
-          );
-          if (definition)
-            await ctx.db.patch(change._id, {
-              value: {
-                ...change.value,
-                definition,
-                refreshRevision: crypto.randomUUID(),
-              },
-            });
-        }
+        for (const change of page.page)
+          await repairDraftChange(ctx, change, budget);
         if (page.isDone) return finish();
         after = page.continueCursor;
         break;
@@ -596,10 +503,10 @@ export const repairGa4MeasureContracts = internalMutation({
         })
         .take(requested);
       for (const insight of rows) {
-        const definition = await repairedGa4Definition(insight, legacyGa4Table);
-        if (!definition) continue;
+        const patch = await repair("insights", insight);
+        if (!patch) continue;
         await ctx.db.patch(insight._id, {
-          definition,
+          ...patch,
           revision: insight.revision + 1,
           refreshRevision: crypto.randomUUID(),
           updatedAt: Date.now(),

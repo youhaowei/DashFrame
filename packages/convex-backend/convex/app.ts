@@ -1,3 +1,4 @@
+import { guardDraftMeasures } from "./ga4Contracts";
 import { assertResourcesWritable, enqueueCleanup, resources } from "./cleanup";
 import {
   stable,
@@ -408,6 +409,7 @@ export async function replaceDraft(
     throw new ConvexError(
       `Draft is limited to ${DRAFT_COMMAND_LIMIT} commands`,
     );
+  await guardDraftMeasures(graph);
   const diff = await graph.changes();
   await assertResourcesWritable(ctx, row.workspaceId, [
     commands,
@@ -737,6 +739,7 @@ export const publishDraft = mutation({
       results = await execute(graph, commands, who.workspaceId, Date.now(), {
         host: true,
       });
+    await guardDraftMeasures(graph);
     const tablesWritten = await persist(ctx, who.workspaceId, graph);
     await eraseDraft(ctx, row);
     return {

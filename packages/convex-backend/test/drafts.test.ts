@@ -274,6 +274,135 @@ it("deletes draftLog and draftChanges rows on publish", async () => {
 
   expect(await counts()).toEqual({ log: 0, changes: 0 });
 });
+function ga4Commands() {
+  const sourceId = uuid(),
+    tableId = uuid(),
+    id = uuid();
+  const metric = {
+    id: uuid(),
+    name: "Sum of Active users",
+    sourceTable: tableId,
+    columnName: "activeUsers",
+    aggregation: "sum" as const,
+  };
+  const source = cmd("CreateDataSource", {
+    id: sourceId,
+    type: "googleAnalytics",
+    name: "GA4",
+  });
+  const table = cmd("CreateDataTable", {
+    id: tableId,
+    dataSourceId: sourceId,
+    name: "Traffic",
+    table: "traffic",
+    fields: [
+      { id: uuid(), tableId, name: "Date", columnName: "date", type: "date" },
+      {
+        id: uuid(),
+        tableId,
+        name: "Users",
+        columnName: "activeUsers",
+        type: "number",
+      },
+    ],
+    metrics: [
+      {
+        id: metric.id,
+        name: metric.name,
+        tableId,
+        columnName: metric.columnName,
+        aggregation: "sum",
+      },
+    ],
+  });
+  const question = cmd("CreateInsight", {
+    id,
+    name: "Audience",
+    source: { sourceType: "dataTable", sourceId: tableId },
+    metrics: [metric],
+  });
+  const edit = (name: string) =>
+    cmd("SetInsightMetrics", { id, metrics: [{ ...metric, name }] });
+  return { source, table, question, edit, id, tableId, sourceId };
+}
+
+const guard = { metrics: [{ contract: { kind: "non-additive" } }] };
+const migrate = () =>
+  t.mutation(internal.host.repairGa4MeasureContracts, { workspaceId: "w" });
+
+it("publishes a legacy rename after GA4 repair but preserves concurrent metric conflicts", async () => {
+  const { source, table, question, edit, id } = ga4Commands();
+  await user().mutation(api.app.commitBatch, {
+    commands: [source, table, question],
+  });
+  const { draftId } = await user().mutation(api.app.draftBatch, {
+    commands: [rename(id, "Renamed")],
+  });
+  const conflict = await user().mutation(api.app.draftBatch, {
+    commands: [edit("Draft")],
+  });
+  await user().mutation(api.app.commitBatch, {
+    commands: [edit("Concurrent")],
+  });
+  await migrate();
+  await user().mutation(api.app.publishDraft, await publication(draftId));
+  const saved = await user().query(api.app.getInsight, { id });
+  expect(saved).toMatchObject({ name: "Renamed", ...guard });
+  expect(saved?.metrics[0]?.name).toBe("Concurrent");
+  await expect(
+    user().mutation(api.app.publishDraft, await publication(conflict.draftId)),
+  ).rejects.toThrow("conflicts");
+});
+
+it("keeps GA4 guards when replaying create and metric edits after draft append", async () => {
+  const { source, table, question, edit, id } = ga4Commands();
+  await user().mutation(api.app.commitBatch, { commands: [source, table] });
+  for (const command of [question, edit("Edited")]) {
+    const { draftId } = await user().mutation(api.app.draftBatch, {
+      commands: [command],
+    });
+    await migrate();
+    expect(
+      await user().query(api.app.getInsight, { id, draftId }),
+    ).toMatchObject(guard);
+    await user().mutation(api.app.draftBatch, {
+      draftId,
+      commands: [rename(id, "Appended")],
+    });
+    await user().mutation(api.app.publishDraft, await publication(draftId));
+    expect(await user().query(api.app.getInsight, { id })).toMatchObject(guard);
+  }
+});
+
+it("resolves a staged GA4 table and source only within their own draft", async () => {
+  const { source, table, question, id, tableId, sourceId } = ga4Commands();
+  const { draftId } = await user().mutation(api.app.draftBatch, {
+    commands: [source, table, question],
+  });
+  const csv = await user().mutation(api.app.draftBatch, {
+    commands: [
+      cmd("CreateDataSource", { id: sourceId, type: "csv", name: "CSV" }),
+      table,
+      question,
+    ],
+  });
+  await migrate();
+  for (const view of [{ draftId }, {}]) {
+    expect(
+      await user().query(api.app.getDataTable, { id: tableId, ...view }),
+    ).toMatchObject(guard);
+    expect(
+      await user().query(api.app.getInsight, { id, ...view }),
+    ).toMatchObject(guard);
+    if (view.draftId)
+      await user().mutation(api.app.publishDraft, await publication(draftId));
+  }
+  expect(
+    (await user().query(api.app.getInsight, { id, draftId: csv.draftId }))
+      ?.metrics[0],
+  ).not.toHaveProperty("contract");
+});
+
 it("blocks same-cell conflicts but merges disjoint canonical edits", async () => {
   const { tableId } = await seed();
   const { draftId } = await user().mutation(api.app.draftBatch, {
