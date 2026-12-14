@@ -291,8 +291,12 @@ export const initializeProject = internalMutation({
   },
 });
 
-type Ga4RepairPhase = "tables" | "insights";
-const ga4RepairPhase = v.union(v.literal("tables"), v.literal("insights"));
+type Ga4RepairPhase = "tables" | "insights" | "drafts";
+const ga4RepairPhase = v.union(
+  v.literal("tables"),
+  v.literal("insights"),
+  v.literal("drafts"),
+);
 type Ga4RepairResult = {
   tablesRepaired: number;
   insightsRepaired: number;
@@ -393,13 +397,12 @@ async function repairGa4Table(
   });
   return true;
 }
-async function repairGa4Insight(
-  ctx: MutationCtx,
-  insight: Doc<"insights">,
+async function repairedGa4Definition(
+  insight: ArtifactRow,
   ga4Table: (tableId: string) => Promise<boolean>,
-): Promise<boolean> {
+): Promise<ObjectValue | undefined> {
   const definition = insight.definition;
-  if (!definition || !Array.isArray(definition.metrics)) return false;
+  if (!definition || !Array.isArray(definition.metrics)) return undefined;
   let changed = false;
   const metrics: typeof definition.metrics = [];
   try {
@@ -432,27 +435,20 @@ async function repairGa4Insight(
     }
   } catch (error) {
     console.warn(`Skipped malformed GA4 insight ${insight.id}`, error);
-    return false;
+    return undefined;
   }
-  if (!changed) return false;
-  await ctx.db.patch(insight._id, {
-    definition: { ...definition, metrics },
-    revision: insight.revision + 1,
-    refreshRevision: crypto.randomUUID(),
-    updatedAt: Date.now(),
-  });
-  return true;
+  return changed ? { ...definition, metrics } : undefined;
 }
 /**
  * Repair legacy GA4 field scopes and active-user measures shipped before
  * contracts. The repair walks the GA4 sources, the tables of each legacy one
- * through the source's index, and then every insight, one `BulkBudget` per
+ * through the source's index, then saved and staged insights, one `BulkBudget` per
  * transaction, and schedules itself with where it stopped until everything is
  * walked. Tables of other sources are never read, and a workspace without a
  * legacy source skips the insights. Every boot walks again: a draft written
  * before contracts can still publish legacy rows, so no walk is final.
  *
- * The counts cover the rows this call repaired. When `complete` is false the
+ * The counts cover canonical rows only. When `complete` is false the
  * next batch is already scheduled; its counts are not reported to the caller,
  * and the rows it has not reached yet keep their legacy measures until it
  * runs. A call made while a walk is still queued starts a fresh walk and
@@ -473,7 +469,7 @@ export const repairGa4MeasureContracts = internalMutation({
     sourceId: v.optional(v.string()),
     tableAfter: v.optional(v.number()),
     tableSeen: v.optional(v.array(v.string())),
-    /** The insight id the previous batch stopped at. */
+    /** Last insight id, then a pagination cursor for staged changes. */
     after: v.optional(v.string()),
     /** Whether a legacy source was met; without one no insight needs repair. */
     legacySources: v.optional(v.boolean()),
@@ -563,6 +559,34 @@ export const repairGa4MeasureContracts = internalMutation({
         continue;
       }
       if (!legacySources) return finish();
+      if (phase === "drafts") {
+        // Change ids repeat across drafts. Use one cursor page per mutation,
+        // preserving the original base snapshot and draft conflict metadata.
+        const page = await ctx.db
+          .query("draftChanges")
+          .withIndex("by_workspaceId_and_draftId", (q) =>
+            q.eq("workspaceId", workspaceId),
+          )
+          .paginate({ cursor: after ?? null, numItems: budget.chunk });
+        for (const change of page.page) {
+          if (change.table !== "insights" || !change.value) continue;
+          const definition = await repairedGa4Definition(
+            change.value,
+            legacyGa4Table,
+          );
+          if (definition)
+            await ctx.db.patch(change._id, {
+              value: {
+                ...change.value,
+                definition,
+                refreshRevision: crypto.randomUUID(),
+              },
+            });
+        }
+        if (page.isDone) return finish();
+        after = page.continueCursor;
+        break;
+      }
       const requested = budget.chunk;
       const rows = await ctx.db
         .query("insights")
@@ -571,11 +595,23 @@ export const repairGa4MeasureContracts = internalMutation({
           return after === undefined ? range : range.gt("id", after);
         })
         .take(requested);
-      for (const insight of rows)
-        if (await repairGa4Insight(ctx, insight, legacyGa4Table))
-          insightsRepaired += 1;
+      for (const insight of rows) {
+        const definition = await repairedGa4Definition(insight, legacyGa4Table);
+        if (!definition) continue;
+        await ctx.db.patch(insight._id, {
+          definition,
+          revision: insight.revision + 1,
+          refreshRevision: crypto.randomUUID(),
+          updatedAt: Date.now(),
+        });
+        insightsRepaired += 1;
+      }
       budget.charge(rows);
-      if (rows.length < requested) return finish();
+      if (rows.length < requested) {
+        phase = "drafts";
+        after = undefined;
+        continue;
+      }
       after = rows[rows.length - 1]!.id;
     }
     await ctx.scheduler.runAfter(0, internal.host.repairGa4MeasureContracts, {

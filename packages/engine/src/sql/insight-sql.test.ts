@@ -259,6 +259,72 @@ describe("buildInsightSQL — measure aggregation contracts", () => {
     expect(withoutMeasures).toBe(withMeasures);
   });
 
+  it("ranks a scope-restricted measure only when the omitted channel is pinned", () => {
+    const restricted: InsightMetric = {
+      ...sessions,
+      contract: { kind: "additive", additiveOver: ["time"] },
+    };
+    const rank = (filter: InsightFilter) =>
+      sqlFor([week.id], [restricted], {
+        filters: [filter],
+        reporting: {
+          topN: {
+            fieldId: week.id,
+            measureId: restricted.id,
+            count: 1,
+            direction: "desc",
+          },
+        },
+      });
+    expect(
+      rank({ field: "channel", operator: "eq", value: "Search" }),
+    ).toContain("ORDER BY SUM(");
+    expect(
+      rank({ field: regionAlias, operator: "in", value: ["Search"] }),
+    ).toContain("ORDER BY SUM(");
+    expect(() =>
+      rank({ field: "channel", operator: "in", value: ["Search", "Social"] }),
+    ).toThrow("RUNTIME_TOPN_MEASURE_NOT_ADDITIVE");
+  });
+
+  it("guards a joined measure across its scoped right key without exposing the key", () => {
+    const rightId = "22222222-1111-1111-1111-111111111111" as UUID;
+    const right = {
+      ...table,
+      id: rightId,
+      name: "traffic",
+      dataFrameId: rightId,
+      fields: [channel, sessionsField].map((field) => ({
+        ...field,
+        tableId: rightId,
+      })),
+    };
+    const base = { ...BASE_TABLE, fields: [AMOUNT_FIELD] };
+    const insight: Insight = {
+      ...metricsOnlyInsight(),
+      joins: [
+        {
+          type: "inner",
+          rightTableId: rightId,
+          leftKey: "amount",
+          rightKey: "channel",
+        },
+      ],
+      metrics: [
+        {
+          ...sessions,
+          sourceTable: rightId,
+          contract: { kind: "additive", additiveOver: ["time"] },
+        },
+      ],
+    };
+    const joined = new Map([[rightId, right]]);
+    expect(buildInsightAvailableFields(base, joined, insight)).toHaveLength(2);
+    expect(buildInsightSQL(base, joined, insight, QUERY_OPTS)).toContain(
+      `COUNT(DISTINCT ROW("${regionAlias}"))`,
+    );
+  });
+
   it("rejects Top N ranking when its measure is guarded across another scope", () => {
     expect(() =>
       sqlFor([week.id, channel.id], [active], {

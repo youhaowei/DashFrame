@@ -378,11 +378,12 @@ export function buildInsightSQL(
     baseFields,
     effectiveInsight,
     joinedTables,
+    mode !== "model" && effectiveInsight.metrics.length > 0,
   );
 
   if (!joined) return null;
 
-  // `availableFields` is the exact column set present in the joined subquery —
+  // `availableFields` is the visible column set in the joined subquery —
   // dropped right join-keys are already excluded. Using it (rather than the raw
   // union of all table fields) ensures a filter can only resolve to a column
   // that actually exists in the FROM clause; anything else is safely skipped.
@@ -531,6 +532,7 @@ function buildJoinedSQL(
   baseFields: Field[],
   insight: Insight,
   joinedTables: Map<UUID, DataTable>,
+  guardKeys: boolean,
 ): { sql: string; availableFields: Field[] } | null {
   // First, wrap base table with UUID-aliased columns
   const baseSelects = buildFieldSelects(baseDisplayName, baseFields);
@@ -554,6 +556,7 @@ function buildJoinedSQL(
       baseDisplayName,
       currentFields,
       instanceIndex,
+      guardKeys,
     );
 
     if (joinResult) {
@@ -569,7 +572,7 @@ function buildJoinedSQL(
     }
   }
 
-  // `currentFields` is the exact column set in the emitted subquery — dropped
+  // `currentFields` is the visible column set in the emitted subquery — dropped
   // join keys and instance suffixes already applied. Returning it lets callers
   // build display-name/type maps that match the FROM clause precisely.
   return { sql: currentSQL, availableFields: currentFields };
@@ -655,6 +658,11 @@ export function buildInsightAvailableFields(
   return currentFields;
 }
 
+// Preserve raw scoped keys privately for guards, even if the join coerces
+// different right values to one left key or coalesces unmatched rows.
+const scopedKeys = Symbol("scopedKeys");
+type JoinedField = Field & { [scopedKeys]?: Field[] };
+
 /** Result from processing a single join */
 interface JoinResult {
   sql: string;
@@ -680,6 +688,7 @@ function processSingleJoin(
   currentDisplayName: string,
   currentFields: Field[],
   joinInstanceIndex: number,
+  guardKeys: boolean,
 ): JoinResult | null {
   // Validate join table
   const joinTable = joinedTables.get(join.rightTableId);
@@ -757,7 +766,27 @@ function processSingleJoin(
     );
   });
 
-  const selectParts = [...baseSelects, ...joinSelects];
+  const passthrough = currentFields.flatMap((field: JoinedField) =>
+    (field[scopedKeys] ?? []).map((key) =>
+      quoteIdentifier(fieldIdToColumnAlias(key.id)),
+    ),
+  );
+  let leftFields = currentFields;
+  if (guardKeys && joinKeyField.scope) {
+    const key = {
+      ...joinKeyField,
+      id: joinInstanceFieldId(joinKeyField.id, joinInstanceIndex) as UUID,
+    };
+    joinSelects.push(
+      buildColumnSelectWithFieldId(joinDisplayName, rightColName, key.id),
+    );
+    leftFields = currentFields.map((field: JoinedField) =>
+      field === currentKeyField
+        ? { ...field, [scopedKeys]: [...(field[scopedKeys] ?? []), key] }
+        : field,
+    );
+  }
+  const selectParts = [...baseSelects, ...passthrough, ...joinSelects];
 
   // Build JOIN SQL using the UUID alias for the join condition.
   const sql = `(
@@ -778,7 +807,7 @@ function processSingleJoin(
     id: joinInstanceFieldId(f.id, joinInstanceIndex) as UUID,
   }));
 
-  const allFields = [...currentFields, ...instanceFields];
+  const allFields = [...leftFields, ...instanceFields];
 
   return { sql, allFields, displayName: joinDisplayName };
 }
@@ -1331,13 +1360,15 @@ function blockingDimensions(
   fields: Map<string, Field>,
   groupedFieldIds: ReadonlySet<string>,
 ): Field[] {
-  return Array.from(fields.values()).filter(
-    (field) =>
-      field.tableId === metric.sourceTable &&
-      field.scope !== undefined &&
-      !groupedFieldIds.has(field.id) &&
-      !measureCombinesOver(metric.contract, [field.scope]),
-  );
+  return Array.from(fields.values())
+    .flatMap((field: JoinedField) => [field, ...(field[scopedKeys] ?? [])])
+    .filter(
+      (field) =>
+        field.tableId === metric.sourceTable &&
+        field.scope !== undefined &&
+        !groupedFieldIds.has(field.id) &&
+        !measureCombinesOver(metric.contract, [field.scope]),
+    );
 }
 
 function compileMeasureExpression(
@@ -2605,6 +2636,41 @@ function eligibleTopNSource(
   return `(SELECT "__eligible_source".* FROM (SELECT * FROM ${fromClause} ${whereClause}) AS "__eligible_source" WHERE EXISTS (SELECT 1 FROM (${eligible}) AS "__eligible_groups" WHERE ${matches.join(" AND ")})) AS "__eligible_rank_source"`;
 }
 
+function singleFilterValue({ operator, value }: InsightFilter): unknown {
+  if (operator === "eq") return value;
+  if (operator !== "in") return undefined;
+  if (!Array.isArray(value)) return value;
+  return value.length === 1 ? value[0] : undefined;
+}
+
+function rankingDimensions(
+  field: Field,
+  insight: Insight,
+  fields: Map<string, Field>,
+) {
+  const groups = new Set(
+    insight.reporting?.dateGrains?.[field.id] ? [] : [field.id],
+  );
+  // Only predicates actually applied before ranking can fix a dimension.
+  for (const filter of insight.filters ?? []) {
+    const value = singleFilterValue(filter);
+    if (value === undefined || isMetricFilter(filter, insight, fields))
+      continue;
+    const pinned = Array.from(fields.values()).find((candidate) =>
+      fieldMatchesReference(candidate, filter.field),
+    );
+    // Mixed-type comparisons can coerce distinct strings ("01", "1") to one number.
+    if (
+      pinned &&
+      (value === null ||
+        typeof value === pinned.type ||
+        (pinned.type === "date" && typeof value === "string"))
+    )
+      groups.add(pinned.id);
+  }
+  return groups;
+}
+
 /** Rank a selected dimension independently of the other grouping dimensions. */
 function buildTopNSource(
   fromClause: string,
@@ -2633,9 +2699,7 @@ function buildTopNSource(
     fields,
     insight.reporting,
   );
-  const rankingGroups = new Set(
-    insight.reporting?.dateGrains?.[field.id] ? [] : [field.id],
-  );
+  const rankingGroups = rankingDimensions(field, insight, fields);
   const measure = compileGuardedMeasure(
     metric,
     insight.metrics,

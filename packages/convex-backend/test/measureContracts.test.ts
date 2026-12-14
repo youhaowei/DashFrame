@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { convexTest } from "convex-test";
 import { internal } from "../convex/_generated/api";
 import { validateMetric } from "../convex/engine";
+import { readGraph } from "../convex/store";
 import schema from "../convex/schema";
 import { parseStoredDataTableState } from "../convex/tableCodec";
 
@@ -215,6 +216,65 @@ it("scopes legacy GA4 dates without changing Count measures or other sources", a
           row.metrics?.[0]?.name === "Sum of Active users",
       ),
   ).toBe(true);
+});
+
+it("repairs the insight overlay read by a legacy GA4 draft preview", async () => {
+  vi.useFakeTimers();
+  const who = {
+    workspaceId: "workspace",
+    owner: "user:a",
+    kind: "user" as const,
+  };
+  const row = {
+    workspaceId: who.workspaceId,
+    revision: 1,
+    createdAt: 1,
+    name: "Report",
+  };
+  await t.run(async (ctx) => {
+    await ctx.db.insert("dataSources", {
+      ...row,
+      id: "ga4",
+      kind: "googleAnalytics",
+    });
+    await ctx.db.insert("dataTables", {
+      ...row,
+      id: "table",
+      dataSourceId: "ga4",
+    });
+    const base = {
+      ...row,
+      id: "question",
+      definition: { metrics: [sumOfActiveUsers("table")] },
+    };
+    await ctx.db.insert("insights", base);
+    await ctx.db.insert("drafts", {
+      workspaceId: who.workspaceId,
+      draftId: "draft",
+      owner: who.owner,
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      commandCount: 1,
+    });
+    await ctx.db.insert("draftChanges", {
+      workspaceId: who.workspaceId,
+      draftId: "draft",
+      table: "insights",
+      id: base.id,
+      base,
+      value: { ...base, name: "Edited" },
+    });
+  });
+  await repair(1);
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  const preview = await t.run(async (ctx) =>
+    (await readGraph(ctx, who, "draft")).get("insights", "question"),
+  );
+  expect(preview).toMatchObject({
+    name: "Edited",
+    definition: { metrics: [{ contract: { kind: "non-additive" } }] },
+  });
 });
 
 it("repairs legacy v2 GA4 contracts and field scopes exactly once", async () => {
