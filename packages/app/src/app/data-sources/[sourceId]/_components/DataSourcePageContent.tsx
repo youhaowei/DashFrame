@@ -1,3 +1,4 @@
+import { ConvexReview } from "@/components/data-sources/ConvexSource";
 import { DataPickerModal } from "@/components/data-sources/DataPickerModal";
 import { Ga4PropertyPicker } from "@/components/data-sources/Ga4PropertyPicker";
 import { Ga4SignInAgain } from "@/components/data-sources/Ga4SignInAgain";
@@ -423,6 +424,12 @@ export default function DataSourcePageContent({
           ) : null
         }
       >
+        {dataSource.type === "convex" && (
+          <ConvexStatus
+            status={dataSource.config.syncStatus}
+            sourceId={dataSource.id}
+          />
+        )}
         {/* Collapses by the header's own width, as the insight header does. */}
         <header className="@container flex h-10 shrink-0 items-center gap-1.5 overflow-x-auto px-1 whitespace-nowrap [scrollbar-width:thin] [&>*]:shrink-0 [&>input]:shrink">
           <WorkbenchPaneToggle
@@ -976,4 +983,27 @@ function FieldInspectorPane({
       }}
     />
   );
+}
+
+function ConvexStatus({
+  status,
+  sourceId,
+}: {
+  status: unknown;
+  sourceId: string;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 px-2 py-1 text-sm text-neutral-fg-subtle">
+      <span role="status">{convexStatus(status)}</span>
+      {status === "review" && <ConvexReview sourceId={sourceId} />}
+    </div>
+  );
+}
+function convexStatus(status: unknown) {
+  if (status === "error")
+    return "Convex update failed. Check the connection and field types.";
+  if (status === "review")
+    return "Convex fields changed. New fields are excluded.";
+  if (status === "live") return "Convex · Live";
+  return "Connecting to Convex…";
 }

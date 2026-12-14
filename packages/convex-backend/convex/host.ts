@@ -949,13 +949,43 @@ export const publishMaterialization = internalMutation({
       // REST validated the schema of the captured generation. A same-name
       // replacement can change both fields and frame while the GET is in flight.
       if (
-        source.provenance.connectorKind === "rest" &&
+        ["rest", "convex"].includes(source.provenance.connectorKind) &&
         binding.expectedDataFrameId !== (table.dataFrameId ?? null)
       )
         throw new ConvexError({
           code: "REST_GENERATION_CHANGED",
           tableId: binding.id,
         });
+      if (value.convexReview) {
+        const owner = await find(
+          ctx,
+          args.workspaceId,
+          "dataSources",
+          binding.dataSourceId,
+        );
+        const current = table.fields ?? [];
+        if (
+          owner?.kind !== "convex" ||
+          owner.config?.binding !== value.convexReview.expectedBinding ||
+          current.some((field, i) => field.id !== frame.schema[i]?.id)
+        )
+          throw new Error("SOURCE_BINDING_CHANGED");
+        const added = frame.schema.slice(current.length).map((field) => ({
+          ...field,
+          tableId: table.id,
+          columnName: field.name,
+        }));
+        // The binding, schema and frame pointer commit in this same transaction.
+        await ctx.db.patch(owner._id, {
+          config: {
+            ...owner.config,
+            binding: value.convexReview.binding,
+          },
+          revision: owner.revision + 1,
+          updatedAt: Date.now(),
+        });
+        await ctx.db.patch(table._id, { fields: [...current, ...added] });
+      }
       await putFrame(ctx, args.workspaceId, {
         id: frame.id,
         fieldIds: frame.fieldIds,
@@ -1469,3 +1499,84 @@ export {
   settleHostBatch,
   listPendingHostBatches,
 } from "./hostBatches";
+
+// Only the local host can bind a reviewed projection to a live public query.
+export const addConvexSource = internalMutation({
+  args: {
+    ...workspace,
+    id: v.string(),
+    tableId: v.string(),
+    name: v.string(),
+    binding: v.string(),
+    fields: v.array(object),
+  },
+  returns: v.null(),
+  handler: async (ctx, { workspaceId, id, tableId, name, binding, fields }) => {
+    const common = { workspaceId, revision: 1, createdAt: Date.now(), name };
+    await ctx.db.insert("dataSources", {
+      ...common,
+      id,
+      kind: "convex",
+      storage: "live",
+      config: {
+        binding,
+        sourceBindingVersion: "convex-v1",
+        syncStatus: "connecting",
+      },
+    });
+    await ctx.db.insert("dataTables", {
+      ...common,
+      id: tableId,
+      dataSourceId: id,
+      table: name,
+      fields,
+      metrics: [],
+    });
+    return null;
+  },
+});
+export const convexSources = internalQuery({
+  args: workspace,
+  returns: v.array(v.object({ id: v.string(), binding: v.string() })),
+  handler: async (ctx, { workspaceId }) => {
+    const sources = await ctx.db
+      .query("dataSources")
+      .withIndex("by_workspaceId_and_kind", (q) =>
+        q.eq("workspaceId", workspaceId).eq("kind", "convex"),
+      )
+      .collect();
+    return sources.flatMap(({ id, config }) =>
+      config?.sourceBindingVersion === "convex-v1" &&
+      typeof config.binding === "string"
+        ? [{ id, binding: config.binding }]
+        : [],
+    );
+  },
+});
+
+// A supervisor reports transport health independently of binding reads.
+// Never overwrite a concurrent review with a previously read config.
+export const setConvexStatus = internalMutation({
+  args: {
+    ...workspace,
+    id: v.string(),
+    status: v.union(
+      v.literal("connecting"),
+      v.literal("live"),
+      v.literal("review"),
+      v.literal("error"),
+    ),
+  },
+  returns: v.null(),
+  handler: async (ctx, { workspaceId, id, status }) => {
+    const source = await find(ctx, workspaceId, "dataSources", id);
+    if (source?.kind === "convex" && source.config?.syncStatus !== status) {
+      await ctx.db.patch(source._id, {
+        config: { ...source.config, syncStatus: status },
+        revision: source.revision + 1,
+        updatedAt: Date.now(),
+      });
+    }
+    return null;
+  },
+});

@@ -65,6 +65,7 @@ export function SourceConfigPane({
   lastRefreshedAt,
   nameEditor,
 }: SourceConfigPaneProps) {
+  const refreshMode = source.type === "convex" ? "Live subscription" : "Manual";
   const isFile = connector?.sourceType === "file";
   const defaultSchema =
     typeof source.config.defaultSchema === "string"
@@ -91,7 +92,9 @@ export function SourceConfigPane({
                   className="h-3.5 w-3.5 shrink-0 text-neutral-fg-subtle"
                 />
               )}
-              {connector?.name ?? source.type}
+              {source.type === "convex"
+                ? "Convex"
+                : (connector?.name ?? source.type)}
             </span>
           </Setting>
 
@@ -117,7 +120,9 @@ export function SourceConfigPane({
 
           {!isFile && table && (
             <Setting label="Refresh">
-              {refreshedAt ? `Manual · last ${refreshedAt}` : "Manual"}
+              {refreshedAt
+                ? `${refreshMode} · last ${refreshedAt}`
+                : refreshMode}
             </Setting>
           )}
 

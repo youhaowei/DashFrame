@@ -756,6 +756,8 @@ async function run(
   }
   if (p === "setDataSourceConfig") {
     const row = await graph.get("dataSources", id(a.id));
+    if (row.kind === "convex")
+      throw new Error("Convex queries require column review");
     const config = { ...row.config };
     // Persisted rows have positive revisions. Revision zero identifies a source
     // created only in this batch/draft, whose credential came from this caller

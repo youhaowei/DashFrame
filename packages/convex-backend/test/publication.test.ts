@@ -674,3 +674,64 @@ it("projects legacy source provenance consistently before and after automatic pu
   });
   expect((await read())!.refreshRevision).not.toBe(previous);
 });
+
+it("atomically extends a reviewed Convex table without replacing its existing field IDs", async () => {
+  const id = crypto.randomUUID(),
+    tableId = crypto.randomUUID();
+  const first = { id: crypto.randomUUID(), name: "runs", type: "number" };
+  const added = { id: crypto.randomUUID(), name: "region", type: "string" };
+  const existing = { ...first, name: "Runs", columnName: "runs", tableId };
+  await t.mutation(internal.host.addConvexSource, {
+    workspaceId: "w",
+    id,
+    tableId,
+    name: "Usage",
+    fields: [existing],
+    binding: "original",
+  });
+  const provenance = { connectorKind: "convex", bindingVersion: "convex-v1" };
+  const frame = {
+    id: crypto.randomUUID(),
+    fieldIds: [first.id, added.id],
+    rowCount: 1,
+    schema: [first, added],
+  };
+  const value: Publication = {
+    sources: [
+      {
+        source: {
+          table: {
+            id: tableId,
+            dataSourceId: id,
+            table: "Usage",
+            name: "Usage",
+            expectedDataFrameId: null,
+          },
+          provenance,
+        },
+        frame,
+      },
+    ],
+    result: frame,
+    provenance,
+    target: { kind: "refresh" },
+    definitionFingerprint: "test",
+    fetchedAt: 123,
+    convexReview: { expectedBinding: "stale", binding: "reviewed" },
+  };
+  const read = () =>
+    t.query(internal.host.getDataTable, { workspaceId: "w", id: tableId });
+  await expect(publish(value)).rejects.toThrow("SOURCE_BINDING_CHANGED");
+  expect((await read())?.fields).toEqual([existing]);
+  await publish({
+    ...value,
+    convexReview: { expectedBinding: "original", binding: "reviewed" },
+  });
+  expect(await read()).toMatchObject({
+    dataFrameId: frame.id,
+    fields: [existing, { ...added, columnName: added.name, tableId }],
+  });
+  expect(
+    await t.query(internal.host.convexSources, { workspaceId: "w" }),
+  ).toEqual([{ id, binding: "reviewed" }]);
+});

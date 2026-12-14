@@ -81,3 +81,4 @@ docs/screenshots/
 # `git add -A` would publish whatever a session left behind.
 .local/
 .playwright-mcp/
+/scratch/

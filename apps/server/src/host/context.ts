@@ -10,6 +10,11 @@ import type { HostedCredentialOwnership } from "./hosted-credential-ownership";
 
 /** Capabilities injected after HTTP authentication, never accepted from request JSON. */
 export interface HostContext {
+  convexUpdate?: {
+    review?: { binding: string; expectedBinding: string };
+    tableId: string;
+    frame: ReturnType<typeof import("@dashframe/connector-convex").project>;
+  };
   fetchRestTable?: ReturnType<
     typeof import("../standalone-embed").standaloneEmbed
   >["fetchTable"];
