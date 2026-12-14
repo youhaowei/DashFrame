@@ -137,6 +137,59 @@ describe("publication acknowledgement recovery", () => {
     ).toMatchObject({ id });
   });
 
+  it("invalidates manual REST refreshes and rejects a stale generation with the same binding", async () => {
+    const native = convexTest(schema, modules);
+    const workspaceId = "workspace";
+    const id = crypto.randomUUID();
+    const table = {
+      id,
+      name: "Table",
+      table: "data.json",
+      dataSourceId: crypto.randomUUID(),
+      fields: [],
+      metrics: [],
+      createdAt: 0,
+      dataFrameId: crypto.randomUUID(),
+    };
+    await native.run((ctx) =>
+      ctx.db.insert("dataTables", { ...table, workspaceId, revision: 1 }),
+    );
+    const context = {
+      metadata: {
+        publishMaterialization: (value: PublicationMetadata) =>
+          native.mutation(internal.host.publishMaterialization, {
+            workspaceId,
+            value,
+          }),
+      },
+    } as unknown as HostContext;
+    const provenance = { connectorKind: "rest", bindingVersion: "v1" };
+    const publish = (frameId: string) => {
+      const frame = { id: frameId, fieldIds: [], schema: [], rowCount: 1 };
+      return publishMaterialization(context, {
+        target: { kind: "refresh" },
+        sources: [
+          { source: { table, fields: [], rowCount: 1, provenance }, frame },
+        ],
+        result: frame,
+        definitionFingerprint: "test",
+        provenance,
+        fetchedAt: 1,
+      });
+    };
+    const winner = crypto.randomUUID();
+    await publish(winner);
+    await expect(publish(crypto.randomUUID())).rejects.toMatchObject({
+      tableId: id,
+    });
+    expect(
+      await native.query(internal.host.getDataTable, { workspaceId, id }),
+    ).toMatchObject({
+      dataFrameId: winner,
+      refreshRevision: winner,
+    });
+  });
+
   it.each(["absent", "different", "unavailable"] as const)(
     "keeps the outcome unknown when confirmation is %s",
     async (confirmation) => {

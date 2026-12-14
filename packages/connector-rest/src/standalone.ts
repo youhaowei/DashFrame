@@ -6,7 +6,11 @@ import { get as httpGet, type IncomingMessage } from "node:http";
 import { get as httpsGet } from "node:https";
 import { isIP } from "node:net";
 import type { UUID } from "@dashframe/engine";
-import { jsonToDataFrame } from "@dashframe/json";
+import {
+  flattenObject,
+  jsonToDataFrame,
+  type JsonValue,
+} from "@dashframe/json";
 import { extractRows } from "./connector.js";
 import { isPrivateHost } from "./private-host.js";
 
@@ -38,6 +42,23 @@ function checkAddress(
     throw new Error("REST private host or port is not allowed");
 }
 
+// System lookup cannot be cancelled. Stop waiting at the same deadline as
+// the HTTP request, and never dial an address returned after cancellation.
+async function resolveAddresses(host: string, signal: AbortSignal) {
+  signal.throwIfAborted();
+  if (isIP(host)) return [{ address: host }];
+  let cancel: () => void;
+  const aborted = new Promise<never>((_, reject) => {
+    cancel = () => reject(signal.reason);
+    signal.addEventListener("abort", cancel, { once: true });
+  });
+  try {
+    return await Promise.race([lookup(host, { all: true }), aborted]);
+  } finally {
+    signal.removeEventListener("abort", cancel!);
+  }
+}
+
 async function requestPage(
   url: URL,
   allowed: ReadonlySet<string>,
@@ -53,9 +74,7 @@ async function requestPage(
   const port = url.port || (tls ? "443" : "80");
   const host = url.hostname.replace(/^\[|\]$/g, "");
   checkAddress(host, port, allowed);
-  const addresses = isIP(host)
-    ? [{ address: host }]
-    : await lookup(host, { all: true });
+  const addresses = await resolveAddresses(host, signal);
   for (const { address } of addresses) {
     // An arbitrary DNS alias cannot inherit an exception for an IP literal.
     if (
@@ -138,9 +157,21 @@ async function readTable(response: IncomingMessage, tableId: UUID) {
     )
   )
     throw new Error("Expected REST records");
+  const records = rows as JsonValue[];
+  checkTableSize(records);
   // Match the original JSON import's column order, inference and Arrow types.
-  return jsonToDataFrame(
-    rows as Parameters<typeof jsonToDataFrame>[0],
-    tableId,
-  );
+  return jsonToDataFrame(records, tableId);
+}
+
+// JSON import fills missing keys with null. Bound the dense result before
+// allocating it, using the importer's own paths for nested objects and arrays.
+function checkTableSize(rows: JsonValue[]) {
+  const columns = new Set<string>();
+  for (const row of rows) {
+    for (const key of Object.keys(flattenObject(row))) {
+      columns.add(key);
+      if (columns.size > 1024 || columns.size * rows.length > 1_000_000)
+        throw new Error("REST table too large after flattening");
+    }
+  }
 }

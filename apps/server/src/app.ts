@@ -23,7 +23,7 @@ import type { Socket } from "node:net";
 import { createConvexIdentity } from "./convex-identity";
 import { createHostAuthenticator } from "./host/auth";
 import type { HostContext } from "./host/context";
-import { refreshEmbeddedTables } from "./host/data-fetch/embed-refresh";
+import { createDashboardRefresh } from "./host/data-fetch/embed-refresh";
 import { createProductionFetchExecutor } from "./host/data-fetch/production";
 import { createHostMetadata } from "./host/convex-metadata";
 import { createApplicationOperations } from "./host/dispatch";
@@ -470,7 +470,7 @@ function mountStandaloneRoutes(
   connectorCallbackApplication: ReturnType<typeof createApplicationOperations>,
 ) {
   if (standalone) {
-    const execute = createProductionFetchExecutor();
+    const refresh = createDashboardRefresh(createProductionFetchExecutor());
     app.post("/api/embed/dashboards/:id/refresh", async (c) => {
       let principal;
       try {
@@ -479,9 +479,10 @@ function mountStandaloneRoutes(
         return c.json({ error: "Unauthorized" }, 401);
       }
       if (principal.kind !== "user") return c.json({ error: "Forbidden" }, 403);
-      const ids = standalone.tableIds(c.req.param("id"));
-      const result = await refreshEmbeddedTables(
-        execute,
+      const id = c.req.param("id");
+      const ids = standalone.tableIds(id);
+      const result = await refresh(
+        id,
         { ...createContext(principal), requestSignal: c.req.raw.signal },
         ids,
       );

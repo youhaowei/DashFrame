@@ -1,3 +1,4 @@
+import { lookup } from "node:dns/promises";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -5,13 +6,39 @@ import { it, expect, vi, afterEach } from "vite-plus/test";
 import { fetchStandaloneTable, parseAllowedHosts } from "./standalone";
 import { makeRestConnector, noopResolver } from "./connector";
 
-afterEach(() => vi.unstubAllEnvs());
+vi.mock("node:dns/promises", { spy: true });
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+it("releases the caller while DNS is still pending", async () => {
+  const timeout = new AbortController();
+  vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(timeout.signal);
+  vi.mocked(lookup).mockImplementationOnce(() => new Promise<never>(() => {}));
+  const result = fetchStandaloneTable(
+    "https://example.org",
+    randomUUID(),
+    new Set(),
+  );
+  timeout.abort(new Error("deadline"));
+  await expect(result).rejects.toThrow("deadline");
+});
+
 it("permits only an operator-selected private socket and validates each redirect and DNS result", async () => {
   const server = createServer((req, res) => {
     if (req.url === "/redirect")
       res.writeHead(302, { location: "http://127.0.0.2:4320/" }).end();
     else if (req.url === "/dns")
       res.writeHead(302, { location: "http://localhost:4320/" }).end();
+    else if (req.url === "/sparse")
+      res.end(
+        JSON.stringify(
+          Array.from({ length: 10000 }, (_, index) => ({
+            nested: { [index % 101]: 1 },
+          })),
+        ),
+      );
     else res.end('[{"week":"W1","runs":12}]');
   });
   server.listen(0, "127.0.0.1");
@@ -25,6 +52,9 @@ it("permits only an operator-selected private socket and validates each redirect
     const allowed = parseAllowedHosts(host + ",localhost:4320");
     const id = randomUUID();
     expect((await fetchStandaloneTable(base, id, allowed)).rowCount).toBe(1);
+    await expect(
+      fetchStandaloneTable(base + "/sparse", id, allowed),
+    ).rejects.toThrow(/too large after flattening/);
     for (const target of [
       base + "/redirect",
       base + "/dns",

@@ -18,7 +18,9 @@ export class ImportPublicationRejectedError extends Error {
   }
 }
 
-export function importPublicationRejection(error: unknown): string | null {
+export function publicationErrorData(
+  error: unknown,
+): Record<string, unknown> | null {
   if (typeof error !== "object" || error === null || !("data" in error))
     return null;
   let data = (error as { data: unknown }).data;
@@ -30,8 +32,12 @@ export function importPublicationRejection(error: unknown): string | null {
     }
   }
   if (typeof data !== "object" || data === null) return null;
-  const value = data as { code?: unknown; message?: unknown };
-  return value.code === "IMPORT_PUBLICATION_REJECTED" &&
+  return data as Record<string, unknown>;
+}
+
+export function importPublicationRejection(error: unknown): string | null {
+  const value = publicationErrorData(error);
+  return value?.code === "IMPORT_PUBLICATION_REJECTED" &&
     typeof value.message === "string"
     ? value.message
     : null;

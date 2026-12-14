@@ -19,6 +19,7 @@ export const publicationMetadata = v.object({
         table: v.object({
           id: v.string(),
           dataSourceId: v.string(),
+          expectedDataFrameId: v.optional(v.union(v.string(), v.null())),
           table: v.string(),
           name: v.string(),
         }),

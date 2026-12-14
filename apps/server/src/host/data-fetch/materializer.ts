@@ -603,6 +603,7 @@ async function materializeOnce(
       created,
       transientResults,
       publicationAttempted,
+      error,
     );
     if (batch && activeTable) throw new TableRefreshError(activeTable, error);
     throw withPublishedSourceGenerations(error, publishedSourceGenerations);
@@ -617,8 +618,10 @@ async function cleanupFailedMaterialization(
   created: Array<{ id: UUID; registered: boolean }>,
   transientResults: Array<{ id: UUID; registered: boolean }>,
   publicationAttempted: boolean,
+  error: unknown,
 ): Promise<void> {
-  if (!publicationAttempted)
+  // A table-generation conflict definitively rejected the entire transaction.
+  if (!publicationAttempted || error instanceof TableRefreshError)
     await cleanupNewFrames(storage, runtime, dependencies, created);
   if (target.kind === "transient") return;
   await cleanupNewFrames(storage, runtime, dependencies, transientResults);

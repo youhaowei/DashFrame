@@ -946,6 +946,16 @@ export const publishMaterialization = internalMutation({
         table.table !== binding.table
       )
         throw new Error("SOURCE_BINDING_CHANGED");
+      // REST validated the schema of the captured generation. A same-name
+      // replacement can change both fields and frame while the GET is in flight.
+      if (
+        source.provenance.connectorKind === "rest" &&
+        binding.expectedDataFrameId !== (table.dataFrameId ?? null)
+      )
+        throw new ConvexError({
+          code: "REST_GENERATION_CHANGED",
+          tableId: binding.id,
+        });
       await putFrame(ctx, args.workspaceId, {
         id: frame.id,
         fieldIds: frame.fieldIds,
