@@ -980,7 +980,6 @@ export const publishMaterialization = internalMutation({
           config: {
             ...owner.config,
             binding: value.convexReview.binding,
-            syncStatus: "live",
           },
           revision: owner.revision + 1,
           updatedAt: Date.now(),
@@ -1552,5 +1551,32 @@ export const convexSources = internalQuery({
         ? [{ id, binding: config.binding }]
         : [],
     );
+  },
+});
+
+// A supervisor reports transport health independently of binding reads.
+// Never overwrite a concurrent review with a previously read config.
+export const setConvexStatus = internalMutation({
+  args: {
+    ...workspace,
+    id: v.string(),
+    status: v.union(
+      v.literal("connecting"),
+      v.literal("live"),
+      v.literal("review"),
+      v.literal("error"),
+    ),
+  },
+  returns: v.null(),
+  handler: async (ctx, { workspaceId, id, status }) => {
+    const source = await find(ctx, workspaceId, "dataSources", id);
+    if (source?.kind === "convex" && source.config?.syncStatus !== status) {
+      await ctx.db.patch(source._id, {
+        config: { ...source.config, syncStatus: status },
+        revision: source.revision + 1,
+        updatedAt: Date.now(),
+      });
+    }
+    return null;
   },
 });

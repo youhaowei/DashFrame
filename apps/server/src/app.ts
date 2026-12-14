@@ -222,7 +222,7 @@ export async function createDashframeServer(
       metadata,
       cleanupResources: async () => {
         await cleanup!.run();
-        await live?.prune();
+        live?.prune();
       },
       vault: options.vault,
       accessCredentials: options.accessCredentials,

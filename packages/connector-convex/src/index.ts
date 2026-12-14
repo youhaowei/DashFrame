@@ -87,12 +87,17 @@ export function project(
   };
 }
 
-export async function subscribe(
+const handshakeTimeout = 10000;
+const firstResultTimeout = 15000;
+
+// Exactly one SDK client per attempt. Its lifetime ends at disconnect, error,
+// first-result timeout or cancellation. Only the source supervisor retries.
+export async function runQuery(
   config: QueryConfig,
   allowed: ReadonlySet<string>,
-  update: (value: unknown) => void,
-  failed: () => void,
-) {
+  signal: AbortSignal,
+  receive: (value: unknown) => void,
+): Promise<void> {
   const url = new URL(config.url);
   if (
     url.pathname !== "/" ||
@@ -104,9 +109,30 @@ export async function subscribe(
   const address = await checkedAddress(
     url,
     allowed,
-    AbortSignal.timeout(10000),
+    AbortSignal.any([signal, AbortSignal.timeout(handshakeTimeout)]),
   );
-  // Pin the socket even on SDK reconnects. Preserve the original TLS identity.
+  signal.throwIfAborted();
+  let destroySocket: (() => void) | undefined;
+  let client: ConvexClient | undefined;
+  let finish!: () => void;
+  let fail!: (error?: Error) => void;
+  const done = new Promise<void>((resolve, reject) => {
+    finish = resolve;
+    fail = (error) => reject(error ?? new Error("Convex disconnected"));
+  });
+  const timer = setTimeout(
+    () => fail(new Error("Convex query timed out")),
+    firstResultTimeout,
+  );
+  function abort() {
+    // SDK close in CONNECTING waits for a peer event. Disarm SDK retries and
+    // explicitly destroy the transport, without joining that promise.
+    finish();
+    client?.close().catch(() => undefined);
+    client = undefined;
+    destroySocket?.();
+    destroySocket = undefined;
+  }
   class Socket extends WebSocket {
     constructor(endpoint: string) {
       const target = new URL(endpoint);
@@ -118,106 +144,65 @@ export async function subscribe(
           : {}),
         followRedirects: false,
         maxPayload: maxBytes,
+        handshakeTimeout,
       });
-      guardMessages(this, failed);
+      // Bun's ws implementation may ignore handshakeTimeout.
+      const handshake = setTimeout(
+        () => fail(new Error("Convex handshake timed out")),
+        handshakeTimeout,
+      );
+      this.addEventListener("open", () => clearTimeout(handshake));
+      destroySocket = () => {
+        clearTimeout(handshake);
+        this.terminate();
+      };
+      guardMessages(this, () => fail());
+      this.addEventListener("close", () => fail());
     }
   }
-  const client = new ConvexClient(url.origin, {
-    webSocketConstructor: Socket as unknown as typeof globalThis.WebSocket,
-    skipConvexDeploymentUrlCheck: true,
-    logger: false,
-    unsavedChangesWarning: false,
-  });
+  signal.addEventListener("abort", abort, { once: true });
   try {
+    client = new ConvexClient(url.origin, {
+      webSocketConstructor: Socket as unknown as typeof globalThis.WebSocket,
+      skipConvexDeploymentUrlCheck: true,
+      logger: false,
+      unsavedChangesWarning: false,
+    });
     client.onUpdate(
       makeFunctionReference<"query">(config.path),
       config.args,
-      update,
-      failed,
+      (value) => {
+        if (signal.aborted) return;
+        clearTimeout(timer);
+        receive(value);
+      },
+      fail,
     );
-    const unsubscribe = client.subscribeToConnectionState((state) => {
-      if (
-        !state.isWebSocketConnected &&
-        (state.hasEverConnected || state.connectionRetries > 0)
-      )
-        failed();
-    });
-    return () => {
-      unsubscribe();
-      return client.close();
-    };
-  } catch (error) {
-    await client.close();
-    throw error;
+    await done;
+  } finally {
+    signal.removeEventListener("abort", abort);
+    clearTimeout(timer);
+    abort();
   }
 }
 
-// Serialize publications and keep at most one newer full snapshot while busy.
-export function watchQuery(
+// Unsaved queries use the same cancellable attempt as persisted sources.
+export async function firstResult(
   config: QueryConfig,
   allowed: ReadonlySet<string>,
-  publish: (value: unknown) => Promise<void>,
-  error: () => Promise<void>,
-  connect = subscribe,
+  signal: AbortSignal,
 ) {
-  let stopped = false;
-  let pending: { value?: unknown } | undefined;
-  let running: Promise<void> | undefined;
-  let close: (() => Promise<void>) | undefined;
-  let retry: ReturnType<typeof setTimeout> | undefined;
-  let delay = 1000;
-  function enqueue(next: { value?: unknown }) {
-    if (stopped) return;
-    pending = next;
-    if (!running) running = drain();
-  }
-  async function drain() {
-    while (pending && !stopped) {
-      const next = pending;
-      pending = undefined;
-      try {
-        if (!("value" in next)) throw new Error("Disconnected");
-        await publish(next.value);
-      } catch {
-        await error().catch(() => undefined);
-      }
-    }
-    running = undefined;
-  }
-  async function start() {
-    try {
-      close = await connect(
-        config,
-        allowed,
-        (value) => {
-          delay = 1000;
-          enqueue({ value });
-        },
-        () => enqueue({}),
-      );
-    } catch {
-      enqueue({});
-      if (!stopped) {
-        retry = setTimeout(() => {
-          opening = start();
-        }, delay);
-        delay = Math.min(delay * 2, 60000);
-      }
-    }
-  }
-  let opening = start();
-  let closing: Promise<void> | undefined;
-  function unsubscribe() {
-    stopped = true;
-    pending = undefined;
-    clearTimeout(retry);
-    closing ??= opening.then(() => close?.()).catch(() => undefined);
-  }
-  return {
-    unsubscribe,
-    async join() {
-      await closing;
-      await running;
+  const one = new AbortController();
+  let result: unknown;
+  await runQuery(
+    config,
+    allowed,
+    AbortSignal.any([signal, one.signal]),
+    (value) => {
+      result = value;
+      one.abort();
     },
-  };
+  );
+  signal.throwIfAborted();
+  return inspectRows(result);
 }

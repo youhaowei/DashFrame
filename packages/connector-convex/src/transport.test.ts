@@ -1,7 +1,8 @@
+import { createServer } from "node:net";
 import { once } from "node:events";
 import { WebSocketServer } from "ws";
 import { it, expect, vi } from "vite-plus/test";
-import { subscribe } from "./index";
+import { runQuery, firstResult } from "./index";
 import { transitionReader } from "./transport";
 
 it.each([
@@ -22,27 +23,27 @@ it.each([
     throw new Error("Missing address");
   const host = "127.0.0.1:" + address.port;
   const connection = once(server, "connection");
-  const failed = vi.fn(),
-    update = vi.fn();
-  const close = await subscribe(
+  const update = vi.fn();
+  const controller = new AbortController();
+  const attempt = runQuery(
     {
       url: `http://127.0.0.1:${address.port}`,
       path: "datasets:rows",
       args: {},
     },
     new Set([host]),
+    controller.signal,
     update,
-    failed,
   );
   try {
     const [socket] = await connection;
     const closed = once(socket, "close");
     socket.send(data);
+    await expect(attempt).rejects.toThrow();
     await closed;
-    expect(failed).toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
   } finally {
-    await close();
+    controller.abort();
     server.close();
   }
 });
@@ -80,3 +81,42 @@ it("bounds aggregate UTF-8 bytes, part count and the entire assembly deadline", 
     vi.useRealTimers();
   }
 });
+
+it.each(["cancel", "timeout"])(
+  "ends a stalled handshake without waiting for the peer on %s",
+  async (reason) => {
+    const peer = createServer({ allowHalfOpen: true });
+    peer.listen(0, "127.0.0.1");
+    await once(peer, "listening");
+    const address = peer.address();
+    if (!address || typeof address !== "object")
+      throw new Error("Missing address");
+    const host = "127.0.0.1:" + address.port;
+    const controller = new AbortController();
+    const accepted = once(peer, "connection");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const preview = firstResult(
+      {
+        url: `http://127.0.0.1:${address.port}`,
+        path: "datasets:rows",
+        args: {},
+      },
+      new Set([host]),
+      controller.signal,
+    );
+    const [socket] = await accepted;
+    try {
+      const ended = once(socket, "end");
+      socket.resume();
+      if (reason === "cancel") controller.abort();
+      else vi.advanceTimersByTime(10000);
+      await expect(preview).rejects.toThrow();
+      await ended;
+      expect(socket.writable).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      socket.destroy();
+      peer.close();
+    }
+  },
+);
