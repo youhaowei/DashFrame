@@ -209,7 +209,7 @@ export function DashboardItem({
                 size="sm"
                 className={toolButton}
                 onClick={() => {
-                  void commitBatch({
+                  commitBatch({
                     commands: [
                       cmd("UpdateDashboardItem", {
                         dashboardId: dashboardId as UUID,

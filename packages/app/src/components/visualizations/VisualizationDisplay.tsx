@@ -16,7 +16,10 @@ import {
   resolveInsightSourceDataTable,
   useInsightPagination,
 } from "@/hooks/useInsightPagination";
-import { useInsightView } from "@/hooks/useInsightView";
+import {
+  useInsightView,
+  type UseInsightViewOptions,
+} from "@/hooks/useInsightView";
 import { resolveInsightAvailableFields } from "@/lib/insights/compute-combined-fields";
 import {
   type DashboardRuntimeResolution,
@@ -252,6 +255,21 @@ function DisplayHeader({
   );
 }
 
+// A table tile reads the canonical pages directly. It does not need a second
+// materialization for chart marks, or depend on its loading/error state.
+function useChartFrame(
+  tableTile: boolean,
+  insight: Insight | null | undefined,
+  options: UseInsightViewOptions,
+) {
+  const frame = useInsightView(tableTile ? null : insight, options);
+  return tableTile ? { ...frame, isReady: true, error: undefined } : frame;
+}
+
+function reportView(reportId: string | undefined, tileView: string) {
+  return reportId === undefined ? undefined : tileView;
+}
+
 function VisualizationDisplayContent({
   visualizationId,
   overrides,
@@ -391,13 +409,14 @@ function VisualizationDisplayContent({
   // the loopback server stopped or returned 500). Without consuming it here the
   // view never becomes ready and the component would spin forever.
   //
-  const tableTile = reportId !== undefined && tileView === "table";
+  const savedView = reportView(reportId, tileView);
+  const tableTile = savedView === "table";
   const {
     viewName: insightViewName,
     isReady: isInsightViewReady,
     error: insightViewError,
     totalCount: chartFrameCount,
-  } = useInsightView(tableTile || !isPaginationReady ? null : insight, {
+  } = useChartFrame(tableTile, isPaginationReady ? insight : null, {
     runtime: effectiveRuntime,
     presentation: chartPresentation,
   });
@@ -425,8 +444,7 @@ function VisualizationDisplayContent({
   };
 
   // Watch container size changes to detect available space for "Show Both" mode
-  const isDataReady =
-    reportId === undefined && !!activeViz && isPaginationReady;
+  const isDataReady = !!activeViz && isPaginationReady;
 
   // Immediate measurement on layout (before paint) to set correct initial tab
   useLayoutEffect(() => {
@@ -597,7 +615,7 @@ function VisualizationDisplayContent({
     canonicalReady: isPaginationReady,
     canonicalError: paginationError,
     retryCanonical: retryPagination,
-    presentationError: tableTile ? undefined : insightViewError,
+    presentationError: insightViewError,
   });
 
   // A question's result with totals carries total rows; drawn without a
@@ -619,7 +637,7 @@ function VisualizationDisplayContent({
     ),
   });
 
-  const view = reportId === undefined ? activeTab : tileView;
+  const view = savedView ?? activeTab;
   // Check if there's enough space to show both views
   const canShowBoth = visibleRows >= MIN_VISIBLE_ROWS_FOR_BOTH;
   const bothTooltip = canShowBoth
@@ -672,7 +690,7 @@ function VisualizationDisplayContent({
   const isWaitingForData =
     (visualizationId && !activeViz) ||
     isVizLoading ||
-    (!tableTile && !isInsightViewReady) ||
+    !isInsightViewReady ||
     !isPaginationReady;
 
   if (!isMounted || isWaitingForData) {
@@ -798,7 +816,8 @@ function VisualizationDisplayContent({
       {reportId !== undefined && (
         <TileFooter
           sourceName={tileSource}
-          rowCount={tableTile ? totalCount : chartRows}
+          chartRows={chartRows}
+          totalCount={totalCount}
           tableTile={tableTile}
           provenance={tileProvenance(
             activeViz.name,
@@ -875,22 +894,24 @@ function TileHeader({
  */
 function TileFooter({
   sourceName,
-  rowCount,
+  chartRows,
+  totalCount,
   tableTile,
   provenance,
 }: {
   sourceName?: string;
   tableTile: boolean;
-  rowCount: number | undefined;
+  chartRows: number | undefined;
+  totalCount: number;
   provenance: string | null;
 }) {
-  // Rows of the frame the chart draws, not table size: the table itself
-  // keeps no row count.
+  const rowCount = tableTile ? totalCount : chartRows;
+  const suffix = tableTile ? "" : " charted";
   const rowNoun = rowCount === 1 ? "row" : "rows";
   const rows =
     rowCount === undefined
       ? undefined
-      : `${rowCount.toLocaleString()} ${rowNoun}${tableTile ? "" : " charted"}`;
+      : `${rowCount.toLocaleString()} ${rowNoun}${suffix}`;
   const pill = [sourceName, rows].filter(Boolean).join(" · ");
   return (
     <div className="flex min-w-0 shrink-0 items-center gap-2 px-5 pt-1 pb-3.5 text-[11px] leading-4 text-neutral-fg-subtle">

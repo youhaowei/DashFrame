@@ -53,7 +53,7 @@ function useEmbedMessages(loaded: boolean, id: string) {
     let resize: ResizeObserver | undefined;
     let busy: MutationObserver | undefined;
     // Read the same runtime allowlist as frame-ancestors, including on a built host.
-    void fetch(location.pathname, {
+    fetch(location.pathname, {
       method: "HEAD",
       cache: "no-store",
       redirect: "error",
