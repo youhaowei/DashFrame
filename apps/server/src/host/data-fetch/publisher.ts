@@ -54,7 +54,9 @@ function publicationTarget({
     return { kind: "saved", insightId: target.insightId };
   if (target.kind === "refresh")
     return {
-      kind: provenance.connectorKind === "rest" ? "refresh" : "transient",
+      kind: ["rest", "convex"].includes(provenance.connectorKind)
+        ? "refresh"
+        : "transient",
     };
   return { kind: target.kind };
 }
@@ -87,7 +89,7 @@ export async function publishMaterialization(
           dataSourceId: source.table.dataSourceId,
           table: source.table.table,
           name: source.table.name,
-          ...(source.provenance.connectorKind === "rest"
+          ...(["rest", "convex"].includes(source.provenance.connectorKind)
             ? { expectedDataFrameId: source.table.dataFrameId ?? null }
             : {}),
         },

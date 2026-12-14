@@ -441,6 +441,7 @@ export function DataPickerContent({
       onConnect={handleConnect}
       onOAuthConnect={handleOAuthConnect}
       sourceTypes={connectorSourceTypes}
+      onConvexImport={onTableSelect}
     />
   );
 

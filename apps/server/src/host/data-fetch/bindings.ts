@@ -331,8 +331,12 @@ export async function fetchLocalBinding(
   binding: SourceBinding,
 ): Promise<LiveSourceResult> {
   if (
-    binding.connectorKind !== "local" ||
-    binding.sourceBindingVersion !== SOURCE_BINDING_VERSION ||
+    !(
+      (binding.connectorKind === "convex" &&
+        binding.sourceBindingVersion === "convex-v1") ||
+      (binding.connectorKind === "local" &&
+        binding.sourceBindingVersion === SOURCE_BINDING_VERSION)
+    ) ||
     !binding.table.dataFrameId ||
     !ctx.dataFrameStorage
   )
@@ -547,6 +551,7 @@ sourceBindingRegistry.set(
   fetchLocalBinding,
 );
 
+sourceBindingRegistry.set(bindingKey("convex", "convex-v1"), fetchLocalBinding);
 /** Dispatches a resolved persisted binding; callers never select an adapter. */
 export async function fetchSourceBinding(
   ctx: HostContext,

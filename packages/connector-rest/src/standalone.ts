@@ -59,7 +59,7 @@ async function resolveAddresses(host: string, signal: AbortSignal) {
   }
 }
 
-async function requestPage(
+export async function checkedAddress(
   url: URL,
   allowed: ReadonlySet<string>,
   signal: AbortSignal,
@@ -88,13 +88,24 @@ async function requestPage(
   const first = addresses[0];
   if (!first) throw new Error("No REST address");
   signal.throwIfAborted();
+  return first.address;
+}
+async function requestPage(
+  url: URL,
+  allowed: ReadonlySet<string>,
+  signal: AbortSignal,
+) {
+  const address = await checkedAddress(url, allowed, signal);
+  const tls = url.protocol === "https:";
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  const port = url.port || (tls ? "443" : "80");
   // Dial the checked IP, never a second DNS lookup. Preserve Host and TLS
   // identity, and don't reuse a pooled socket from another resolution.
   return new Promise<IncomingMessage>((resolve, reject) => {
     const get = tls ? httpsGet : httpGet;
     get(
       {
-        hostname: first.address,
+        hostname: address,
         port,
         path: url.pathname + url.search,
         headers: { host: url.host, accept: "application/json" },

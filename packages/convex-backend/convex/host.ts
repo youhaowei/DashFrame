@@ -949,7 +949,7 @@ export const publishMaterialization = internalMutation({
       // REST validated the schema of the captured generation. A same-name
       // replacement can change both fields and frame while the GET is in flight.
       if (
-        source.provenance.connectorKind === "rest" &&
+        ["rest", "convex"].includes(source.provenance.connectorKind) &&
         binding.expectedDataFrameId !== (table.dataFrameId ?? null)
       )
         throw new ConvexError({
@@ -1469,3 +1469,57 @@ export {
   settleHostBatch,
   listPendingHostBatches,
 } from "./hostBatches";
+
+// Only the local host can bind a reviewed projection to a live public query.
+export const addConvexSource = internalMutation({
+  args: {
+    ...workspace,
+    id: v.string(),
+    tableId: v.string(),
+    name: v.string(),
+    binding: v.string(),
+    fields: v.array(object),
+  },
+  returns: v.null(),
+  handler: async (ctx, { workspaceId, id, tableId, name, binding, fields }) => {
+    const common = { workspaceId, revision: 1, createdAt: Date.now(), name };
+    await ctx.db.insert("dataSources", {
+      ...common,
+      id,
+      kind: "convex",
+      storage: "live",
+      config: {
+        binding,
+        sourceBindingVersion: "convex-v1",
+        syncStatus: "connecting",
+      },
+    });
+    await ctx.db.insert("dataTables", {
+      ...common,
+      id: tableId,
+      dataSourceId: id,
+      table: name,
+      fields,
+      metrics: [],
+    });
+    return null;
+  },
+});
+export const convexSources = internalQuery({
+  args: workspace,
+  returns: v.array(v.object({ id: v.string(), binding: v.string() })),
+  handler: async (ctx, { workspaceId }) => {
+    const sources = await ctx.db
+      .query("dataSources")
+      .withIndex("by_workspaceId_and_kind", (q) =>
+        q.eq("workspaceId", workspaceId).eq("kind", "convex"),
+      )
+      .collect();
+    return sources.flatMap(({ id, config }) =>
+      config?.sourceBindingVersion === "convex-v1" &&
+      typeof config.binding === "string"
+        ? [{ id, binding: config.binding }]
+        : [],
+    );
+  },
+});

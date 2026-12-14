@@ -370,18 +370,21 @@ async function resolveProductionSource(
   restOnly = false,
 ): Promise<SourceGeneration> {
   const binding = await resolveSourceBinding(ctx, tableId);
-  const rest =
-    binding.connectorKind === "local"
-      ? await ctx.fetchRestTable?.(tableId, signal)
-      : undefined;
-  if (rest)
+  const update = ctx.convexUpdate;
+  const replacement =
+    binding.connectorKind === "convex" && update?.tableId === tableId
+      ? update.frame
+      : binding.connectorKind === "local"
+        ? await ctx.fetchRestTable?.(tableId, signal)
+        : undefined;
+  if (replacement)
     return {
       table: binding.table as never,
-      fields: rest.fields,
-      arrow: new Uint8Array(rest.arrowBuffer),
-      rowCount: rest.rowCount,
+      fields: replacement.fields,
+      arrow: new Uint8Array(replacement.arrowBuffer),
+      rowCount: replacement.rowCount,
       provenance: {
-        connectorKind: "rest",
+        connectorKind: binding.connectorKind === "convex" ? "convex" : "rest",
         bindingVersion: binding.sourceBindingVersion,
       },
     };
@@ -434,7 +437,8 @@ async function resolveProductionSource(
     arrow: new Uint8Array(Buffer.from(result.arrowBuffer, "base64")),
     fields: result.fields,
     rowCount: result.rowCount,
-    ...(binding.connectorKind === "local" && binding.table.dataFrameId
+    ...(["local", "convex"].includes(binding.connectorKind) &&
+    binding.table.dataFrameId
       ? { existingFrameId: binding.table.dataFrameId }
       : {}),
     provenance: {

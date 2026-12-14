@@ -19,6 +19,7 @@ import {
 import { ArrowLeftIcon } from "@wystack/ui-react/icons";
 import type { ReactNode } from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
+import { ConvexSource } from "./ConvexSource";
 import { ConnectorCardWithForm } from "./renderers";
 
 export interface AddConnectionPanelProps {
@@ -45,6 +46,7 @@ export interface AddConnectionPanelProps {
    * Only offer connectors of these kinds. Omit to offer every connector in
    * the catalog.
    */
+  onConvexImport?: (id: string, name: string) => void | Promise<unknown>;
   sourceTypes?: readonly SourceType[];
 }
 
@@ -66,6 +68,7 @@ export function AddConnectionPanel({
   onConnect,
   onOAuthConnect,
   onActivityChange,
+  onConvexImport,
   sourceTypes,
 }: AddConnectionPanelProps) {
   const [activeConnectorId, setActiveConnectorId] = useState<string | null>(
@@ -191,9 +194,18 @@ export function AddConnectionPanel({
   } else {
     body = (
       <div className="space-y-1">
-        {connectors.map((connector) =>
-          renderCard(connector, () => setExpandedConnectorId(connector.id)),
-        )}
+        {expandedConnectorId !== "convex" &&
+          connectors.map((connector) =>
+            renderCard(connector, () => setExpandedConnectorId(connector.id)),
+          )}
+        {onConvexImport &&
+          (!sourceTypes || sourceTypes.includes("remote-api")) && (
+            <ConvexSource
+              onTableSelect={onConvexImport}
+              open={expandedConnectorId === "convex"}
+              setOpen={(open) => setExpandedConnectorId(open ? "convex" : null)}
+            />
+          )}
       </div>
     );
   }

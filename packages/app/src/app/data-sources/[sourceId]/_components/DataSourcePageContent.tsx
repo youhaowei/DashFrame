@@ -423,6 +423,17 @@ export default function DataSourcePageContent({
           ) : null
         }
       >
+        {dataSource.type === "convex" && (
+          <p role="status" className="px-2 py-1 text-sm text-neutral-fg-subtle">
+            {dataSource.config.syncStatus === "error"
+              ? "Convex update failed. Check the connection and field types."
+              : dataSource.config.syncStatus === "review"
+                ? "Convex fields changed. Review the query before importing new fields."
+                : dataSource.config.syncStatus === "live"
+                  ? "Convex · Live"
+                  : "Connecting to Convex…"}
+          </p>
+        )}
         {/* Collapses by the header's own width, as the insight header does. */}
         <header className="@container flex h-10 shrink-0 items-center gap-1.5 overflow-x-auto px-1 whitespace-nowrap [scrollbar-width:thin] [&>*]:shrink-0 [&>input]:shrink">
           <WorkbenchPaneToggle
