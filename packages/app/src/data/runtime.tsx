@@ -13,6 +13,8 @@ export interface AppRuntimeConfig {
   /** Set by host bootstrap: a local host, or a hosted deployment. */
   mode?: "local" | "hosted";
   token?: string;
+  /** The embed shares a single native transfer slot across all report tiles. */
+  scheduleInsight?: <T>(run: () => Promise<T>) => Promise<T>;
   convexUrl?: string;
   /** Browser host access changed; the entrypoint owns revalidation and teardown. */
   onAccessInvalidated?: (reason: "denied" | "unavailable") => void;

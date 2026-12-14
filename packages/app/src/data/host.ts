@@ -29,6 +29,18 @@ export async function requestHost<K extends HostOperationName>(
   args: HostOperationArgs<K>,
 ): Promise<HostOperationResult<K>> {
   const config = getRuntimeConfig();
+  if (operation === "runInsight" && config.scheduleInsight)
+    return config.scheduleInsight(() =>
+      sendHostRequest(config, operation, args),
+    );
+  return sendHostRequest(config, operation, args);
+}
+
+async function sendHostRequest<K extends HostOperationName>(
+  config: ReturnType<typeof getRuntimeConfig>,
+  operation: K,
+  args: HostOperationArgs<K>,
+): Promise<HostOperationResult<K>> {
   let operationId: string | undefined;
   if (operation === "commitBatch") {
     operationId =

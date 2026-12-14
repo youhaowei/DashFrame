@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, loadEnv, type Plugin, lazyPlugins } from "vite-plus";
 
+import { applyEmbedHeaders, embedOrigins } from "./lib/embed-headers";
 import { createDevProxy } from "./lib/dev-proxy";
 import { getSecurityHeaders } from "./lib/security-headers";
 
@@ -29,20 +30,28 @@ function securityHeadersPlugin(
   const headerPairs: Array<readonly [string, string]> = getSecurityHeaders(
     env,
   ).map((h) => [h.key, h.value] as const);
-  const apply = (res: { setHeader: (k: string, v: string) => void }) => {
-    for (const [k, v] of headerPairs) res.setHeader(k, v);
+  const origins = embedOrigins(env.DASHFRAME_EMBED_ORIGINS);
+  const apply = (
+    url: string | undefined,
+    res: { setHeader: (k: string, v: string) => void },
+  ) => {
+    const headers = new Headers(
+      headerPairs.map(([k, v]): [string, string] => [k, v]),
+    );
+    applyEmbedHeaders(headers, url?.split("?")[0] ?? "", origins);
+    headers.forEach((v, k) => res.setHeader(k, v));
   };
   return {
     name: "dashframe-security-headers",
     configureServer(server) {
       server.middlewares.use((_req, res, next) => {
-        apply(res);
+        apply(_req.url, res);
         next();
       });
     },
     configurePreviewServer(server) {
       server.middlewares.use((_req, res, next) => {
-        apply(res);
+        apply(_req.url, res);
         next();
       });
     },

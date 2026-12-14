@@ -25,6 +25,8 @@ import {
   type DashframeServer,
   type DashframeServerOptions,
 } from "./app";
+import { standaloneEmbed } from "./standalone-embed";
+import { embedOrigins } from "../../web/lib/embed-headers";
 import { isLoopbackHost } from "./bind-host";
 import { readOptionalGoogleOAuthConfig } from "./connector-setup/oauth-provider";
 import type { McpMode } from "./mcp/route";
@@ -69,6 +71,13 @@ Options:
   --public-origin <origin>  Address clients use to reach this server, when a proxy
                           sits in front of it; defaults to the request's own origin
   --help                  Show this help
+
+Optional local web serving:
+  DASHFRAME_WEB_ROOT            Built web directory (apps/web/dist).
+  DASHFRAME_EMBED_ORIGINS       Comma-separated exact parent origins (default deny).
+  DASHFRAME_EMBED_REST          JSON map of report ID to {imported table ID: GET URL}.
+  DASHFRAME_REST_ALLOWED_HOSTS  Private REST exceptions as comma-separated host:port.
+                                For private DNS, allow both name and resolved IPs.
 
 Security boundary:
   The server exposes the selected local DashFrame project over HTTP and WebSocket.
@@ -460,6 +469,13 @@ export function createStandaloneServerOptions(
     dataFrameStorage: new FileDataFrameStorage(
       path.join(project.dir, "dataframes"),
     ),
+    standalone: standaloneEmbed(process.env),
+    web: process.env.DASHFRAME_WEB_ROOT
+      ? {
+          root: process.env.DASHFRAME_WEB_ROOT,
+          origins: embedOrigins(process.env.DASHFRAME_EMBED_ORIGINS),
+        }
+      : undefined,
     hostname: opts.hostname,
     port: opts.port,
     mcpMode: opts.mcpMode,

@@ -1,4 +1,7 @@
 /** Native host + local Convex composition, shared by desktop and standalone web. */
+import type { standaloneEmbed } from "./standalone-embed";
+import { createStaticWebSurface } from "./host/web-surface";
+import { applyEmbedHeaders } from "../../web/lib/embed-headers";
 import { MAX_LOCAL_ARROW_BYTES } from "@dashframe/types";
 import type { DataFrameStorage, QueryEngine } from "@dashframe/engine";
 import { createArrowDataPath } from "@dashframe/engine-server/arrow-data-path";
@@ -52,6 +55,8 @@ type CorsOrigin =
 export interface DashframeServerOptions {
   project: Pick<LocalProjectHandle, "dir" | "workspaceId" | "name">;
   dataFrameStorage?: DataFrameStorage;
+  standalone?: ReturnType<typeof standaloneEmbed>;
+  web?: { root: string; origins: readonly string[] };
   hostname?: string;
   port?: number;
   authToken?: string;
@@ -114,6 +119,7 @@ export interface DashframeServer {
 export async function createDashframeServer(
   options: DashframeServerOptions,
 ): Promise<DashframeServer> {
+  const serveWeb = await loadStandaloneWeb(options.web);
   const hostname = options.hostname ?? "127.0.0.1";
   // Validate before anything starts: a bad origin must not surface as a
   // client that cannot reach Convex after the server is already up.
@@ -208,6 +214,7 @@ export async function createDashframeServer(
       identity,
       context: (principal) => ({
         principal,
+        fetchRestTable: options.standalone?.fetchTable,
         metadata,
         cleanupResources: () => cleanup!.run(),
         vault: options.vault,
@@ -391,8 +398,13 @@ export async function createDashframeServer(
     app.get("/api/connectors/setup/:sessionId/resume", (c) =>
       handleConnectorSetupResume(c, connectorCallbackApplication),
     );
-    app.get("/", (c) =>
-      handleConnectorResumeLanding(c, connectorCallbackApplication),
+    mountStandaloneRoutes(
+      app,
+      options,
+      serveWeb,
+      authenticate,
+      application,
+      connectorCallbackApplication,
     );
     await sweepConnectorSetup(metadata.connectorSetup, new Date(), 0);
     const { server, port } = await new Promise<{
@@ -437,4 +449,62 @@ export async function createDashframeServer(
 /** initializeProject is idempotent; a freshly deployed backend may briefly throttle it. */
 async function initializeProject(run: () => Promise<unknown>): Promise<void> {
   await retryConvexMutation(run);
+}
+
+async function loadStandaloneWeb(web: DashframeServerOptions["web"]) {
+  return web ? createStaticWebSurface(web.root) : undefined;
+}
+
+function mountStandaloneRoutes(
+  app: Hono,
+  { standalone, web, publicOrigin }: DashframeServerOptions,
+  serveWeb: Awaited<ReturnType<typeof createStaticWebSurface>> | undefined,
+  authenticate: ReturnType<typeof createHostAuthenticator>,
+  application: ReturnType<typeof createApplicationOperations>,
+  connectorCallbackApplication: ReturnType<typeof createApplicationOperations>,
+) {
+  if (standalone)
+    app.post("/api/embed/dashboards/:id/refresh", async (c) => {
+      let principal;
+      try {
+        principal = await authenticate(c.req.raw);
+      } catch {
+        return c.json({ error: "Unauthorized" }, 401);
+      }
+      if (principal.kind !== "user") return c.json({ error: "Forbidden" }, 403);
+      const ids = standalone.tableIds(c.req.param("id"));
+      let failed = false;
+      for (const tableId of ids) {
+        const result = await application.execute(
+          "refreshDataTable",
+          { tableId },
+          { principal, signal: c.req.raw.signal },
+        );
+        if (
+          !result ||
+          typeof result !== "object" ||
+          !("status" in result) ||
+          result.status !== "ready"
+        )
+          failed = true;
+      }
+      return c.json({ refreshed: ids.length }, failed ? 502 : 200);
+    });
+  app.get("/", (c, next) =>
+    serveWeb && !c.req.query("resumeConnector")
+      ? next()
+      : handleConnectorResumeLanding(c, connectorCallbackApplication),
+  );
+  if (serveWeb && web)
+    app.get("*", async (c) => {
+      if (/^\/(api|data|mcp)(?:\/|$)/.test(c.req.path)) return c.notFound();
+      const response = await serveWeb(c.req.raw);
+      applyEmbedHeaders(
+        response.headers,
+        new URL(c.req.url).pathname,
+        web.origins,
+        publicOrigin,
+      );
+      return response;
+    });
 }

@@ -10,6 +10,9 @@ import type { HostedCredentialOwnership } from "./hosted-credential-ownership";
 
 /** Capabilities injected after HTTP authentication, never accepted from request JSON. */
 export interface HostContext {
+  fetchRestTable?: ReturnType<
+    typeof import("../standalone-embed").standaloneEmbed
+  >["fetchTable"];
   principal: Principal;
   /** Personal workspace owner resolved by hosted admission, never request input.
    * Omitted only for the local desktop/loopback composition. */

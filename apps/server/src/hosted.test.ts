@@ -15,6 +15,7 @@ import { MAX_HOSTED_MCP_BODY_BYTES } from "./host/hosted-mcp-routes";
 
 const directories: string[] = [];
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await Promise.all(
     directories
       .splice(0)
@@ -23,6 +24,8 @@ afterEach(async () => {
 });
 
 it("serves the hosted shell and enforces session/admission before opening workspace resources", async () => {
+  vi.stubEnv("DASHFRAME_REST_ALLOWED_HOSTS", "127.0.0.1:4320");
+  vi.stubEnv("DASHFRAME_EMBED_ORIGINS", "https://example.test");
   const directory = await mkdtemp(path.join(tmpdir(), "hosted-surface-"));
   directories.push(directory);
   await writeFile(
@@ -75,6 +78,11 @@ it("serves the hosted shell and enforces session/admission before opening worksp
       commit: "synthetic-revision",
       convex: "cloud",
     });
+    const embed = "/embed/dashboards/00000000-0000-4000-8000-000000000000";
+    expect((await request(embed)).status).toBe(404);
+    expect(
+      (await request("/api" + embed + "/refresh", "POST", origin)).status,
+    ).toBe(404);
     expect((await request("/api/unknown")).status).toBe(404);
     expect((await request("/api/runtime", "POST", origin)).status).toBe(401);
     expect(
