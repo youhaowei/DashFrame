@@ -604,6 +604,28 @@ describe("DashboardDetailContent — unfinished charts", () => {
     }
   });
 
+  it("keeps a link to the caller's chart that another page of this browser holds", async () => {
+    const locks = installFakeLocks();
+    try {
+      // A second page with a fresh session: no tab of its own yet.
+      server.insights = [{ id: "insight-new", name: "orders" }];
+      server.unfinished = [{ insightId: "insight-new", chartId: "new-chart" }];
+      const closeOtherPage = locks.holdElsewhere(
+        "dashframe:new-chart:new-chart",
+      );
+      render(<Page initialChart="new-chart" />);
+      await waitFor(() => expect(storedTabs()).toHaveLength(1));
+      await act(async () => {});
+      expect(tabLabels()).toEqual(["Weekly sales"]);
+      expect(urlChart()).toBe("new-chart");
+
+      act(() => closeOtherPage());
+      await waitFor(() => expect(selectedTab()).toBe("Untitled chart"));
+    } finally {
+      locks.uninstall();
+    }
+  });
+
   it("leaves a chart that is not the caller's alone", async () => {
     // Another account's chart in this session, or an older version's that
     // cannot be proved the caller's: the server refuses the claim.

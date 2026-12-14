@@ -242,9 +242,13 @@ export default function DashboardDetailContent({
     if (storedChartTabs.some((tab) => tab.id === activeChartTab.id)) return;
     openChartTab(dashboardId, activeChartTab);
   }, [activeChartTab, dashboardId, openChartTab, storedChartTabs]);
-  const linkUndecided = storedChartTabs.some(
-    (tab) => tab.id === chartId && isUndecided(tab),
-  );
+  // A link to one of the caller's unfinished charts waits for its tab: the
+  // server may list it before this page has opened it, or hold it for a page
+  // that is about to close.
+  const linkUndecided =
+    mine === null ||
+    !!unfinishedCharts?.some((chart) => chart.chartId === chartId) ||
+    storedChartTabs.some((tab) => tab.id === chartId && isUndecided(tab));
   useEffect(() => {
     if (!chartId || !chartIds || activeChartTab || linkUndecided) return;
     if (chartId === closedChartId) return;
