@@ -675,12 +675,18 @@ it("projects legacy source provenance consistently before and after automatic pu
   expect((await read())!.refreshRevision).not.toBe(previous);
 });
 
-it("atomically extends a reviewed Convex table without replacing its existing field IDs", async () => {
+it("atomically retypes and extends a reviewed Convex table without replacing its existing field IDs", async () => {
   const id = crypto.randomUUID(),
     tableId = crypto.randomUUID();
-  const first = { id: crypto.randomUUID(), name: "runs", type: "number" };
+  const first = { id: crypto.randomUUID(), name: "week", type: "date" };
   const added = { id: crypto.randomUUID(), name: "region", type: "string" };
-  const existing = { ...first, name: "Runs", columnName: "runs", tableId };
+  const existing = {
+    ...first,
+    name: "Week",
+    type: "string",
+    columnName: "week",
+    tableId,
+  };
   await t.mutation(internal.host.addConvexSource, {
     workspaceId: "w",
     id,
@@ -729,7 +735,10 @@ it("atomically extends a reviewed Convex table without replacing its existing fi
   });
   expect(await read()).toMatchObject({
     dataFrameId: frame.id,
-    fields: [existing, { ...added, columnName: added.name, tableId }],
+    fields: [
+      { ...existing, type: "date" },
+      { ...added, columnName: added.name, tableId },
+    ],
   });
   expect(
     await t.query(internal.host.convexSources, { workspaceId: "w" }),

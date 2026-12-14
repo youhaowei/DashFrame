@@ -39,8 +39,8 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 const flush = () => vi.advanceTimersByTimeAsync(0);
 
-function fixture() {
-  let binding: Binding = { query, columns, signature, tableId };
+function fixture(initial?: Binding) {
+  let binding: Binding = initial ?? { query, columns, signature, tableId };
   const statuses: string[] = [];
   const frames: string[][] = [];
   const streams: Array<{
@@ -86,6 +86,7 @@ function fixture() {
   });
   return {
     live,
+    saved: () => binding,
     streams,
     frames,
     statuses,
@@ -252,4 +253,49 @@ it("stops an idle subscription after a direct metadata deletion without host cle
   expect(streams[0]!.signal.aborted).toBe(true);
   await live.close();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it("keeps a legacy week refreshing until review, and holds invalid dates for a reverse review", async () => {
+  const weeks = [{ week: "2026-10-26" }];
+  const signature = inspectRows(weeks).signature;
+  const { live, streams, saved, frames, statuses } = fixture({
+    query,
+    tableId,
+    signature,
+    columns: [{ name: "week", type: "string" }],
+  });
+  await live.restore();
+  const stream = streams[0]!;
+  async function apply(type: string, previousType: string) {
+    expect(statuses.at(-1)).toBe("review");
+    expect(await live.handle({ sourceId })).toMatchObject({
+      columns: [{ name: "week", type, previousType, selected: true }],
+    });
+    expect(
+      await live.handle({
+        sourceId,
+        previous: signature,
+        signature,
+        selected: [{ name: "week", type }],
+      }),
+    ).toEqual({ tableId });
+    await flush();
+    expect(saved().columns[0]?.type).toBe(type);
+    expect(statuses.at(-1)).toBe("live");
+  }
+  stream.emit(weeks);
+  await flush();
+  expect(frames).toHaveLength(1);
+  await apply("date", "string");
+  stream.emit([{ week: null }]);
+  await flush();
+  expect(statuses.at(-1)).toBe("live");
+  expect(frames).toHaveLength(3);
+  stream.emit([...weeks, { week: "pending" }]);
+  await flush();
+  expect(frames).toHaveLength(3);
+  await apply("string", "date");
+  expect(frames).toHaveLength(4);
+  expect(streams).toHaveLength(1);
+  await live.close();
 });

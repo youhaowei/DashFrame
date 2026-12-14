@@ -16,6 +16,7 @@ type Field = {
   sample: string | null;
   selected?: boolean;
   isNew?: boolean;
+  previousType?: string;
 };
 type Review = { columns: Field[]; signature: string; previous?: string };
 
@@ -211,37 +212,42 @@ function ReviewFields({
         <span>Type</span>
         <span>Sample</span>
       </div>
-      {review.columns.map(({ name, type, sample, selected, isNew }) => (
-        <label
-          key={name}
-          className="grid cursor-pointer grid-cols-[minmax(0,1fr)_4rem_minmax(0,1fr)] items-center gap-2 py-1 hover:bg-neutral-bg-subtle"
-        >
-          <span className="flex items-center gap-2 break-all">
-            <input
-              type="checkbox"
-              disabled={busy || selected}
-              checked={!excluded.includes(name)}
-              onChange={(e) =>
-                setExcluded(
-                  e.target.checked
-                    ? excluded.filter((n) => n !== name)
-                    : [...excluded, name],
-                )
-              }
-            />
-            {name}
-            {isNew && (
-              <span className="rounded bg-neutral-bg-subtle px-1 text-xs font-medium">
-                New
-              </span>
-            )}
-          </span>
-          <span className="text-xs text-neutral-fg-subtle">{type}</span>
-          <span className="truncate" title={sample ?? "null"}>
-            {sample ?? "null"}
-          </span>
-        </label>
-      ))}
+      {review.columns.map(
+        ({ name, type, sample, selected, isNew, previousType }) => (
+          <label
+            key={name}
+            className="grid cursor-pointer grid-cols-[minmax(0,1fr)_4rem_minmax(0,1fr)] items-center gap-2 py-1 hover:bg-neutral-bg-subtle"
+          >
+            <span className="flex items-center gap-2 break-all">
+              <input
+                type="checkbox"
+                disabled={busy || selected}
+                checked={!excluded.includes(name)}
+                onChange={(e) =>
+                  setExcluded(
+                    e.target.checked
+                      ? excluded.filter((n) => n !== name)
+                      : [...excluded, name],
+                  )
+                }
+              />
+              {name}
+              {isNew && (
+                <span className="rounded bg-neutral-bg-subtle px-1 text-xs font-medium">
+                  New
+                </span>
+              )}
+            </span>
+            <span className="text-xs text-neutral-fg-subtle">
+              {previousType && <>{previousType} → </>}
+              {type}
+            </span>
+            <span className="truncate" title={sample ?? "null"}>
+              {sample ?? "null"}
+            </span>
+          </label>
+        ),
+      )}
     </div>
   );
 }

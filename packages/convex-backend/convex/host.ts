@@ -984,7 +984,11 @@ export const publishMaterialization = internalMutation({
           revision: owner.revision + 1,
           updatedAt: Date.now(),
         });
-        await ctx.db.patch(table._id, { fields: [...current, ...added] });
+        const reviewed = current.map((field, i) => ({
+          ...field,
+          type: frame.schema[i]!.type,
+        }));
+        await ctx.db.patch(table._id, { fields: [...reviewed, ...added] });
       }
       await putFrame(ctx, args.workspaceId, {
         id: frame.id,

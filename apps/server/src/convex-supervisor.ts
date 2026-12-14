@@ -38,6 +38,22 @@ type Ports = {
   removed: () => void;
 };
 
+// Missing and all-null columns give no evidence of a type change.
+export function dateChanges(binding: Binding, snapshot: Snapshot) {
+  const selected = new Map(binding.columns.map((c) => [c.name, c.type]));
+  const changes = new Map<string, "date" | "string">();
+  for (const { name, type, sample } of snapshot.columns) {
+    const previous = selected.get(name);
+    if (
+      sample !== null &&
+      ((previous === "string" && type === "date") ||
+        (previous === "date" && type === "string"))
+    )
+      changes.set(name, type);
+  }
+  return changes;
+}
+
 const stopDeadline = 2000;
 async function boundedDrain(work: Promise<unknown>[]) {
   let deadline: ReturnType<typeof setTimeout> | undefined;
@@ -153,7 +169,9 @@ export function supervise(initial: Binding, ports: Ports) {
     phase = "live";
     delay = 1000;
     report(
-      snapshot.rows.length && snapshot.signature !== binding.signature
+      snapshot.rows.length &&
+        (snapshot.signature !== binding.signature ||
+          dateChanges(binding, snapshot).size > 0)
         ? "review"
         : "live",
     );
@@ -167,7 +185,14 @@ export function supervise(initial: Binding, ports: Ports) {
       const snapshot = latest;
       dirty = false;
       try {
-        await ports.publish(binding, snapshot, signal);
+        // A date column can no longer encode this snapshot. Keep the last
+        // frame readable and expose the new values to review, not backoff.
+        if (
+          !Array.from(dateChanges(binding, snapshot).values()).includes(
+            "string",
+          )
+        )
+          await ports.publish(binding, snapshot, signal);
       } catch (error) {
         dirty = true;
         throw error;

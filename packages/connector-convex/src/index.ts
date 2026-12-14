@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import { checkedAddress } from "@dashframe/connector-rest/src/checked-address";
-import { createFieldsFromColumns } from "@dashframe/engine";
+import { createFieldsFromColumns, isDateString } from "@dashframe/engine";
 import {
   Bool,
   Float64,
   Utf8,
   Table,
+  TimestampMillisecond,
   tableToIPC,
   vectorFromArray,
 } from "apache-arrow";
@@ -21,7 +22,10 @@ export type QueryConfig = {
   args: Record<string, unknown>;
 };
 type Cell = string | number | boolean | null;
-export type Column = { name: string; type: "number" | "boolean" | "string" };
+export type Column = {
+  name: string;
+  type: "number" | "boolean" | "string" | "date";
+};
 function isCell(value: unknown): value is Cell {
   return (
     value === null ||
@@ -30,9 +34,21 @@ function isCell(value: unknown): value is Cell {
     (typeof value === "number" && Number.isFinite(value))
   );
 }
-function cellType(value: Cell): Column["type"] {
+function cellType(
+  value: Cell,
+  name: string,
+  rows: Record<string, unknown>[],
+): Column["type"] {
   if (typeof value === "number") return "number";
   if (typeof value === "boolean") return "boolean";
+  if (
+    typeof value === "string" &&
+    rows.every((row) => {
+      const cell = Object.hasOwn(row, name) ? row[name] : null;
+      return cell === null || (typeof cell === "string" && isDateString(cell));
+    })
+  )
+    return "date";
   return "string";
 }
 function validateFieldName(key: string) {
@@ -61,7 +77,7 @@ export function inspectRows(value: unknown) {
   );
   const columns = Array.from(supported, ([name, sample]) => ({
     name,
-    type: cellType(sample),
+    type: cellType(sample, name, value),
     sample: sample === null ? null : String(sample).slice(0, 100),
   }));
   const signature = createHash("sha256")
@@ -78,12 +94,18 @@ export function project(
     columns.map(({ name, type }) => {
       const values = snapshot.rows.map((row) => {
         const value = Object.hasOwn(row, name) ? row[name] : null;
+        if (type === "date" && value !== null) {
+          if (typeof value !== "string" || !isDateString(value))
+            throw new Error("Invalid date");
+          return Date.parse(value.trim());
+        }
         if (!isCell(value) || (value !== null && typeof value !== type))
           throw new Error("Field type changed");
         return value;
       });
       const types = {
         string: new Utf8(),
+        date: new TimestampMillisecond(),
         boolean: new Bool(),
         number: new Float64(),
       };
