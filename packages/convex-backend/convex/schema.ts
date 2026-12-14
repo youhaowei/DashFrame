@@ -41,6 +41,14 @@ export const artifactFields = {
   analysis: v.optional(json),
   lastRefreshedAt: v.optional(v.union(v.number(), v.null())),
   definition: v.optional(object),
+  // Missing owner is accepted only to retire old recovery records.
+  newChart: v.optional(
+    v.object({
+      owner: v.optional(v.string()),
+      reportId: v.string(),
+      chartId: v.string(),
+    }),
+  ),
   chartType: v.optional(v.string()),
   encoding: v.optional(json),
   options: v.optional(object),
@@ -133,7 +141,13 @@ export default defineSchema({
   dataSources: artifactTable(),
   dataTables: artifactTable(),
   dataFrames: artifactTable(),
-  insights: artifactTable(),
+  insights: artifactTable()
+    .index("by_report_owner", [
+      "workspaceId",
+      "newChart.reportId",
+      "newChart.owner",
+    ])
+    .index("by_chart", ["workspaceId", "newChart.chartId"]),
   visualizations: artifactTable(),
   dashboards: artifactTable(),
   drafts: defineTable({

@@ -68,6 +68,8 @@ export class Graph {
     private readonly ctx: QueryCtx,
     readonly workspaceId: string,
     private readonly overlay: Overlay = new Map(),
+    // null is reserved for retiring explicitly unowned chart marks.
+    private readonly owner?: string | null,
   ) {}
 
   private async canonical(
@@ -83,6 +85,9 @@ export class Graph {
         q.eq("workspaceId", this.workspaceId).eq("id", id),
       )
       .unique();
+    // A hidden row must not look like a free id to a create command.
+    if (doc && !canRead(doc, this.owner))
+      throw new ConvexError("Insight unavailable");
     const row = doc ? clean(rowValue(doc)) : null;
     this.original.set(key, row);
     return row;
@@ -180,6 +185,7 @@ export class Graph {
     const docs = await this.select(table, where, whole);
     if (docs.length > LIMIT) throw new ConvexError(capMessage(table));
     for (const doc of docs) {
+      if (!canRead(doc, this.owner)) continue;
       const row = clean(rowValue(doc)),
         key = graphKey(table, row.id);
       if (!this.original.has(key)) this.original.set(key, row);
@@ -301,6 +307,13 @@ export class Graph {
     });
     return out;
   }
+}
+
+export function canRead(row: ArtifactRow, owner?: string | null) {
+  return (
+    !row.newChart ||
+    (owner !== undefined && (row.newChart.owner ?? null) === owner)
+  );
 }
 
 export function capMessage(table: ArtifactTable): string {

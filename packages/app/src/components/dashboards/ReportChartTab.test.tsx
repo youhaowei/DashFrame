@@ -102,7 +102,7 @@ function insight(overrides: Partial<Insight>): Insight {
 function renderNewChart(chartInsight: Insight, onLanded = vi.fn()) {
   const props = {
     report: REPORT,
-    tab: { id: "new-chart", insightId: chartInsight.id },
+    tab: { id: "new-chart", revision: 1, insightId: chartInsight.id },
     reports: [REPORT],
     visualizations: [] as Visualization[],
     dataTables: [TABLE],
@@ -125,6 +125,37 @@ beforeEach(() => {
 });
 
 describe("ReportChartTab — a new chart", () => {
+  it("confirms discard against the version shown before a concurrent edit", async () => {
+    const user = userEvent.setup();
+    const chart = insight({});
+    const view = (revision: number) => (
+      <>
+        <ReportChartTab
+          report={REPORT}
+          tab={{ id: "chart", insightId: chart.id, revision }}
+          reports={[REPORT]}
+          visualizations={[]}
+          insights={[chart]}
+          insightsLoaded
+          dataTablesLoaded
+          dataTables={[TABLE]}
+          onLanded={vi.fn()}
+        />
+        <ConfirmDialog />
+      </>
+    );
+    const page = render(view(2));
+    await user.click(screen.getByRole("button", { name: "Discard…" }));
+    expect(mockCommitBatch).not.toHaveBeenCalled();
+    page.rerender(view(3));
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    expect(mockCommitBatch).toHaveBeenCalledWith({
+      insightId: chart.id,
+      chartId: "chart",
+      revision: 2,
+    });
+  });
+
   it("stays off the report until it has both a field and a metric", async () => {
     const onLanded = vi.fn();
     const { update } = renderNewChart(insight({}), onLanded);
@@ -165,7 +196,12 @@ describe("ReportChartTab — a new chart started from a suggestion", () => {
     render(
       <ReportChartTab
         report={REPORT}
-        tab={{ id: "new-chart", insightId: ready.id, chartType: "line" }}
+        tab={{
+          id: "new-chart",
+          revision: 1,
+          insightId: ready.id,
+          chartType: "line",
+        }}
         reports={[REPORT]}
         visualizations={[]}
         insights={[ready]}
@@ -211,7 +247,7 @@ describe("ReportChartTab — a new chart whose insight is gone", () => {
     render(
       <ReportChartTab
         report={REPORT}
-        tab={{ id: "new-chart", insightId: "deleted-insight" }}
+        tab={{ id: "new-chart", revision: 1, insightId: "deleted-insight" }}
         reports={[REPORT]}
         visualizations={[]}
         insights={[]}
@@ -438,7 +474,11 @@ describe("newChartName", () => {
 
   it("drops a restored type whose write never landed, before any build", async () => {
     const store = useReportChartTabs.getState();
-    store.open(REPORT.id, { id: "restored", insightId: "insight-1" });
+    store.open(REPORT.id, {
+      id: "restored",
+      revision: 1,
+      insightId: "insight-1",
+    });
     store.setChartType(REPORT.id, "restored", "line");
     const tabOf = () =>
       useReportChartTabs

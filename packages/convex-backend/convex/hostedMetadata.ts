@@ -63,8 +63,13 @@ export const getInsight = query({
   args: { id: v.string() },
   returns: typed<InsightRow | null>(v.union(object, v.null())),
   handler: async (ctx, args): Promise<InsightRow | null> => {
-    const { workspaceId } = await requireHostedMetadataPrincipal(ctx);
-    return ctx.runQuery(internal.host.getInsight, { ...args, workspaceId });
+    const { workspaceId, principal } =
+      await requireHostedMetadataPrincipal(ctx);
+    return ctx.runQuery(internal.host.getInsight, {
+      ...args,
+      workspaceId,
+      principal,
+    });
   },
 });
 export const listDataFramesByInsight = query({

@@ -80,7 +80,15 @@ export function publicRow(table: ArtifactTable, row: ArtifactRow): ObjectValue {
       origin: row.origin ?? undefined,
     }) as ObjectValue;
   if (table === "insights")
-    return clean({ ...base, ...row.definition }) as ObjectValue;
+    return clean({
+      ...base,
+      ...row.definition,
+      unfinishedChart: row.newChart && {
+        reportId: row.newChart.reportId,
+        chartId: row.newChart.chartId,
+        revision: row.revision,
+      },
+    }) as ObjectValue;
   if (table === "visualizations")
     return clean({
       ...base,

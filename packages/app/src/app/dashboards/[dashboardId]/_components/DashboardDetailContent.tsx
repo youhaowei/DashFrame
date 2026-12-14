@@ -20,15 +20,11 @@ import {
   type CombinedField,
 } from "@/lib/insights/compute-combined-fields";
 import {
-  chartCreating,
-  chartDiscards,
   disambiguateLabels,
-  reconcileNewChartTab,
   reportBottom,
   resolveChartTabs,
   startNewChartTab,
   tabAfterClose,
-  useChartWrites,
   useReportChartTabs,
   type ChartTab,
 } from "@/lib/reports/chart-tabs";
@@ -150,16 +146,61 @@ export default function DashboardDetailContent({
     NO_CHART_TABS;
   const openChartTab = useReportChartTabs((state) => state.open);
   const closeStoredChartTab = useReportChartTabs((state) => state.close);
-  const setChartTabClosing = useReportChartTabs((state) => state.setClosing);
-  const markChartCreated = useReportChartTabs((state) => state.created);
   const landChartTab = useReportChartTabs((state) => state.land);
-  const chartWrites = useChartWrites();
+  const loadedReportId = dashboard?.id;
+  const retireUnowned = useMutation(api.charts.retireUnowned);
+  useEffect(() => {
+    if (
+      !loadedReportId ||
+      !questionMetadataAvailable ||
+      visualizationsLoading ||
+      visualizationsLoadError
+    )
+      return;
+    let active = true;
+    const cleanup = async () => {
+      let more = true;
+      while (active && more)
+        more = await retireUnowned({ reportId: loadedReportId });
+    };
+    cleanup().catch(() =>
+      toast.error(
+        "Couldn't clean up old unfinished charts. Reopen this report to retry.",
+      ),
+    );
+    return () => {
+      active = false;
+    };
+  }, [
+    loadedReportId,
+    questionMetadataAvailable,
+    visualizationsLoading,
+    visualizationsLoadError,
+    retireUnowned,
+  ]);
+  const unfinished = useMemo(
+    () =>
+      insights.flatMap((insight) => {
+        const mark = insight.unfinishedChart;
+        return mark?.reportId === dashboardId
+          ? [
+              {
+                id: mark.chartId,
+                insightId: insight.id,
+                revision: mark.revision,
+                name: insight.name,
+              },
+            ]
+          : [];
+      }),
+    [insights, dashboardId],
+  );
   const chartIds = useMemo(
     () =>
-      visualizationsLoading
+      visualizationsLoading || visualizationsLoadError
         ? null
         : new Set(visualizations.map((visualization) => visualization.id)),
-    [visualizations, visualizationsLoading],
+    [visualizations, visualizationsLoading, visualizationsLoadError],
   );
   // The tab just closed. Its id stays in the URL until navigation opens the
   // next tab; until then it must neither show nor count as a stale link.
@@ -174,8 +215,9 @@ export default function DashboardDetailContent({
         storedChartTabs,
         chartId === closedChartId ? null : chartId,
         chartIds,
+        unfinished,
       ),
-    [storedChartTabs, chartId, chartIds, closedChartId],
+    [storedChartTabs, chartId, chartIds, closedChartId, unfinished],
   );
   const activeChartTab = chartTabs.find((tab) => tab.id === chartId) ?? null;
 
@@ -189,13 +231,22 @@ export default function DashboardDetailContent({
   useEffect(() => {
     if (!activeChartTab) return;
     if (storedChartTabs.some((tab) => tab.id === activeChartTab.id)) return;
-    openChartTab(dashboardId, activeChartTab);
+    const { id, insightId } = activeChartTab;
+    openChartTab(dashboardId, { id, insightId });
   }, [activeChartTab, dashboardId, openChartTab, storedChartTabs]);
   useEffect(() => {
-    if (!chartId || !chartIds || activeChartTab) return;
+    if (!chartId || !chartIds || !questionMetadataAvailable || activeChartTab)
+      return;
     if (chartId === closedChartId) return;
     selectChart(null);
-  }, [activeChartTab, chartId, chartIds, closedChartId, selectChart]);
+  }, [
+    activeChartTab,
+    chartId,
+    chartIds,
+    closedChartId,
+    selectChart,
+    questionMetadataAvailable,
+  ]);
 
   const editChart = useCallback(
     (visualizationId: string) => {
@@ -206,91 +257,17 @@ export default function DashboardDetailContent({
     [dashboardId, openChartTab, selectChart],
   );
 
-  // Closing a saved chart only takes its tab away. Closing a new chart also
-  // discards the insight it was built on — but only once nothing about it is
-  // in flight or unknown; the reconcile effect below finishes the close.
+  // Close only changes this session. The report menu is backed by the
+  // server, including after another window updates or discards a chart.
   const closeChartTab = useCallback(
     (tabId: string) => {
-      const closing = chartTabs.find((tab) => tab.id === tabId);
       if (tabId === chartId) setClosedChartId(tabId);
-      if (closing?.insightId) setChartTabClosing(dashboardId, tabId, true);
-      else closeStoredChartTab(dashboardId, tabId);
+      closeStoredChartTab(dashboardId, tabId);
       const next = tabAfterClose(chartTabs, tabId, chartId);
       if (next !== chartId) selectChart(next);
     },
-    [
-      chartId,
-      chartTabs,
-      closeStoredChartTab,
-      dashboardId,
-      selectChart,
-      setChartTabClosing,
-    ],
+    [chartId, chartTabs, closeStoredChartTab, dashboardId, selectChart],
   );
-
-  // Brings each new chart's tab in line with what the server has: a create
-  // that finished or never happened, a landing a reload interrupted, a close
-  // waiting to discard. Decides nothing from a list that has not loaded.
-  useEffect(() => {
-    // A failed query is not an empty one: it decides nothing either.
-    const insightIds =
-      insightsLoading || insightsLoadError
-        ? null
-        : new Set(insights.map((insight) => insight.id));
-    const loadedVisualizations =
-      visualizationsLoading || visualizationsLoadError ? null : visualizations;
-    for (const tab of storedChartTabs) {
-      const step = reconcileNewChartTab(tab, {
-        insightIds,
-        visualizations: loadedVisualizations,
-        creating: chartWrites.creating.has(tab.id),
-        landing: chartWrites.landing.has(tab.id),
-      });
-      if (step === "created") {
-        // Created once the insight is listed, so the tab never shows a
-        // chart it cannot find yet.
-        markChartCreated(dashboardId, tab.id);
-        chartCreating.finish(tab.id);
-      }
-      if (step === "landed") landChartTab(dashboardId, tab.id);
-      if (step === "remove") closeStoredChartTab(dashboardId, tab.id);
-      if (step !== "discard" || chartDiscards.has(tab.id)) continue;
-      chartDiscards.add(tab.id);
-      commitBatch({
-        commands: [
-          cmd("DeleteNode", { id: tab.insightId as UUID, ifUnused: true }),
-        ],
-      })
-        .then(() => closeStoredChartTab(dashboardId, tab.id))
-        .catch((error: unknown) => {
-          console.error("Failed to discard the new chart", error);
-          // Keep the chart: its tab comes back so nothing is left unowned.
-          setChartTabClosing(dashboardId, tab.id, false);
-          toast.error("Couldn't discard the new chart", {
-            action: {
-              label: "Try again",
-              onClick: () => setChartTabClosing(dashboardId, tab.id, true),
-            },
-          });
-        })
-        .finally(() => chartDiscards.delete(tab.id));
-    }
-  }, [
-    chartWrites,
-    closeStoredChartTab,
-    commitBatch,
-    dashboardId,
-    insights,
-    insightsLoadError,
-    insightsLoading,
-    landChartTab,
-    markChartCreated,
-    setChartTabClosing,
-    storedChartTabs,
-    visualizations,
-    visualizationsLoadError,
-    visualizationsLoading,
-  ]);
 
   const handleChartLanded = useCallback(
     (tabId: string) => landChartTab(dashboardId, tabId),
@@ -303,18 +280,14 @@ export default function DashboardDetailContent({
   const startNewChart = async (tableId: string, tableName: string) => {
     if (startingChartRef.current) return null;
     startingChartRef.current = true;
-    const tabId = await startNewChartTab(dashboardId, (insightId) =>
-      createChartInsight(tableId, tableName, insightId),
+    const tabId = await startNewChartTab(dashboardId, (id) =>
+      createChartInsight(tableId, tableName, id),
     ).finally(() => {
       startingChartRef.current = false;
     });
     if (!tabId) return null;
     setIsChartPickerOpen(false);
-    // Closed while it was being created: the reconcile effect discards it.
-    const stillOpen = (
-      useReportChartTabs.getState().tabsByReport[dashboardId] ?? []
-    ).some((tab) => tab.id === tabId && !tab.closing);
-    if (stillOpen) selectChart(tabId);
+    selectChart(tabId);
     return tabId;
   };
 
@@ -331,7 +304,10 @@ export default function DashboardDetailContent({
   const topBarTabItems = useMemo<WorkbenchTabItem[]>(() => {
     const labels = disambiguateLabels(
       chartTabs.map(
-        (tab) => visualizationById.get(tab.id)?.name || "Untitled chart",
+        (tab) =>
+          visualizationById.get(tab.id)?.name ||
+          unfinished.find((chart) => chart.id === tab.id)?.name ||
+          "Untitled chart",
       ),
     );
     return [
@@ -351,11 +327,11 @@ export default function DashboardDetailContent({
           label: labels[index]!,
           icon: <Icon className="size-3.5" />,
           closable: true,
-          unsaved: tab.insightId !== undefined,
+          dashed: tab.insightId !== undefined,
         };
       }),
     ];
-  }, [chartTabs, dashboard?.name, visualizationById]);
+  }, [chartTabs, dashboard?.name, visualizationById, unfinished]);
   const activeTabId = activeChartTab?.id ?? REPORT_TAB_ID;
   const topBarTabs = useMemo(
     () =>
@@ -554,6 +530,7 @@ export default function DashboardDetailContent({
           dataTables={dataTables}
           dataTablesLoaded={!dataTablesLoading && !dataTablesLoadError}
           onLanded={handleChartLanded}
+          onClose={closeChartTab}
         />
       </div>
     );
@@ -578,6 +555,30 @@ export default function DashboardDetailContent({
         }
         actions={
           <>
+            {unfinished.length > 0 && (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      icon={ChartIcon}
+                      label={`Unfinished charts (${unfinished.length})`}
+                    />
+                  }
+                />
+                <DropdownMenuContent align="end">
+                  {unfinished.map((chart) => (
+                    <DropdownMenuItem
+                      key={chart.id}
+                      onClick={() => selectChart(chart.id)}
+                    >
+                      {chart.name}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
             {isEditable ? (
               <Button
                 size="sm"

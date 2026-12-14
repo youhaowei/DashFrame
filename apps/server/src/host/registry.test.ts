@@ -79,7 +79,7 @@ describe("presentation registry dispatch", () => {
 
     expect(hostOperations.runInsight.schema.parse(input)).toEqual(input);
     expect(result).toMatchObject({ status: "ready" });
-    expect(getInsight).toHaveBeenCalledWith(insightId);
+    expect(getInsight).toHaveBeenCalledWith(insightId, principal);
     expect(executeFetch).toHaveBeenCalledWith(
       expect.objectContaining({
         insight: expect.objectContaining({

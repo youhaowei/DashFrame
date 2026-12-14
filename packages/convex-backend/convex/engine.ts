@@ -817,6 +817,7 @@ async function run(
         throw new Error("GetOrCreateInsightDraft source must be a DataTable");
       await requireSource(graph, source);
       const existing = (await graph.scan("insights")).find((row) => {
+        if (row.newChart) return false;
         const candidate = record(row.definition?.source ?? {});
         if (
           candidate.sourceType !== "dataTable" ||
@@ -1077,6 +1078,8 @@ async function run(
   if (p === "createVisualizationCmd") {
     const insightId = id(a.insightId);
     const insight = await graph.get("insights", insightId);
+    if (insight.newChart)
+      throw new Error("Finish the chart on its report first");
     validateEncoding(a.encoding);
     const output = await outputFields(graph, {
       sourceType: "insight",
@@ -1163,6 +1166,8 @@ async function run(
   if (p === "deleteNode") {
     const key = id(a.id),
       { t: table } = await find();
+    if (table === "insights" && (await graph.get(table, key)).newChart)
+      throw new Error("Discard the unfinished chart with its revision");
     if (table === "dataFrames")
       throw new Error(
         "Data frames are removed through their host, not deleted as nodes",

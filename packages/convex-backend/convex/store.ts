@@ -73,8 +73,8 @@ export async function find(
     .unique();
 }
 /** Open the canonical artifact graph for a workspace. Rows load on demand. */
-export function openGraph(ctx: QueryCtx, workspaceId: string): Graph {
-  return new Graph(ctx, workspaceId);
+export function openGraph(ctx: QueryCtx, who: Principal): Graph {
+  return new Graph(ctx, who.workspaceId, new Map(), who.owner);
 }
 export async function persist(
   ctx: MutationCtx,
@@ -94,6 +94,25 @@ export async function persist(
     diff.map((change) => change.value),
   );
   for (const change of diff) {
+    if (change.table === "dashboards" && !change.value) {
+      const unfinished = await ctx.db
+        .query("insights")
+        .withIndex("by_report_owner", (q) =>
+          q.eq("workspaceId", workspaceId).eq("newChart.reportId", change.id),
+        )
+        .first();
+      if (unfinished) throw new ConvexError("unfinished_charts");
+    }
+    if (change.table === "visualizations" && !change.base && change.value) {
+      const reserved = await ctx.db
+        .query("insights")
+        .withIndex("by_chart", (q) =>
+          q.eq("workspaceId", workspaceId).eq("newChart.chartId", change.id),
+        )
+        .first();
+      if (reserved && reserved.id !== change.value.insightId)
+        throw new ConvexError("Chart id unavailable");
+    }
     const current = await find(ctx, workspaceId, change.table, change.id);
     if (change.value === null) {
       if (current) await ctx.db.delete(current._id);
@@ -187,7 +206,7 @@ export async function readGraph(
       overlay.set(graphKey(table, c.id), c.value ?? null);
     }
   }
-  return new Graph(ctx, who.workspaceId, overlay);
+  return new Graph(ctx, who.workspaceId, overlay, who.owner);
 }
 export async function eraseDraft(ctx: MutationCtx, row: Doc<"drafts">) {
   const entries = await log(ctx, row.workspaceId, row.draftId),
