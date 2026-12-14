@@ -104,7 +104,11 @@ export async function persist(
         revision: (current?.revision ?? 0) + 1,
         updatedAt: Date.now(),
       });
-      if (current) await ctx.db.replace(current._id, value);
+      if (current)
+        await ctx.db.replace(current._id, {
+          ...value,
+          ga4Migration: current.ga4Migration,
+        });
       else await ctx.db.insert(change.table, value);
     }
   }

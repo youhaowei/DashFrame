@@ -323,6 +323,28 @@ describe("buildInsightSQL — measure aggregation contracts", () => {
     expect(buildInsightSQL(base, joined, insight, QUERY_OPTS)).toContain(
       `COUNT(DISTINCT ROW("${regionAlias}"))`,
     );
+    const ranked: Insight = {
+      ...insight,
+      selectedFields: [AMOUNT_FIELD.id],
+      reporting: {
+        topN: {
+          fieldId: AMOUNT_FIELD.id,
+          measureId: sessions.id,
+          count: 1,
+          direction: "desc",
+        },
+      },
+    };
+    expect(() => buildInsightSQL(base, joined, ranked, QUERY_OPTS)).toThrow(
+      "RUNTIME_TOPN_MEASURE_NOT_ADDITIVE",
+    );
+    const strings: DataTable = {
+      ...base,
+      fields: [{ ...AMOUNT_FIELD, type: "string" }],
+    };
+    expect(buildInsightSQL(strings, joined, ranked, QUERY_OPTS)).toContain(
+      "ORDER BY SUM(",
+    );
   });
 
   it("rejects Top N ranking when its measure is guarded across another scope", () => {

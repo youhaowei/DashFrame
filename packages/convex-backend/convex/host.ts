@@ -1,4 +1,9 @@
-import { ga4Repair, legacyGa4Source, repairedGa4Table } from "./ga4Contracts";
+import {
+  ga4Repair,
+  legacyGa4Source,
+  repairedGa4Table,
+  editKeys,
+} from "./ga4Contracts";
 import { operation, runHostCommit, runHostDraft } from "./hostCommands";
 import {
   assertResourcesWritable,
@@ -307,6 +312,10 @@ async function repairGa4Table(
   await ctx.db.patch(table._id, {
     ...patch,
     revision: table.revision + 1,
+    ga4Migration: {
+      fromRevision: table.revision,
+      previousToken: table.refreshRevision,
+    },
     // Saved measure edits invalidate imported data; this metadata-only
     // repair changes query semantics without requiring a connector fetch.
     updatedAt: Date.now(),
@@ -341,18 +350,13 @@ async function repairDraftChange(
     budget.chargeLookup(saved);
     return saved;
   });
-  // Apply the transformation to each snapshot, never substitute today's
-  // canonical row for the original. An earlier repair could have rotated
-  // only the staged insight token. Insight commands don't edit this token.
-  const base = change.base && (await repair(table, change.base));
-  const value = await repair(table, change.value);
-  if (!base && !value) return;
-  const next = { ...change.value, ...value };
-  if (table === "insights" && base && change.base)
-    next.refreshRevision = change.base.refreshRevision;
+  // Only the preview is materialized. Keep the historical base intact,
+  // including for tombstones. Publication projects it using canonical proof.
+  const patch = await repair(table, change.value);
+  if (!patch) return;
   await ctx.db.patch(change._id, {
-    ...(base && change.base ? { base: { ...change.base, ...base } } : {}),
-    value: clean(next),
+    editedKeys: change.editedKeys ?? editKeys(change.base, change.value),
+    value: { ...change.value, ...patch },
   });
 }
 /**
@@ -488,6 +492,7 @@ export const repairGa4MeasureContracts = internalMutation({
             q.eq("workspaceId", workspaceId),
           )
           .paginate({ cursor: after ?? null, numItems: budget.chunk });
+        budget.charge(page.page);
         for (const change of page.page)
           await repairDraftChange(ctx, change, budget);
         if (page.isDone) return finish();
@@ -505,10 +510,16 @@ export const repairGa4MeasureContracts = internalMutation({
       for (const insight of rows) {
         const patch = await repair("insights", insight);
         if (!patch) continue;
+        const refreshRevision = crypto.randomUUID();
         await ctx.db.patch(insight._id, {
           ...patch,
           revision: insight.revision + 1,
-          refreshRevision: crypto.randomUUID(),
+          refreshRevision,
+          ga4Migration: {
+            fromRevision: insight.revision,
+            previousToken: insight.refreshRevision,
+            nextToken: refreshRevision,
+          },
           updatedAt: Date.now(),
         });
         insightsRepaired += 1;

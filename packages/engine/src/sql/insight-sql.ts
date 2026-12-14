@@ -661,7 +661,11 @@ export function buildInsightAvailableFields(
 // Preserve raw scoped keys privately for guards, even if the join coerces
 // different right values to one left key or coalesces unmatched rows.
 const scopedKeys = Symbol("scopedKeys");
-type JoinedField = Field & { [scopedKeys]?: Field[] };
+const equivalentRankKey = Symbol("equivalentRankKey");
+type JoinedField = Field & {
+  [scopedKeys]?: Field[];
+  [equivalentRankKey]?: string;
+};
 
 /** Result from processing a single join */
 interface JoinResult {
@@ -780,9 +784,24 @@ function processSingleJoin(
     joinSelects.push(
       buildColumnSelectWithFieldId(joinDisplayName, rightColName, key.id),
     );
+    // Numeric and temporal field types cover multiple physical types, so
+    // equality can involve a lossy cast even when the metadata matches.
+    const equivalent =
+      rawJoinType === "inner" &&
+      (key.type === "string" || key.type === "boolean") &&
+      key.type === currentKeyField.type &&
+      key.tableId !== currentKeyField.tableId &&
+      currentFields.filter((f) => (f.columnName ?? f.name) === join.leftKey)
+        .length === 1 &&
+      joinFields.filter((f) => (f.columnName ?? f.name) === join.rightKey)
+        .length === 1;
     leftFields = currentFields.map((field: JoinedField) =>
       field === currentKeyField
-        ? { ...field, [scopedKeys]: [...(field[scopedKeys] ?? []), key] }
+        ? {
+            ...field,
+            [scopedKeys]: [...(field[scopedKeys] ?? []), key],
+            [equivalentRankKey]: equivalent ? key.id : undefined,
+          }
         : field,
     );
   }
@@ -2644,13 +2663,19 @@ function singleFilterValue({ operator, value }: InsightFilter): unknown {
 }
 
 function rankingDimensions(
-  field: Field,
+  field: JoinedField,
   insight: Insight,
   fields: Map<string, Field>,
 ) {
   const groups = new Set(
     insight.reporting?.dateGrains?.[field.id] ? [] : [field.id],
   );
+  if (
+    insight.joins?.length === 1 &&
+    groups.has(field.id) &&
+    field[equivalentRankKey]
+  )
+    groups.add(field[equivalentRankKey]);
   // Only predicates actually applied before ranking can fix a dimension.
   for (const filter of insight.filters ?? []) {
     const value = singleFilterValue(filter);

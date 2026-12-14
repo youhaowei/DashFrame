@@ -339,7 +339,7 @@ it("publishes a legacy rename after GA4 repair but preserves concurrent metric c
     commands: [rename(id, "Renamed")],
   });
   const conflict = await user().mutation(api.app.draftBatch, {
-    commands: [edit("Draft")],
+    commands: [edit("Active users")],
   });
   await user().mutation(api.app.commitBatch, {
     commands: [edit("Concurrent")],
@@ -349,6 +349,48 @@ it("publishes a legacy rename after GA4 repair but preserves concurrent metric c
   const saved = await user().query(api.app.getInsight, { id });
   expect(saved).toMatchObject({ name: "Renamed", ...guard });
   expect(saved?.metrics[0]?.name).toBe("Concurrent");
+  await expect(
+    user().mutation(api.app.publishDraft, await publication(conflict.draftId)),
+  ).rejects.toThrow("conflicts");
+});
+
+it("publishes legacy deletes across a GA4 migration but rejects an identical manual edit", async () => {
+  const a = ga4Commands(),
+    b = ga4Commands();
+  await user().mutation(api.app.commitBatch, {
+    commands: [a.source, a.table, a.question, b.source, b.table, b.question],
+  });
+  const remove = (id: string) => cmd("DeleteNode", { id });
+  const deletion = await user().mutation(api.app.draftBatch, {
+    commands: [remove(a.id), remove(a.sourceId)],
+  });
+  const conflict = await user().mutation(api.app.draftBatch, {
+    commands: [remove(b.id)],
+  });
+  const original = await user().query(api.app.getInsight, { id: b.id });
+  await user().mutation(api.app.commitBatch, {
+    commands: [
+      cmd("SetInsightMetrics", {
+        id: b.id,
+        metrics: [
+          {
+            ...original!.metrics[0]!,
+            name: "Active users",
+            contract: { kind: "non-additive" },
+          },
+        ],
+      }),
+    ],
+  });
+  await migrate();
+  await migrate();
+  await user().mutation(
+    api.app.publishDraft,
+    await publication(deletion.draftId),
+  );
+  expect(
+    await user().query(api.app.getDataTable, { id: a.tableId }),
+  ).toBeNull();
   await expect(
     user().mutation(api.app.publishDraft, await publication(conflict.draftId)),
   ).rejects.toThrow("conflicts");

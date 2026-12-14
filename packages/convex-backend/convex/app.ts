@@ -1,4 +1,10 @@
-import { guardDraftMeasures } from "./ga4Contracts";
+import {
+  guardDraftMeasures,
+  stageMeasures,
+  conflictBaseline,
+  historicalGraph,
+  editKeys,
+} from "./ga4Contracts";
 import { assertResourcesWritable, enqueueCleanup, resources } from "./cleanup";
 import {
   stable,
@@ -52,7 +58,7 @@ import {
   DRAFT_COMMAND_LIMIT,
 } from "./store";
 import { execute } from "./engine";
-import { type Graph, type Where, capMessage } from "./graph";
+import { type Graph, type Where, capMessage, graphKey } from "./graph";
 import {
   describeCommand,
   publicRow,
@@ -403,35 +409,30 @@ export async function replaceDraft(
   row: Doc<"drafts">,
   commands: Command[],
   graph: Graph,
-  oldBase = true,
+  replayPrior?: Doc<"draftChanges">[],
 ) {
   if (commands.length > DRAFT_COMMAND_LIMIT)
     throw new ConvexError(
       `Draft is limited to ${DRAFT_COMMAND_LIMIT} commands`,
     );
-  await guardDraftMeasures(graph);
-  const diff = await graph.changes();
+  const prior =
+    replayPrior ?? (await draftChanges(ctx, row.workspaceId, row.draftId));
+  const diff = await stageMeasures(graph, prior, replayPrior !== undefined);
   await assertResourcesWritable(ctx, row.workspaceId, [
     commands,
     diff.map((c) => c.value),
   ]);
-  const prior = await draftChanges(ctx, row.workspaceId, row.draftId);
   await enqueueCleanup(
     ctx,
     row.workspaceId,
     resources([prior, await log(ctx, row.workspaceId, row.draftId)]).values(),
   );
-  const baseByKey = new Map(prior.map((c) => [`${c.table}:${c.id}`, c.base]));
   for (const c of prior) await ctx.db.delete(c._id);
   for (const c of diff) {
     await ctx.db.insert("draftChanges", {
       workspaceId: row.workspaceId,
       draftId: row.draftId,
       ...c,
-      base:
-        oldBase && baseByKey.has(`${c.table}:${c.id}`)
-          ? baseByKey.get(`${c.table}:${c.id}`)!
-          : c.base,
     });
   }
   for (const e of await log(ctx, row.workspaceId, row.draftId))
@@ -701,45 +702,38 @@ export const publishDraft = mutation({
       throw new ConvexError("Draft changed since review");
     if (!commands.length || lateBound(commands).length)
       throw new ConvexError("Draft publication blocked");
-    for (const change of await draftChanges(
-      ctx,
-      who.workspaceId,
-      args.draftId,
-    )) {
-      const table = change.table as ArtifactTable,
-        currentDoc = await find(ctx, who.workspaceId, table, change.id),
-        current = currentDoc ? rowValue(currentDoc) : null;
-      if (change.base === null) {
-        if (current !== null)
+    const changes = await draftChanges(ctx, who.workspaceId, args.draftId);
+    const concurrent = new Map<string, string[]>();
+    const baseline = conflictBaseline(
+      historicalGraph(ctx, who.workspaceId, changes),
+    );
+    for (const change of changes) {
+      const current = await find(
+        ctx,
+        who.workspaceId,
+        change.table as ArtifactTable,
+        change.id,
+      );
+      if (!change.base) {
+        if (current)
           throw new ConvexError("Draft conflicts with canonical changes");
-      } else if (current === null)
-        throw new ConvexError("Draft conflicts with canonical deletion");
-      else {
-        const changedKeys = change.value
-          ? Object.keys({ ...change.base, ...change.value }).filter(
-              (key) =>
-                key !== "revision" &&
-                key !== "updatedAt" &&
-                stable(record(change.base)[key]) !==
-                  stable(record(change.value)[key]),
-            )
-          : Object.keys(change.base).filter(
-              (key) => key !== "revision" && key !== "updatedAt",
-            );
-        if (
-          changedKeys.some(
-            (key) =>
-              stable(record(current)[key]) !== stable(record(change.base)[key]),
-          )
-        )
-          throw new ConvexError("Draft conflicts with canonical changes");
+        continue;
       }
+      if (!current)
+        throw new ConvexError("Draft conflicts with canonical deletion");
+      const expected = await baseline(change, current);
+      const changed = editKeys(expected, rowValue(current));
+      if (change.table === "insights" || change.table === "dataTables")
+        concurrent.set(graphKey(change.table, change.id), changed);
+      const edited = change.editedKeys ?? editKeys(change.base, change.value);
+      if (changed.some((key) => !change.value || edited.includes(key)))
+        throw new ConvexError("Draft conflicts with canonical changes");
     }
     const graph = openGraph(ctx, who.workspaceId),
       results = await execute(graph, commands, who.workspaceId, Date.now(), {
         host: true,
       });
-    await guardDraftMeasures(graph);
+    await guardDraftMeasures(graph, concurrent);
     const tablesWritten = await persist(ctx, who.workspaceId, graph);
     await eraseDraft(ctx, row);
     return {
@@ -823,9 +817,14 @@ export const reviseDraft = mutation({
       };
     }
     const next = commands.filter((_, i) => !removals.has(i));
-    const graph = openGraph(ctx, who.workspaceId);
+    const prior = await draftChanges(ctx, who.workspaceId, args.draftId);
+    const graph = historicalGraph(
+      ctx,
+      who.workspaceId,
+      prior.filter((c) => c.editedKeys),
+    );
     await execute(graph, next, who.workspaceId, row.createdAt, { host: true });
-    await replaceDraft(ctx, row, next, graph);
+    await replaceDraft(ctx, row, next, graph, prior);
     return {
       draftId: row.draftId,
       commandCount: next.length,

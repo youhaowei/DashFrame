@@ -36,7 +36,7 @@ function splitKey(key: string): [ArtifactTable, string] {
   return [key.slice(0, at) as ArtifactTable, key.slice(at + 1)];
 }
 export function rowValue(doc: Doc<ArtifactTable>): ArtifactRow {
-  const { _id, _creationTime, ...value } = doc;
+  const { _id, _creationTime, ga4Migration: _ga4Migration, ...value } = doc;
   return value;
 }
 function same(a: unknown, b: unknown): boolean {
