@@ -1,5 +1,8 @@
-import { Button } from "@wystack/ui-react";
+import { Button, Spinner } from "@wystack/ui-react";
+import { ArrowRightIcon, CloudIcon } from "@wystack/ui-react/icons";
 import { useId } from "react";
+import { DashFrameLogo } from "../DashFrameLogo";
+import { AccessShowcase } from "./AccessShowcase";
 
 export type HostedAccessScreenProps =
   | { status: "loading" }
@@ -11,7 +14,8 @@ const copy = {
   "signed-out": {
     role: undefined,
     heading: "Sign in to DashFrame",
-    description: "A private workspace for your data and reports.",
+    description:
+      "Access is by invitation only. Sign in with the email address that received your invite.",
   },
   "pending-admission": {
     role: undefined,
@@ -36,13 +40,19 @@ const busyLabel = {
   unavailable: "Retrying access check…",
 };
 
+// Full width and one step taller than the default control, so every state's
+// action sits on the same line of the form column.
+const actionClassName = "h-10 w-full";
+
 function AccessAction(props: HostedAccessScreenProps) {
   switch (props.status) {
     case "signed-out":
       return (
         <Button
           label="Sign in"
-          className="min-w-32"
+          icon={ArrowRightIcon}
+          // The arrow trails the label; the loading spinner takes its place.
+          className={`${actionClassName} flex-row-reverse`}
           onClick={props.onSignIn}
           loading={props.busy}
         />
@@ -50,7 +60,7 @@ function AccessAction(props: HostedAccessScreenProps) {
     case "pending-admission":
       return (
         <Button
-          className="min-w-32"
+          className={actionClassName}
           label="Sign out"
           variant="outline"
           onClick={props.onSignOut}
@@ -60,14 +70,18 @@ function AccessAction(props: HostedAccessScreenProps) {
     case "unavailable":
       return (
         <Button
-          className="min-w-32"
+          className={actionClassName}
           label="Try again"
           onClick={props.onRetry}
           loading={props.busy}
         />
       );
     case "loading":
-      return null;
+      return (
+        <div className="flex h-10 items-center text-neutral-fg-subtle">
+          <Spinner size="sm" aria-hidden />
+        </div>
+      );
   }
 }
 
@@ -80,33 +94,39 @@ export function HostedAccessScreen(props: HostedAccessScreenProps) {
     <main className="flex min-h-svh items-center justify-center bg-surface-base px-4 py-8 text-neutral-fg">
       <section
         aria-labelledby={headingId}
-        className="flex min-h-88 w-full max-w-sm flex-col rounded-[var(--surface-radius)] bg-neutral-bg/90 p-6 saturate-[1.2] shadow-[var(--surface-shadow)] sm:p-8"
+        className="grid w-full max-w-md gap-2 rounded-[var(--surface-radius)] bg-neutral-bg/90 p-2 saturate-[1.2] shadow-[var(--surface-shadow)] md:max-w-[52.375rem] md:grid-cols-[minmax(0,23fr)_minmax(0,28.375fr)] md:grid-rows-[25.4375rem] md:gap-0"
       >
-        <p className="mb-8 text-sm font-semibold tracking-tight">DashFrame</p>
-        <div role={role} aria-atomic={role ? true : undefined}>
-          <h1
-            id={headingId}
-            className="text-2xl leading-tight font-semibold tracking-tight"
-          >
-            {heading}
-          </h1>
-          <p className="mt-3 text-sm leading-relaxed text-neutral-fg-subtle">
-            {description}
-          </p>
-        </div>
-        {props.status !== "loading" && (
-          <div className="mt-6 flex">
-            <AccessAction {...props} />
-            <p role="status" className="sr-only">
-              {props.busy ? busyLabel[props.status] : ""}
+        <div className="flex flex-col justify-center px-5 pt-7 pb-6 md:px-7 md:py-9 lg:px-9">
+          <div className="mb-7 grid size-12 place-items-center rounded-[11px] bg-neutral-bg shadow-[var(--surface-shadow)] md:mb-7.5 dark:ring-1 dark:ring-neutral-fg/5">
+            <DashFrameLogo className="size-8" />
+          </div>
+          <div role={role} aria-atomic={role ? true : undefined}>
+            <h1
+              id={headingId}
+              className="text-[27px] leading-[1.2] font-semibold tracking-[-0.037em]"
+            >
+              {heading}
+            </h1>
+            <p className="mt-3 max-w-[17.375rem] text-sm leading-[1.55] text-pretty text-neutral-fg-subtle">
+              {description}
             </p>
           </div>
-        )}
-        {props.status === "signed-out" && (
-          <p className="mt-5 text-xs leading-relaxed text-neutral-fg-subtle">
-            Access is currently invite-only.
-          </p>
-        )}
+          <div className="mt-6">
+            <AccessAction {...props} />
+            {props.status !== "loading" && (
+              <p role="status" className="sr-only">
+                {props.busy ? busyLabel[props.status] : ""}
+              </p>
+            )}
+          </div>
+          {props.status === "signed-out" && (
+            <p className="mt-5 flex items-center gap-[7px] text-xs leading-normal text-neutral-fg-subtle">
+              <CloudIcon aria-hidden className="size-4 shrink-0" />
+              Your data is saved to your account.
+            </p>
+          )}
+        </div>
+        <AccessShowcase />
       </section>
     </main>
   );

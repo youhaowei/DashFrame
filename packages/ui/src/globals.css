@@ -60,6 +60,44 @@
   --radius-gallery: var(--gallery-radius);
 }
 
+/* Sign-in showcase: the illustration beside the hosted sign-in form. A cool
+ * mineral blue-gray scale (Boulder Gray Pearl, #9496a3) for the canvas and
+ * chart, a dark ink for the "You" pointer and a deep navy for the "Agent"
+ * pointer. Illustration-only colours with no neutral-scale equivalent; they
+ * switch with the app theme through `.dark`. */
+:root {
+  --access-art-canvas: #eff0f4;
+  --access-art-tile: #fff;
+  --access-art-line: #c8cad4;
+  --access-art-rock: #9496a3;
+  --access-art-graphite: #6c7080;
+  --access-art-ink: #303442;
+  --access-art-you: #2f3442;
+  --access-art-agent: #1d3b66;
+  --access-art-agent-wash: #dce5f2;
+  --access-art-tag-fg: #fff;
+  --access-art-shadow: #30344212;
+}
+
+.dark {
+  --access-art-canvas: #1b1e26;
+  --access-art-tile: #292e39;
+  --access-art-line: #434857;
+  --access-art-rock: #727788;
+  --access-art-graphite: #9da1b0;
+  --access-art-ink: #d5d8e2;
+  --access-art-you: #dde0e8;
+  --access-art-agent: #7fa7e8;
+  --access-art-agent-wash: #213048;
+  --access-art-tag-fg: #151619;
+  --access-art-shadow: #0003;
+}
+
+@theme inline {
+  --color-access-art-canvas: var(--access-art-canvas);
+  --color-access-art-ink: var(--access-art-ink);
+}
+
 /* Table column origin: which side of a join a column came from. Drawn as a
  * 2px accent along a header's top edge and a faint cell tint, never as a
  * filled header band. Dark mode pulls the accents toward the panel so the
