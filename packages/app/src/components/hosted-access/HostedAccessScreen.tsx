@@ -79,7 +79,11 @@ function AccessAction(props: HostedAccessScreenProps) {
     case "loading":
       return (
         <div className="flex h-10 items-center text-neutral-fg-subtle">
-          <Spinner size="sm" aria-hidden />
+          <Spinner
+            size="sm"
+            aria-hidden
+            className="motion-reduce:animate-none"
+          />
         </div>
       );
   }

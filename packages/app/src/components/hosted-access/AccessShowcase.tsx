@@ -12,11 +12,16 @@ const tagText = {
  */
 export function AccessShowcase() {
   return (
-    <figure className="relative m-0 aspect-[454/407] overflow-hidden rounded-inner bg-access-art-canvas text-access-art-ink md:aspect-auto">
+    // Below md the figure leads the stacked card as a short header, so the
+    // form's action lands in the lower half of a phone screen. The SVG is
+    // scaled and shifted so its drawing (y 64–253 of the viewBox) fills the
+    // top 160px; the caption follows in flow, so a wrap grows the header
+    // instead of overlapping the drawing.
+    <figure className="relative m-0 overflow-hidden rounded-inner bg-access-art-canvas text-access-art-ink max-md:order-first max-md:pt-40 max-md:pb-5">
       <svg
         viewBox="0 0 454 407"
         aria-hidden="true"
-        className="absolute inset-0 size-full"
+        className="absolute inset-0 size-full max-md:inset-auto max-md:top-[-32px] max-md:left-1/2 max-md:h-[293px] max-md:w-[327px] max-md:-translate-x-1/2"
       >
         <rect
           x="96"
@@ -95,7 +100,7 @@ export function AccessShowcase() {
           </text>
         </g>
       </svg>
-      <figcaption className="absolute inset-x-0 bottom-[16.7%] px-4 text-center text-lg leading-[1.3] font-semibold tracking-[-0.033em] lg:text-[22px]">
+      <figcaption className="absolute inset-x-0 bottom-[16.7%] px-4 max-md:static max-md:text-base text-center text-lg leading-[1.3] font-semibold tracking-[-0.033em] lg:text-[22px]">
         Dashboards for you and your agents
       </figcaption>
     </figure>
