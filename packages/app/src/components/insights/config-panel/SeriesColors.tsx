@@ -27,7 +27,7 @@ export function SeriesColors({
   onChange: (value: string, color?: SeriesColor) => void;
 }) {
   const { connector } = useChartEngine();
-  const [values, setValues] = useState<string[]>();
+  const [values, setValues] = useState<{ value: string; label: string }[]>();
   const [failed, setFailed] = useState(false);
   const [attempt, retry] = useState(0);
   useEffect(() => {
@@ -45,7 +45,12 @@ export function SeriesColors({
         if (!disposed)
           setValues(
             rows.map(({ val }) =>
-              String(val instanceof Date ? val.getTime() : val),
+              val instanceof Date
+                ? {
+                    value: String(val.getTime()),
+                    label: val.toISOString().replace(/T00:00:00\.000Z$/, ""),
+                  }
+                : { value: String(val), label: String(val) || "(Empty)" },
             ),
           );
       })
@@ -78,12 +83,12 @@ export function SeriesColors({
       <div className="text-neutral-fg-subtle">
         Series colors{values.length > limit && " · First 20 values"}
       </div>
-      {values.slice(0, limit).map((value) => {
+      {values.slice(0, limit).map(({ value, label }) => {
         const color = entries?.find((item) => item.value === value)?.color;
         const paint =
           color &&
           `var(--dashframe-series-${color === "neutral" ? "neutral" : color.at(-1)})`;
-        const label = value || "(Empty)";
+
         return (
           <label key={value} className="flex items-center gap-2">
             <span className="min-w-0 flex-1 truncate" title={label}>
