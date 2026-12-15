@@ -46,16 +46,25 @@ people cutting a release do the same things in the same order.
 
 ## 3. Hosted demo
 
-The demo at dashframe.dev deploys from a CLI upload, not from a git
-connection, so nothing happens automatically on merge.
+After `CI` passes on a push to `main`, [Deploy hosted demo](../.github/workflows/deploy.yml)
+deploys that commit to Convex Cloud, then Railway. It sets `RAILWAY_GIT_COMMIT_SHA`
+without triggering a second build and checks for up to two minutes that `/health`
+reports `ok` in hosted mode and `/api/version` reports the full SHA.
 
-- Deploy from a clean worktree at the candidate commit:
-  `railway up` against the production service recorded in the private
-  operations record. The previous deployment stays in Railway history as the
-  rollback.
-- `/api/version` reports the hand-set `RAILWAY_GIT_COMMIT_SHA` variable, not
-  the built commit. Set it to the deployed SHA, or treat container start time as
-  the deploy marker until the endpoint derives its value from build metadata.
+- In the GitHub `Production` environment, set secrets `CONVEX_DEPLOY_KEY`
+  (production deploy key) and `RAILWAY_TOKEN` (production project token).
+  Optional variables are `RAILWAY_SERVICE` (set for multi-service projects),
+  `RAILWAY_ENVIRONMENT` and `DASHFRAME_PUBLIC_URL` (default `https://dashframe.dev`).
+- For a manual run, select a trusted `ref` (default `main`) in GitHub Actions.
+  Use `skip_convex` only for an emergency Railway-only redeploy compatible
+  with the live schema and functions. Only the Railway token is then required.
+- CLI fallback from a clean worktree at the candidate commit, with submodules
+  checked out and Convex already deployed: target the production service in
+  the private operations record, run
+  `railway variables set "RAILWAY_GIT_COMMIT_SHA=$(git rev-parse HEAD)" --skip-deploys`,
+  then `railway up`. Repeat the endpoint checks above. The previous deployment
+  stays in Railway history for rollback. The version endpoint reports the
+  supplied SHA, so use container start time if that variable was left stale.
 - Connector OAuth clients are deployment configuration. Google Analytics needs
   `DASHFRAME_GOOGLE_CLIENT_ID`, `DASHFRAME_GOOGLE_CLIENT_SECRET`, and
   `DASHFRAME_OAUTH_REDIRECT_BASE` (the public origin) on the service, with
