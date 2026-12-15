@@ -533,6 +533,19 @@ describe("DashboardsPage – empty state", () => {
     screen.getByRole("button", { name: "Create your first report" });
   });
 
+  it("does not welcome a project whose tables could not load", () => {
+    mockProject({ dataSources: [], failing: ["listDataTables"] });
+
+    render(<DashboardsPage />);
+
+    expect(
+      screen.queryByRole("heading", { name: "Welcome to DashFrame" }),
+    ).toBeNull();
+    expect(screen.getByRole("alert").textContent).toMatch(
+      /Couldn't load your data tables/,
+    );
+  });
+
   it("holds the cards until the tables that name them have loaded", () => {
     mockProject({
       insights: [question("q-recent", "Revenue by region", NOW - DAY)],
@@ -655,6 +668,109 @@ describe("DashboardsPage – empty state", () => {
       await waitFor(() => expect(mockNavigate).toHaveBeenCalledTimes(1));
       expect(parse).toHaveBeenCalledTimes(1);
       expect(mockStoreFileTable.mock.calls[0]![0]).toBe("first.csv");
+    });
+
+    function deferred<T>() {
+      let resolve!: (value: T) => void;
+      let reject!: (reason: unknown) => void;
+      const promise = new Promise<T>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    }
+
+    it("keeps the welcome and its failure when Local Files appears mid-import", async () => {
+      const ingest = deferred<unknown>();
+      mockStoreFileTable.mockReturnValueOnce(ingest.promise);
+      mockProject({ dataSources: [] });
+      const { rerender } = render(<DashboardsPage />);
+
+      drop(new File(["a"], "sales.csv", { type: "text/csv" }));
+      await waitFor(() => expect(mockStoreFileTable).toHaveBeenCalled());
+
+      // Storing the file creates Local Files before its table lands.
+      mockProject({ dataSources: [{ id: "source-local", type: "local" }] });
+      rerender(<DashboardsPage />);
+      screen.getByText("Importing sales.csv…");
+
+      await act(async () => ingest.reject(new Error("Disk is full")));
+      screen.getByRole("heading", { name: "Welcome to DashFrame" });
+      expect(screen.getByRole("alert").textContent).toMatch(/Disk is full/);
+      expect(mockNavigate).not.toHaveBeenCalled();
+
+      // The same drop zone retries.
+      drop(new File(["a"], "sales.csv", { type: "text/csv" }));
+      await waitFor(() =>
+        expect(mockNavigate).toHaveBeenCalledWith({
+          to: "/data-sources/source-local",
+          search: { table: "table-new" },
+        }),
+      );
+    });
+
+    it("does not navigate when the reader left before the import settled", async () => {
+      const ingest = deferred<unknown>();
+      mockStoreFileTable.mockReturnValueOnce(ingest.promise);
+      mockProject({ dataSources: [] });
+      const { unmount } = render(<DashboardsPage />);
+
+      drop(new File(["a"], "sales.csv", { type: "text/csv" }));
+      await waitFor(() => expect(mockStoreFileTable).toHaveBeenCalled());
+      unmount();
+      await act(async () =>
+        ingest.resolve({
+          dataTableId: "table-new",
+          dataSourceId: "source-local",
+        }),
+      );
+
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it("runs one of import and blank dashboard, whichever started first", async () => {
+      // An import in flight holds off the blank dashboard...
+      const parsing = deferred<unknown>();
+      parse.mockReturnValueOnce(parsing.promise);
+      mockProject({ dataSources: [] });
+      const { unmount } = render(<DashboardsPage />);
+
+      drop(new File(["a"], "sales.csv", { type: "text/csv" }));
+      const createBlank = screen.getByRole("button", {
+        name: "Create a blank dashboard",
+      });
+      fireEvent.click(createBlank);
+      expect(mockCommit).not.toHaveBeenCalled();
+      await act(async () => parsing.resolve({ fields: [] }));
+      await waitFor(() => expect(mockNavigate).toHaveBeenCalledTimes(1));
+      expect(mockNavigate).toHaveBeenCalledWith(
+        expect.objectContaining({ to: "/data-sources/source-local" }),
+      );
+      unmount();
+
+      // ...and a blank dashboard being created holds off a drop.
+      vi.clearAllMocks();
+      const creating = deferred<unknown>();
+      mockCommit.mockReturnValueOnce(creating.promise);
+      render(<DashboardsPage />);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Create a blank dashboard" }),
+      );
+      drop(new File(["a"], "sales.csv", { type: "text/csv" }));
+      expect(
+        (
+          screen.getByLabelText(
+            "Choose a CSV or JSON file to import",
+          ) as HTMLInputElement
+        ).disabled,
+      ).toBe(true);
+      await act(async () => creating.resolve({ results: [] }));
+      await waitFor(() => expect(mockNavigate).toHaveBeenCalledTimes(1));
+      expect(parse).not.toHaveBeenCalled();
+      expect(mockNavigate).toHaveBeenCalledWith({
+        to: `/dashboards/${REPORT_ID}`,
+        search: { pickChart: true },
+      });
     });
   });
 

@@ -37,7 +37,10 @@ import {
   type CollectionGroup,
 } from "@/components/artifacts/collection-groups";
 import { ReportMiniature } from "@/components/artifacts/ReportMiniature";
-import { WorkspaceWelcome } from "./_components/WorkspaceWelcome";
+import {
+  useWelcomeSession,
+  WorkspaceWelcome,
+} from "./_components/WorkspaceWelcome";
 import { RoutedCardActionMenuTrigger } from "@/components/RoutedCardActionMenuTrigger";
 import {
   sectionTrail,
@@ -254,6 +257,8 @@ function useUnplacedRecentQuestions(
     hasNoQuestions: !insightsQuery.isError && insights?.length === 0,
     // A failed question load is not an empty candidate list either.
     questionsLoadError: insightsQuery.isError,
+    // Unknown tables are not zero tables: the welcome's import needs them.
+    tablesLoadError: tablesQuery.isError,
   };
 }
 
@@ -279,24 +284,40 @@ function ReportsStart({
     hasNoDataSources,
     hasNoQuestions,
     questionsLoadError,
+    tablesLoadError,
   } = useUnplacedRecentQuestions(dashboards, visualizations);
+  const welcome = useWelcomeSession({
+    isCreating,
+    // With nothing to place yet, the first report opens on the chart picker,
+    // which can also connect data.
+    onCreateBlank: () => onCreate(UNTITLED_REPORT, { openChartPicker: true }),
+  });
+
+  // The welcome's own import creates Local Files before its table, so the
+  // project stops looking new mid-import; the welcome stays until that import
+  // leaves the page or its failure can be retried.
+  if (welcome.held) return <WorkspaceWelcome session={welcome} />;
 
   if (isLoading) return null;
 
   // A project with nothing in it is the one place the product introduces
   // itself; a project that lost its data, or whose load failed, is not new.
-  if (candidates.length === 0 && hasNoDataSources && hasNoQuestions) {
-    return (
-      <WorkspaceWelcome
-        isCreating={isCreating}
-        // With nothing to place yet, the first report opens on the chart
-        // picker, which can also connect data.
-        onCreateBlank={() =>
-          onCreate(UNTITLED_REPORT, { openChartPicker: true })
-        }
-      />
-    );
+  if (
+    candidates.length === 0 &&
+    hasNoDataSources &&
+    hasNoQuestions &&
+    !tablesLoadError
+  ) {
+    return <WorkspaceWelcome session={welcome} />;
   }
+
+  let loadErrorMessage: string | null = null;
+  if (questionsLoadError)
+    loadErrorMessage =
+      "Couldn't load your recent questions. Check your connection and reload.";
+  else if (tablesLoadError)
+    loadErrorMessage =
+      "Couldn't load your data tables. Check your connection and reload.";
 
   if (candidates.length === 0) {
     return (
@@ -307,10 +328,9 @@ function ReportsStart({
           <div className="flex flex-col items-center gap-3">
             {/* Creating a report needs no question, so the action stays; the
                 notice says why no recent question is offered. */}
-            {questionsLoadError && (
+            {loadErrorMessage && (
               <p role="alert" className="text-[13px] text-palette-danger">
-                Couldn't load your recent questions. Check your connection and
-                reload.
+                {loadErrorMessage}
               </p>
             )}
             <Button

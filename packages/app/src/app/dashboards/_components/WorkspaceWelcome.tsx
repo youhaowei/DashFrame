@@ -13,7 +13,7 @@ import type { FileSourceConnector } from "@dashframe/engine";
 import { useNavigate } from "@tanstack/react-router";
 import { Button, cn } from "@wystack/ui-react";
 import { AlertCircleIcon, ArrowRightIcon } from "@wystack/ui-react/icons";
-import { type DragEvent, useRef, useState } from "react";
+import { type DragEvent, useEffect, useRef, useState } from "react";
 
 /** The one file-backed connector; its catalog entry says what it accepts. */
 const LOCAL_FILES_CONNECTOR_ID = "local";
@@ -31,35 +31,42 @@ function carriesFiles(event: DragEvent) {
   return Array.from(event.dataTransfer?.types ?? []).includes("Files");
 }
 
+export type WelcomeSession = ReturnType<typeof useWelcomeSession>;
+
 /**
- * The reports page of a project with nothing in it: the one place the product
- * introduces itself. Data comes first — a file dropped here becomes a table of
- * Local Files — then the agent connection, then a report with nothing on it.
+ * What the welcome is doing, held by the reports page rather than the welcome
+ * itself. A first import creates Local Files before its table is stored, so the
+ * project stops being empty mid-import; the page keeps the welcome up while
+ * `held`, and the progress and any failure survive that flip. One synchronous
+ * lock covers every way off the welcome — a drop, a chosen file, a blank
+ * dashboard — since a second action can land before the first re-renders.
  */
-export function WorkspaceWelcome({
+export function useWelcomeSession({
   isCreating,
   onCreateBlank,
 }: {
+  /** A report is being created elsewhere on the page. */
   isCreating: boolean;
-  onCreateBlank: () => void;
+  onCreateBlank: () => Promise<unknown>;
 }) {
   const navigate = useNavigate();
-  useRegistryVersion();
   const importFile = useFileTableImport();
-  const capabilities = useAccessCapabilities();
-  const inputRef = useRef<HTMLInputElement>(null);
-  // Synchronous lock: a second drop can land before `importing` re-renders.
-  const busyRef = useRef(false);
-  // Entering a child fires dragenter before the parent's dragleave, so a
-  // depth count, not a boolean, says whether the pointer is still inside.
-  const dragDepth = useRef(0);
-  const [dragging, setDragging] = useState(false);
+  const lockRef = useRef(false);
+  // An import that settles after the reader left must not pull them back.
+  const activeRef = useRef(true);
   const [importing, setImporting] = useState<string | null>(null);
+  const [creatingBlank, setCreatingBlank] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [agentOpen, setAgentOpen] = useState(false);
+
+  useEffect(() => {
+    activeRef.current = true;
+    return () => {
+      activeRef.current = false;
+    };
+  }, []);
 
   const importOne = async (files: FileList | null | undefined) => {
-    if (busyRef.current) return;
+    if (lockRef.current || isCreating) return;
     if (!files || files.length === 0) {
       setError("Drop a CSV or JSON file from your computer.");
       return;
@@ -79,12 +86,12 @@ export function WorkspaceWelcome({
       return;
     }
 
-    busyRef.current = true;
+    lockRef.current = true;
     setError(null);
     setImporting(file.name);
     try {
       const imported = await importFile(connector, file);
-      if (!imported) return;
+      if (!imported || !activeRef.current) return;
       // The table's own page, as after any import into Local Files.
       navigate({
         to: `/data-sources/${imported.dataSourceId}`,
@@ -93,10 +100,52 @@ export function WorkspaceWelcome({
     } catch (err) {
       setError(importErrorMessage(err));
     } finally {
-      busyRef.current = false;
+      lockRef.current = false;
       setImporting(null);
     }
   };
+
+  const createBlank = async () => {
+    if (lockRef.current || isCreating) return;
+    lockRef.current = true;
+    setCreatingBlank(true);
+    try {
+      await onCreateBlank();
+    } finally {
+      lockRef.current = false;
+      setCreatingBlank(false);
+    }
+  };
+
+  const creating = creatingBlank || isCreating;
+  return {
+    importing,
+    creating,
+    error,
+    busy: importing !== null || creating,
+    /** The welcome's own import is running or its failure is showing. */
+    held: importing !== null || error !== null,
+    importOne,
+    createBlank,
+  };
+}
+
+/**
+ * The reports page of a project with nothing in it: the one place the product
+ * introduces itself. Data comes first — a file dropped here becomes a table of
+ * Local Files — then the agent connection, then a report with nothing on it.
+ */
+export function WorkspaceWelcome({ session }: { session: WelcomeSession }) {
+  const navigate = useNavigate();
+  useRegistryVersion();
+  const capabilities = useAccessCapabilities();
+  const inputRef = useRef<HTMLInputElement>(null);
+  // Entering a child fires dragenter before the parent's dragleave, so a
+  // depth count, not a boolean, says whether the pointer is still inside.
+  const dragDepth = useRef(0);
+  const [dragging, setDragging] = useState(false);
+  const [agentOpen, setAgentOpen] = useState(false);
+  const { importing, creating, error, busy, importOne, createBlank } = session;
 
   const endDrag = () => {
     dragDepth.current = 0;
@@ -113,9 +162,8 @@ export function WorkspaceWelcome({
     navigate({ to: "/settings", hash: "settings-credentials" } as never);
   };
 
-  const busy = importing !== null;
   let zoneLabel = "Drop a CSV or JSON file";
-  if (busy) zoneLabel = `Importing ${importing}…`;
+  if (importing) zoneLabel = `Importing ${importing}…`;
   else if (dragging) zoneLabel = "Drop to import";
 
   return (
@@ -172,7 +220,7 @@ export function WorkspaceWelcome({
           <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
             <Button
               label="Choose file"
-              loading={busy}
+              loading={importing !== null}
               disabled={busy}
               onClick={() => inputRef.current?.click()}
             />
@@ -236,6 +284,8 @@ export function WorkspaceWelcome({
             variant="outline"
             color="secondary"
             label="Set up"
+            // Until the host says what it can do, a click would guess wrong.
+            disabled={capabilities.isLoading}
             aria-haspopup={
               capabilities.data?.canManageCredentials ? "dialog" : undefined
             }
@@ -250,11 +300,11 @@ export function WorkspaceWelcome({
         <div className="mt-7 text-center">
           <button
             type="button"
-            disabled={isCreating}
-            onClick={onCreateBlank}
+            disabled={busy}
+            onClick={createBlank}
             className="rounded-sm text-[13px] leading-5 text-neutral-fg-subtle underline decoration-neutral-fg/25 underline-offset-4 transition-colors hover:text-neutral-fg hover:decoration-neutral-fg/60 focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none"
           >
-            {isCreating ? "Creating…" : "Create a blank dashboard"}
+            {creating ? "Creating…" : "Create a blank dashboard"}
           </button>
         </div>
       </div>

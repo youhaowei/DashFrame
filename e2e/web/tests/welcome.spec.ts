@@ -1,6 +1,7 @@
 /**
  * First run: an empty project's welcome imports a file straight into Local
- * Files and opens the new table, without making a report first.
+ * Files and opens the new table, without making a report first; the project
+ * is then no longer new.
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,5 +30,18 @@ test.describe("Welcome", () => {
     await expect(page.getByText(/5 rows/).first()).toBeVisible({
       timeout: 30_000,
     });
+
+    // The project has data now and the import made no report: back on
+    // Reports it is no longer welcomed as new.
+    await page
+      .getByLabel("Primary navigation")
+      .getByRole("link", { name: "Reports" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "No reports yet" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Welcome to DashFrame" }),
+    ).toHaveCount(0);
   });
 });
