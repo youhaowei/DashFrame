@@ -120,7 +120,8 @@ export function SeriesColors({
   onChange: (value: string, color?: SeriesColor) => void;
 }) {
   const { connector } = useChartEngine();
-  const [values, setValues] = useState<{ value: string; label: string }[]>();
+  const [values, setValues] =
+    useState<{ value: string; label: string; paletteIndex: number }[]>();
   const [categorical, setCategorical] = useState(false);
   // A saved order may name categories beyond the first page. Bring these
   // into the bounded query before applying the panel's display limit.
@@ -134,28 +135,33 @@ export function SeriesColors({
     if (!connector) return;
     let disposed = false;
     const field = quoteIdentifier(column);
-    const sort = priority
-      ? `list_position([${priority}], CAST(${field} AS VARCHAR)) NULLS LAST, ${field}`
-      : field;
+    const categories = `SELECT DISTINCT ${field} AS val FROM ${quoteIdentifier(frameId)} WHERE ${field} IS NOT NULL`;
+    // When prioritizing values beyond the first page, rank the full domain before LIMIT.
+    const query = priority
+      ? `SELECT val, row_number() OVER (ORDER BY val) - 1 AS palette_index FROM (${categories})
+         ORDER BY list_position([${priority}], CAST(val AS VARCHAR)) NULLS LAST, val`
+      : `${categories} ORDER BY val`;
     connector
       .query({
         type: "arrow",
-        sql: `SELECT DISTINCT ${field} AS val FROM ${quoteIdentifier(frameId)} WHERE ${field} IS NOT NULL ORDER BY ${sort} LIMIT ${limit + 1}`,
+        sql: `${query} LIMIT ${limit + 1}`,
       })
       .then((table) => {
         // Use the same Arrow values as the marks. JSON can narrow large integers.
-        const rows = (table as { toArray(): { val: unknown }[] }).toArray();
+        const rows = (
+          table as { toArray(): { val: unknown; palette_index?: bigint }[] }
+        ).toArray();
         if (disposed) return;
         setCategorical(rows.every(({ val }) => isSeriesCategory(val)));
         setValues(
-          rows.map(({ val }) =>
-            val instanceof Date
-              ? {
-                  value: String(val.getTime()),
-                  label: val.toISOString().replace(/T00:00:00\.000Z$/, ""),
-                }
-              : { value: String(val), label: String(val) || "(Empty)" },
-          ),
+          rows.map(({ val, palette_index }, index) => ({
+            paletteIndex: Number(palette_index ?? index),
+            value: String(val instanceof Date ? val.getTime() : val),
+            label:
+              val instanceof Date
+                ? val.toISOString().replace(/T00:00:00\.000Z$/, "")
+                : String(val) || "(Empty)",
+          })),
         );
       })
       .catch(() => {
@@ -213,7 +219,7 @@ export function SeriesColors({
           </button>
         )}
       </div>
-      {visible.map(({ value, label }, index) => {
+      {visible.map(({ value, label, paletteIndex }, index) => {
         const color = entries?.find((item) => item.value === value)?.color;
         const custom = isSeriesHex(color) ? color : undefined;
         return (
@@ -227,7 +233,7 @@ export function SeriesColors({
             <ColorPicker
               label={label}
               color={color}
-              index={index}
+              index={paletteIndex}
               onCommit={(hex) => onChange(value, hex)}
             />
             <select

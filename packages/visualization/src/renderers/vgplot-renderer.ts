@@ -1140,7 +1140,8 @@ export function isExpressionBoundColor(color: string): boolean {
 function orderedCategories(domain: unknown[] | undefined, order: string[]) {
   const present = domain?.filter((value) => value != null);
   if (!present?.length || !present.every(isSeriesCategory)) return;
-  return orderSeries(present, order, String);
+  const ordered = orderSeries(present, order, String);
+  return domain?.some((value) => value == null) ? [...ordered, null] : ordered;
 }
 
 /**
@@ -1544,16 +1545,16 @@ export function createVgplotRenderer(api: VgplotAPI): ChartRenderer {
           );
         }
 
-        // Apply color scheme
-        if (chartColors.length > 0) {
-          plotOptions.push(
-            api.colorRange(
-              seriesRange(chartColors, config.encoding.seriesColors),
-            ),
-          );
-        }
-
-        const { color, seriesOrder } = config.encoding;
+        const { color, seriesOrder, seriesColors } = config.encoding;
+        const applyColorRange = (ascendingDomain?: unknown[]) => {
+          if (chartColors.length > 0) {
+            plotOptions.push(
+              api.colorRange(
+                seriesRange(chartColors, seriesColors, ascendingDomain),
+              ),
+            );
+          }
+        };
         const customOrder =
           seriesOrder?.length && chartTypeDraws(type, "color")
             ? seriesOrder
@@ -1578,6 +1579,7 @@ export function createVgplotRenderer(api: VgplotAPI): ChartRenderer {
                 order ?? (defaultDomain ? domain : undefined);
               if (legendDomain && extendedApi.colorDomain)
                 plotOptions.push(extendedApi.colorDomain(legendDomain));
+              applyColorRange(order ? domain : undefined);
               mountPlot(plotOptions, order);
             })
             .catch((error) => {
@@ -1585,6 +1587,7 @@ export function createVgplotRenderer(api: VgplotAPI): ChartRenderer {
             });
         } else {
           // Sync path: no domain query needed (or expression-bound color).
+          applyColorRange();
           mountPlot(plotOptions);
         }
 

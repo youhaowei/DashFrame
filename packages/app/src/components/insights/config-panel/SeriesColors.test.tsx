@@ -67,6 +67,10 @@ it("moves visible series without losing filtered categories and resets independe
   expect(view.getByLabelText<HTMLButtonElement>("Move A down").disabled).toBe(
     true,
   );
+  const picker = view.getByLabelText<HTMLInputElement>("Choose custom B color");
+  picker.style.setProperty("--dashframe-series-3", "#008787");
+  fireEvent.focus(picker);
+  expect(picker.value).toBe("#008787");
   fireEvent.click(view.getByLabelText("Move B down"));
   expect(onOrderChange).toHaveBeenLastCalledWith(["", "missing", "B", "A"]);
   view.rerender(panel(["", "missing", "B", "A"]));
