@@ -96,7 +96,7 @@ test("stacked ticks and wrapped legend fit the embedded tile", async ({
       await page.emulateMedia({ colorScheme });
       await page.setViewportSize({ width, height: 800 });
       await page.goto("/embed/dashboards/" + d!.id);
-      const chart = page.locator(".dashframe-chart");
+      const chart = page.locator(".dashframe-chart:has(> svg)");
       const legend = chart.locator(".legend");
       await expect(legend.locator("span")).toHaveCount(values.length);
       await expect(chart.getByText("2,000", { exact: true })).toBeVisible();
@@ -104,12 +104,14 @@ test("stacked ticks and wrapped legend fit the embedded tile", async ({
         .poll(() =>
           chart.evaluate((el) => {
             const svg = el
-              .querySelector(":scope > svg")!
-              .getBoundingClientRect();
+              .querySelector(":scope > svg")
+              ?.getBoundingClientRect();
             const ticks = el.querySelectorAll(
               '[aria-label="y-axis tick label"] text',
             );
-            const key = el.querySelector<HTMLElement>(".legend")!;
+            const key = el.querySelector<HTMLElement>(".legend");
+            // Growing the grid replaces the chart. Wait for the resized render.
+            if (!svg || !key) return false;
             return (
               key.querySelectorAll("span").length === 11 &&
               (window.innerWidth > 390 ||
