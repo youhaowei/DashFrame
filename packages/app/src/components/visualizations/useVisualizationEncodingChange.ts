@@ -1,6 +1,7 @@
 import { fieldIdToColumnAlias, metricIdToColumnAlias } from "@dashframe/engine";
 import type {
   ColumnAnalysis,
+  SeriesColor,
   CompiledInsight,
   DataTable,
   UUID,
@@ -14,6 +15,42 @@ import { isColumnValidForChannel } from "@/lib/visualizations/encoding-enforcer"
 import { getVisualizationTypeChange } from "./visualization-type-change";
 
 export type VisualizationEncodingField = "x" | "y" | "color" | "size";
+
+type SeriesEdit = { value: string; color?: SeriesColor };
+
+function editChannel(
+  baseEncoding: VisualizationEncoding | undefined,
+  field: VisualizationEncodingField,
+  value: string,
+  series?: SeriesEdit,
+) {
+  const nextEncoding: VisualizationEncoding = value
+    ? { ...baseEncoding, [field]: value }
+    : { ...baseEncoding };
+  if (series) {
+    if (baseEncoding?.color !== value) return;
+    const entries = (baseEncoding.seriesColors ?? []).filter(
+      (item) => item.value !== series.value,
+    );
+    if (series.color)
+      entries.push({ value: series.value, color: series.color });
+    if (entries.length) nextEncoding.seriesColors = entries;
+    else delete nextEncoding.seriesColors;
+  } else if (field === "color" && value !== baseEncoding?.color)
+    delete nextEncoding.seriesColors;
+  if (!value) {
+    delete nextEncoding[field];
+    if (field === "x") {
+      delete nextEncoding.xType;
+      delete nextEncoding.xTransform;
+    } else if (field === "y") {
+      delete nextEncoding.yType;
+      delete nextEncoding.yTransform;
+    }
+  }
+
+  return nextEncoding;
+}
 
 type PendingVisualization = {
   id: UUID;
@@ -257,7 +294,11 @@ export function useVisualizationEncodingChange({
   ]);
 
   const changeEncoding = useCallback(
-    async (field: VisualizationEncodingField, value: string) => {
+    async (
+      field: VisualizationEncodingField,
+      value: string,
+      series?: SeriesEdit,
+    ) => {
       if (!visualization) return;
 
       const pending = pendingVisualizationsRef.current.get(visualization.id);
@@ -284,19 +325,8 @@ export function useVisualizationEncodingChange({
         pending?.id === visualization.id
           ? pending.encoding
           : visualization.encoding;
-      const nextEncoding: VisualizationEncoding = value
-        ? { ...baseEncoding, [field]: value }
-        : { ...baseEncoding };
-      if (!value) {
-        delete nextEncoding[field];
-        if (field === "x") {
-          delete nextEncoding.xType;
-          delete nextEncoding.xTransform;
-        } else if (field === "y") {
-          delete nextEncoding.yType;
-          delete nextEncoding.yTransform;
-        }
-      }
+      const nextEncoding = editChannel(baseEncoding, field, value, series);
+      if (!nextEncoding) return;
 
       if (value && isAxisField(field)) {
         applyAxisAnalysis(

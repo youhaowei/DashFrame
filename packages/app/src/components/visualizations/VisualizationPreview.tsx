@@ -422,6 +422,7 @@ function ResolvedVisualizationPreview({
 
     return {
       ...resolved,
+      seriesColors: visualization.encoding.seriesColors,
       xType: visualization.encoding.xType,
       yType: visualization.encoding.yType,
       // Pass through date transforms for temporal bar charts

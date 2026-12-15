@@ -29,6 +29,7 @@
 
 import type { RenderFunction } from "@observablehq/plot";
 import "./chart-styles.css";
+import { seriesRange } from "./series-range";
 import { quoteIdentifier, formatMeasureValue } from "@dashframe/engine";
 import { chartTypeDraws } from "@dashframe/types";
 import type {
@@ -1469,7 +1470,11 @@ export function createVgplotRenderer(api: VgplotAPI): ChartRenderer {
 
         // Apply color scheme
         if (chartColors.length > 0) {
-          plotOptions.push(api.colorRange(chartColors));
+          plotOptions.push(
+            api.colorRange(
+              seriesRange(chartColors, config.encoding.seriesColors),
+            ),
+          );
         }
 
         // Color domain for stacked bar charts: resolve BEFORE api.plot so the

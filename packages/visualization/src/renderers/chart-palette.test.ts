@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { seriesRange } from "./series-range";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -44,6 +45,31 @@ describe("series palette", () => {
   ])("holds 3.1:1 against every %s surface", (selector, surfaces) => {
     const colors = seriesColors(selector);
     expect(colors).toHaveLength(8);
+    expect(seriesRange(colors, undefined)).toBe(colors);
+    expect(seriesRange(colors, [])).toBe(colors);
+    const range = seriesRange(colors, [
+      { value: "A", color: "solid-3" },
+      { value: "C", color: "soft-3" },
+      { value: "D", color: "neutral" },
+    ]);
+    if (typeof range !== "function") throw new Error("missing ordinal range");
+    expect([...range]).toEqual(colors);
+    expect(range(["A", "B", "C", "D", "E", "F", "G", "H", "I"])).toEqual([
+      colors[2],
+      colors[1],
+      "var(--dashframe-soft-3)",
+      "var(--dashframe-series-neutral)",
+      ...colors.slice(4),
+      colors[0],
+    ]);
+    for (const [i, edge] of colors.entries()) {
+      const slot = i + 1;
+      expect(css).toContain(
+        `[fill="var(--dashframe-soft-${slot})"] {\n  stroke: var(--dashframe-series-${slot});`,
+      );
+      for (const surface of surfaces)
+        expect(contrast(edge, surface)).toBeGreaterThanOrEqual(3);
+    }
     for (const color of colors)
       for (const surface of surfaces)
         expect(

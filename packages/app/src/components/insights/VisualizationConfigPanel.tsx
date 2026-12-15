@@ -1,3 +1,4 @@
+import { SeriesColors } from "./config-panel/SeriesColors";
 import { AxisSelectField } from "@/components/visualizations/AxisSelectField";
 import { useVisualizationEncodingChange } from "@/components/visualizations/useVisualizationEncodingChange";
 import {
@@ -19,6 +20,7 @@ import {
   CHART_TYPE_METADATA,
   fieldEncoding,
   metricEncoding,
+  parseEncoding,
 } from "@dashframe/types";
 import {
   CHART_ICONS,
@@ -54,6 +56,7 @@ export const INSIGHT_CANVAS_CHART_TYPES: VisualizationType[] = [
 ];
 
 interface VisualizationConfigPanelProps {
+  frameId?: string | null;
   activeChartType: VisualizationType;
   availableChartTypes: ReadonlySet<VisualizationType>;
   /** Validates a type change against the visualization's pending state. */
@@ -239,6 +242,7 @@ function SavedEncodings({
 }
 
 export function VisualizationConfigPanel({
+  frameId,
   activeChartType,
   availableChartTypes,
   canChangeChartType,
@@ -334,18 +338,38 @@ export function VisualizationConfigPanel({
       </div>
     );
   } else if (activeVisualization && effectiveVisualization) {
+    const colorEncoding = effectiveVisualization.encoding?.color;
+    const parsedColor = parseEncoding(colorEncoding);
     encodingContent = (
-      <SavedEncodings
-        visualization={{ ...activeVisualization, ...effectiveVisualization }}
-        compiledInsight={compiledInsight}
-        pivotColor={pivotColor}
-        availableFields={availableFields}
-        metricLabelFields={metricLabelFields}
-        availableColumns={availableColumns}
-        columnDisplayNames={columnDisplayNames}
-        columnAnalysis={columnAnalysis}
-        onEncodingChange={handleEncodingChange}
-      />
+      <>
+        <SavedEncodings
+          visualization={{ ...activeVisualization, ...effectiveVisualization }}
+          compiledInsight={compiledInsight}
+          pivotColor={pivotColor}
+          availableFields={availableFields}
+          metricLabelFields={metricLabelFields}
+          availableColumns={availableColumns}
+          columnDisplayNames={columnDisplayNames}
+          columnAnalysis={columnAnalysis}
+          onEncodingChange={handleEncodingChange}
+        />
+        {frameId &&
+          colorEncoding &&
+          parsedColor?.type === "field" &&
+          selectedMetadata.channels.includes("color") && (
+            <SeriesColors
+              key={frameId + colorEncoding}
+              frameId={frameId}
+              column={fieldIdToColumnAlias(parsedColor.id)}
+              entries={effectiveVisualization.encoding?.seriesColors}
+              onChange={(value, color) =>
+                changeEncoding("color", colorEncoding, { value, color }).catch(
+                  handleEncodingUpdateError,
+                )
+              }
+            />
+          )}
+      </>
     );
   } else if (activeVisualization) {
     encodingContent = (

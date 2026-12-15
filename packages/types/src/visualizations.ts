@@ -166,6 +166,10 @@ export function chartTypeDraws(
   return CHART_TYPE_METADATA[chartType]?.channels.includes(channel) ?? false;
 }
 
+export type SeriesColor =
+  | "neutral"
+  | `${"solid" | "soft"}-${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8}`;
+
 /**
  * Column encoding for chart visualization.
  *
@@ -179,6 +183,7 @@ export function chartTypeDraws(
  * - `xTransform` / `yTransform`: Date transforms for temporal fields
  */
 export interface VisualizationEncoding {
+  seriesColors?: { value: string; color: SeriesColor }[];
   x?: EncodingValue;
   y?: EncodingValue;
   xType?: AxisType;

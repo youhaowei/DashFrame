@@ -110,12 +110,26 @@ describe("encoding-helpers", () => {
       expect(validateVisualizationEncoding({})).toBeUndefined();
     });
 
+    it("rejects invalid or ambiguous series overrides", () => {
+      const entry = { value: "A", color: "neutral" };
+      for (const seriesColors of [
+        [entry, entry],
+        [{ ...entry, color: "#ffffff" }],
+        [{ ...entry, color: "soft-9" }],
+        { A: "solid-1" },
+      ])
+        expect(
+          validateVisualizationEncoding({ color: `field:${x}`, seriesColors }),
+        ).toContain("seriesColors");
+    });
+
     it("accepts a full encoding with types and transforms", () => {
       expect(
         validateVisualizationEncoding({
           x: `field:${x}`,
           y: `metric:${y}`,
           color: `field:${x}_j1`,
+          seriesColors: [{ value: "A", color: "soft-1" }],
           xType: "temporal",
           xTransform: {
             type: "date",

@@ -580,6 +580,7 @@ function VisualizationDisplayContent({
       y,
       color,
       size,
+      seriesColors: storageEncoding.seriesColors,
       xType: storageEncoding.xType,
       yType: storageEncoding.yType,
       // Pass through date transforms for temporal bar charts

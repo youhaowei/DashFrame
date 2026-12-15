@@ -254,6 +254,7 @@ export function removeFromEncoding(
   }
   if (newEncoding.color === targetEncoding) {
     delete newEncoding.color;
+    delete newEncoding.seriesColors;
   }
   if (newEncoding.size === targetEncoding) {
     delete newEncoding.size;

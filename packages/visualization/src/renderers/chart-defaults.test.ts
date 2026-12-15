@@ -269,6 +269,43 @@ describe.each(["barY", "barX"] as const)("%s chart defaults", (type) => {
     }
   });
 
+  it("keeps default slots and uses the same soft paint on segments and swatches", async () => {
+    const root = document.documentElement.style;
+    root.setProperty("--chart-1", "#257de0");
+    root.setProperty("--chart-2", "#c14e03");
+    cleanups.push(() => {
+      root.removeProperty("--chart-1");
+      root.removeProperty("--chart-2");
+    });
+    const rows = [
+      { category: "A", value: 10, series: "First" },
+      { category: "A", value: 20, series: "Second" },
+    ];
+    const encoding =
+      type === "barX"
+        ? { x: "value", y: "category", color: "series" }
+        : { x: "category", y: "value", color: "series" };
+    const before = await renderChart(rows, type, { encoding });
+    const after = await renderChart(rows, type, {
+      encoding: {
+        ...encoding,
+        seriesColors: [{ value: "First", color: "soft-2" }],
+      },
+    });
+    const soft = "var(--dashframe-soft-2)";
+    expect(after.scale("color")!.apply!("Second")).toBe(
+      before.scale("color")!.apply!("Second"),
+    );
+    expect(bars(after).map((node) => node.getAttribute("fill"))).toContain(
+      soft,
+    );
+    expect(
+      after
+        .closest(".dashframe-chart")
+        ?.querySelector(`.legend [fill="${soft}"]`),
+    ).toBeTruthy();
+  });
+
   it("preserves stacked segment totals and color encoding", async () => {
     const svg = await renderChart(
       [

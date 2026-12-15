@@ -287,6 +287,25 @@ export function validateVisualizationEncoding(
     if (problem) return problem;
   }
 
+  if (encoding.seriesColors !== undefined) {
+    const entries = encoding.seriesColors;
+    if (!Array.isArray(entries) || !encoding.color)
+      return "encoding.seriesColors requires a color channel and an array";
+    const seen = new Set<string>();
+    for (const entry of entries) {
+      if (
+        !isPlainObject(entry) ||
+        typeof entry.value !== "string" ||
+        seen.has(entry.value) ||
+        typeof entry.color !== "string" ||
+        !/^(neutral|(solid|soft)-[1-8])$/.test(entry.color) ||
+        Object.keys(entry).length !== 2
+      )
+        return "encoding.seriesColors requires unique string values and solid-1…8, soft-1…8 or neutral";
+      seen.add(entry.value);
+    }
+  }
+
   for (const key of ["xType", "yType"] as const) {
     const value = encoding[key];
     if (value === undefined) continue;
@@ -414,6 +433,7 @@ export interface ChartEncoding {
   y?: string;
   xType?: AxisType;
   yType?: AxisType;
+  seriesColors?: import("./visualizations").VisualizationEncoding["seriesColors"];
   color?: string;
   size?: string;
 

@@ -6,6 +6,7 @@
    lightness so neighbours stay apart under protan, deutan and tritan vision.
    Replace with the shared stdui chart tokens once they adopt this order. */
 :root {
+  --dashframe-series-neutral: #707070;
   --dashframe-series-1: #257de0;
   --dashframe-series-2: #c14e03;
   --dashframe-series-3: #03987a;
@@ -17,6 +18,7 @@
 }
 
 .dark {
+  --dashframe-series-neutral: #a0a0a0;
   --dashframe-series-1: #338ced;
   --dashframe-series-2: #e76624;
   --dashframe-series-3: #00a888;
@@ -78,4 +80,47 @@
   grid-template-rows: repeat(auto-fit, minmax(max(17px, 1.2em), 1fr));
   flex: none;
   line-height: 1.2;
+}
+
+/* Plot emits the same paint token on marks and legend swatches. */
+.dashframe-chart {
+  --dashframe-soft-1: var(--dashframe-series-1);
+  --dashframe-soft-2: var(--dashframe-series-2);
+  --dashframe-soft-3: var(--dashframe-series-3);
+  --dashframe-soft-4: var(--dashframe-series-4);
+  --dashframe-soft-5: var(--dashframe-series-5);
+  --dashframe-soft-6: var(--dashframe-series-6);
+  --dashframe-soft-7: var(--dashframe-series-7);
+  --dashframe-soft-8: var(--dashframe-series-8);
+}
+.dashframe-chart [fill="var(--dashframe-soft-1)"] {
+  stroke: var(--dashframe-series-1);
+}
+.dashframe-chart [fill="var(--dashframe-soft-2)"] {
+  stroke: var(--dashframe-series-2);
+}
+.dashframe-chart [fill="var(--dashframe-soft-3)"] {
+  stroke: var(--dashframe-series-3);
+}
+.dashframe-chart [fill="var(--dashframe-soft-4)"] {
+  stroke: var(--dashframe-series-4);
+}
+.dashframe-chart [fill="var(--dashframe-soft-5)"] {
+  stroke: var(--dashframe-series-5);
+}
+.dashframe-chart [fill="var(--dashframe-soft-6)"] {
+  stroke: var(--dashframe-series-6);
+}
+.dashframe-chart [fill="var(--dashframe-soft-7)"] {
+  stroke: var(--dashframe-series-7);
+}
+.dashframe-chart [fill="var(--dashframe-soft-8)"] {
+  stroke: var(--dashframe-series-8);
+}
+.dashframe-chart [fill^="var(--dashframe-soft-"] {
+  fill-opacity: 0.2;
+  stroke-width: 1.5;
+}
+.dashframe-chart [stroke^="var(--dashframe-soft-"] {
+  stroke-dasharray: 5 3;
 }

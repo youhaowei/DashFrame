@@ -2,6 +2,7 @@ import type { Visualization } from "@dashframe/types";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
+  removeFromEncoding,
   type AffectedVisualization,
   DeleteConfirmDialog,
   type UsageStatus,
@@ -58,4 +59,14 @@ describe("DeleteConfirmDialog", () => {
     ]);
     expect(deleteButton.disabled).toBe(true);
   });
+});
+
+it("removes series overrides only with their color field", () => {
+  const id = "12345678-1234-1234-1234-123456789012";
+  const encoding = {
+    color: `field:${id}`,
+    seriesColors: [{ value: "A", color: "soft-1" }],
+  } satisfies NonNullable<Visualization["encoding"]>;
+  expect(removeFromEncoding(encoding, id, "field")).toEqual({});
+  expect(removeFromEncoding(encoding, id, "metric")).toEqual(encoding);
 });
