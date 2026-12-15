@@ -715,6 +715,7 @@ export function InsightWorkbench({
       }
       right={
         <VisualizationConfigPanel
+          frameId={savedInsightResult.dataFrameId}
           activeChartType={visualizationPane.chartType}
           availableChartTypes={availableVisualizationTypes}
           canChangeChartType={canChangeChartType}

@@ -119,6 +119,7 @@ export type {
   VegaLiteSpec,
   Visualization,
   VisualizationEncoding,
+  SeriesColor,
   VisualizationType,
 } from "./visualizations";
 
