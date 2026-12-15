@@ -4,7 +4,7 @@ import type { Plot } from "@observablehq/plot";
 import type { ChartConfig } from "../chart-renderers";
 import { createVgplotRenderer, MAX_BAR_THICKNESS } from "./vgplot-renderer";
 
-type Row = { category: string; value: number | null; series?: string };
+type Row = { category: string; value: number | null; series?: string | null };
 type ChartType = "barY" | "barX" | "line" | "areaY" | "dot";
 const cleanups: Array<() => void> = [];
 
@@ -21,6 +21,11 @@ async function renderChart(
 ) {
   const api = createAPIContext();
   vi.spyOn(api.context.coordinator, "connect").mockImplementation(() => {});
+  const color = config.encoding?.color as keyof Row;
+  const domain = [...new Set(rows.map((row) => row[color]))].sort();
+  vi.spyOn(api.context.coordinator, "query").mockResolvedValue(
+    domain.map((val) => ({ val })),
+  );
   // Exercise the installed vgplot → Plot path with in-memory rows. SQL and
   // query aggregation are covered separately; no DuckDB fixture is needed.
   const renderer = createVgplotRenderer({
@@ -61,7 +66,7 @@ function bounds(node: Element) {
   const xs: number[] = [];
   const ys: number[] = [];
   for (const match of (node.getAttribute("d") ?? "").matchAll(
-    /([MHVA])([^MHVAZ]+)/g,
+    /([MLHVA])([^MLHVAZ]+)/g,
   )) {
     const coordinates = match[2]!.trim().split(/[ ,]+/).map(Number);
     if (match[1] === "H") xs.push(coordinates[0]!);
@@ -81,6 +86,87 @@ const bars = (svg: SVGSVGElement) => [
     '[aria-label="bar"] > path, [aria-label="bar"] > rect',
   ),
 ];
+
+function expectStack(
+  svg: SVGSVGElement & Plot,
+  type: ChartType,
+  stack: (string | null)[],
+) {
+  const horizontal = type === "barX";
+  const scale = svg.scale("color")!;
+  const metric = svg.scale(horizontal ? "x" : "y")!;
+  const shapes =
+    type === "areaY"
+      ? [...svg.querySelectorAll('[aria-label="area"] path')]
+      : bars(svg);
+
+  for (const [index, series] of stack.entries()) {
+    const segments = shapes.filter(
+      (shape) => shape.getAttribute("fill") === scale.apply!(series),
+    );
+    expect(segments).toHaveLength(type === "areaY" ? 1 : 2);
+    for (const segment of segments) {
+      const box = bounds(segment);
+      expect(horizontal ? box.x : box.y + box.height).toBeCloseTo(
+        Number(metric.apply!(index)),
+      );
+      expect(horizontal ? box.x + box.width : box.y).toBeCloseTo(
+        Number(metric.apply!(index + 1)),
+      );
+    }
+  }
+}
+
+// jsdom has no canvas. Return the RGB pixel for the test palette.
+function usePalette(palette: string[]) {
+  const root = document.documentElement.style;
+  palette.forEach((color, i) => {
+    root.setProperty(`--chart-${i + 1}`, color);
+    cleanups.push(() => root.removeProperty(`--chart-${i + 1}`));
+  });
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
+    () =>
+      ({
+        fillStyle: "#000000",
+        fillRect: () => {},
+        getImageData(this: { fillStyle: string }) {
+          return {
+            data: this.fillStyle
+              .slice(1)
+              .match(/../g)!
+              .map((hex) => parseInt(hex, 16)),
+          };
+        },
+      }) as unknown as CanvasRenderingContext2D,
+  );
+}
+
+it.each(["barY", "barX", "areaY"] as const)(
+  "orders the %s legend and stacks from the baseline independently of row order",
+  async (type) => {
+    const input = ["B", null, "D", "A", "C"];
+    const ascending = ["A", "B", "C", "D", null];
+    const palette = ["#257de0", "#c14e03", "#008787", "#ab7300", "#da3472"];
+    usePalette(palette);
+    const rows = ["One", "Two"].flatMap((category) =>
+      input.map((series) => ({ category, series, value: 1 })),
+    );
+    const horizontal = type === "barX";
+    const axes = horizontal
+      ? { x: "value", y: "category" }
+      : { x: "category", y: "value" };
+    for (const seriesOrder of [undefined, ["C", "missing", "D"]]) {
+      const svg = await renderChart(rows, type, {
+        encoding: { ...axes, color: "series", seriesOrder },
+      });
+      const scale = svg.scale("color")!;
+      const expected = seriesOrder ? ["C", "D", "A", "B", null] : ascending;
+      expect(scale.domain).toEqual(expected);
+      expect(ascending.map((value) => scale.apply!(value))).toEqual(palette);
+      expectStack(svg, type, seriesOrder ? expected : input);
+    }
+  },
+);
 
 describe.each(["barY", "barX"] as const)("%s chart defaults", (type) => {
   it("keeps ordinary zero-only bars available to Plot", async () => {
@@ -270,13 +356,7 @@ describe.each(["barY", "barX"] as const)("%s chart defaults", (type) => {
   });
 
   it("keeps default slots and uses the same soft and custom paints on segments and swatches", async () => {
-    const root = document.documentElement.style;
-    root.setProperty("--chart-1", "#257de0");
-    root.setProperty("--chart-2", "#c14e03");
-    cleanups.push(() => {
-      root.removeProperty("--chart-1");
-      root.removeProperty("--chart-2");
-    });
+    usePalette(["#257de0", "#c14e03"]);
     const rows = [
       { category: "A", value: 10, series: "First" },
       { category: "A", value: 20, series: "Second" },
@@ -533,15 +613,11 @@ it("keeps previews axis-free and honors typography theme overrides", async () =>
 it.each(["line", "areaY", "dot"] as const)(
   "renders exact custom %s paint and legend swatch",
   async (type) => {
-    const root = document.documentElement.style;
-    root.setProperty("--chart-1", "#257de0");
-    cleanups.push(() => root.removeProperty("--chart-1"));
+    usePalette(["#257de0", "#c14e03", "#008787"]);
     const svg = await renderChart(
-      ["A", "B"].map((category, i) => ({
-        category,
-        value: i + 1,
-        series: "First",
-      })),
+      ["First", "Second", null].flatMap((series) =>
+        ["A", "B"].map((category, i) => ({ category, value: i + 1, series })),
+      ),
       type,
       {
         encoding: {
@@ -549,14 +625,18 @@ it.each(["line", "areaY", "dot"] as const)(
           y: "value",
           color: "series",
           seriesColors: [{ value: "First", color: "#ff6600" }],
+          seriesOrder: ["Second", "Missing"],
         },
       },
     );
+    expect(svg.scale("color")!.domain).toEqual(["Second", "First", null]);
     const attribute = type === "line" ? "stroke" : "fill";
-    expect(svg.querySelector(`[${attribute}="#ff6600"]`)).not.toBeNull();
-    expect(
-      svg.parentElement!.querySelector('.legend [fill="#ff6600"]'),
-    ).not.toBeNull();
+    for (const paint of ["#ff6600", "#c14e03", "#008787"]) {
+      expect(svg.querySelector(`[${attribute}="${paint}"]`)).not.toBeNull();
+      expect(
+        svg.parentElement!.querySelector(`.legend [fill="${paint}"]`),
+      ).not.toBeNull();
+    }
   },
 );
 
@@ -640,10 +720,12 @@ it("reserves the full labeled numeric color ramp without growing the embed", asy
         y: "value",
         color: "value",
         colorLabel: "Sales",
+        seriesOrder: ["10"],
       },
       onMinimumHeight,
     },
   );
+  expect(svg.scale("color")!.domain).toEqual([1, 10]);
   const ramp = svg.parentElement!.querySelector(".legend > svg")!;
   expect(
     Number(svg.getAttribute("height")) + Number(ramp.getAttribute("height")),

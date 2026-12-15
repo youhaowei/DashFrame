@@ -362,6 +362,12 @@ export function VisualizationConfigPanel({
               frameId={frameId}
               column={fieldIdToColumnAlias(parsedColor.id)}
               entries={effectiveVisualization.encoding?.seriesColors}
+              seriesOrder={effectiveVisualization.encoding?.seriesOrder}
+              onOrderChange={(order) =>
+                changeEncoding("color", colorEncoding, { order }).catch(
+                  handleEncodingUpdateError,
+                )
+              }
               onChange={(value, color) =>
                 changeEncoding("color", colorEncoding, { value, color }).catch(
                   handleEncodingUpdateError,

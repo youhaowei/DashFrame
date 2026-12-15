@@ -621,6 +621,7 @@ function VisualizationDisplayContent({
       y,
       color,
       size,
+      seriesOrder: storageEncoding.seriesOrder,
       seriesColors: storageEncoding.seriesColors,
       xType: storageEncoding.xType,
       yType: storageEncoding.yType,

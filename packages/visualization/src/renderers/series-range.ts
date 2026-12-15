@@ -5,12 +5,15 @@ import { isSeriesHex, type VisualizationEncoding } from "@dashframe/types";
 export function seriesRange(
   palette: string[],
   entries: VisualizationEncoding["seriesColors"],
+  ascendingDomain?: unknown[],
 ) {
-  if (!entries?.length) return palette;
-  const colors = new Map(entries.map(({ value, color }) => [value, color]));
+  if (!entries?.length && !ascendingDomain) return palette;
+  // A reordered legend changes Plot's domain, but not each category's palette slot.
+  const slots = new Map(ascendingDomain?.map((value, index) => [value, index]));
+  const colors = new Map(entries?.map(({ value, color }) => [value, color]));
   const ordinal = (domain: unknown[]) =>
     domain.map((value, index) => {
-      const fallback = palette[index % palette.length]!;
+      const fallback = palette[(slots.get(value) ?? index) % palette.length]!;
       if (value == null) return fallback;
       const color = colors.get(
         String(value instanceof Date ? value.getTime() : value),

@@ -9,7 +9,7 @@ import {
 import {
   createVgplotRenderer,
   isExpressionBoundColor,
-  setupColorDomain,
+  queryColorDomain,
   widestMeasureTick,
 } from "./vgplot-renderer";
 
@@ -169,15 +169,15 @@ describe("isExpressionBoundColor", () => {
 });
 
 // ============================================================================
-// setupColorDomain
+// queryColorDomain
 // ============================================================================
 
-describe("setupColorDomain", () => {
+describe("queryColorDomain", () => {
   it("quotes color-column and table identifiers in its distinct-values query", async () => {
     const query = vi.fn(() => Promise.resolve([]));
     const api = createMockApi({ query });
 
-    await setupColorDomain(api, 'order "status"', 'sales order"archive');
+    await queryColorDomain(api, 'order "status"', 'sales order"archive');
 
     expect(query).toHaveBeenCalledWith(
       'SELECT DISTINCT "order ""status""" as val FROM "sales order""archive" ORDER BY "order ""status"""',
@@ -185,56 +185,21 @@ describe("setupColorDomain", () => {
     );
   });
 
-  it("returns a colorDomain directive for a plain column with non-empty domain", async () => {
-    const colorDomain = vi.fn((domain: string[]) => ({
-      __directive: "colorDomain",
-      domain,
-    }));
-    const query = vi.fn(() =>
-      Promise.resolve([{ val: "east" }, { val: "west" }]),
-    );
-    const api = createMockApi({ query, colorDomain });
-
-    const directive = await setupColorDomain(api, "region", "sales");
-
-    expect(query).toHaveBeenCalledOnce();
-    expect(colorDomain).toHaveBeenCalledWith(["east", "west"]);
-    expect(directive).toEqual({
-      __directive: "colorDomain",
-      domain: ["east", "west"],
-    });
-  });
-
   it("preserves the value type of the domain (numeric columns stay numeric)", async () => {
-    const colorDomain = vi.fn((domain: unknown[]) => ({
-      __directive: "colorDomain",
-      domain,
-    }));
     // DuckDB returns integers as BigInt over the JSON path.
     const query = vi.fn(() => Promise.resolve([{ val: 1n }, { val: 2n }]));
-    const api = createMockApi({ query, colorDomain });
-
-    await setupColorDomain(api, "tier", "sales");
-
-    expect(colorDomain).toHaveBeenCalledWith([1, 2]);
+    const api = createMockApi({ query });
+    expect(await queryColorDomain(api, "tier", "sales")).toEqual([1, 2]);
   });
 
   it("skips the domain when a bigint value cannot be narrowed without loss", async () => {
-    const colorDomain = vi.fn((domain: unknown[]) => ({
-      __directive: "colorDomain",
-      domain,
-    }));
     // Two distinct ids that both narrow to 2 ** 53 — an explicit domain built
     // from them would map two categories onto one colour.
     const query = vi.fn(() =>
       Promise.resolve([{ val: 9007199254740993n }, { val: 9007199254740995n }]),
     );
-    const api = createMockApi({ query, colorDomain });
-
-    const directive = await setupColorDomain(api, "tier", "sales");
-
-    expect(colorDomain).not.toHaveBeenCalled();
-    expect(directive).toBeUndefined();
+    const api = createMockApi({ query });
+    expect(await queryColorDomain(api, "tier", "sales")).toBeUndefined();
   });
 });
 

@@ -113,6 +113,13 @@ describe("encoding-helpers", () => {
     });
 
     it("rejects invalid or ambiguous series overrides", () => {
+      for (const seriesOrder of ["A", null, ["A", 1], ["", ""]])
+        expect(
+          validateVisualizationEncoding({ color: `field:${x}`, seriesOrder }),
+        ).toContain("seriesOrder");
+      expect(validateVisualizationEncoding({ seriesOrder: ["A"] })).toContain(
+        "seriesOrder",
+      );
       const entry = { value: "A", color: "neutral" };
       for (const seriesColors of [
         [entry, entry],
@@ -131,6 +138,20 @@ describe("encoding-helpers", () => {
         expect(
           validateVisualizationEncoding({ color: `field:${x}`, seriesColors }),
         ).toContain("seriesColors");
+    });
+
+    it("omits a reset order without dropping empty-string categories", () => {
+      const encoding: VisualizationEncoding = {
+        color: `field:${x}`,
+        seriesOrder: ["B", ""],
+      };
+      expect(validateVisualizationEncoding(encoding)).toBeUndefined();
+      expect(normalizeVisualizationEncoding(encoding)).toEqual(encoding);
+      const reset = { ...encoding, seriesOrder: [] };
+      expect(validateVisualizationEncoding(reset)).toBeUndefined();
+      expect(normalizeVisualizationEncoding(reset)).not.toHaveProperty(
+        "seriesOrder",
+      );
     });
 
     it("canonicalizes mixed-case hex while preserving category names and presets", () => {

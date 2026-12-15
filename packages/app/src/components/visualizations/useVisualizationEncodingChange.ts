@@ -16,7 +16,21 @@ import { getVisualizationTypeChange } from "./visualization-type-change";
 
 export type VisualizationEncodingField = "x" | "y" | "color" | "size";
 
-type SeriesEdit = { value: string; color?: SeriesColor };
+type SeriesEdit = { value: string; color?: SeriesColor } | { order: string[] };
+
+function applySeriesEdit(encoding: VisualizationEncoding, series: SeriesEdit) {
+  if ("order" in series) {
+    if (series.order.length) encoding.seriesOrder = series.order;
+    else delete encoding.seriesOrder;
+    return;
+  }
+  const entries = (encoding.seriesColors ?? []).filter(
+    (item) => item.value !== series.value,
+  );
+  if (series.color) entries.push({ value: series.value, color: series.color });
+  if (entries.length) encoding.seriesColors = entries;
+  else delete encoding.seriesColors;
+}
 
 function editChannel(
   baseEncoding: VisualizationEncoding | undefined,
@@ -29,15 +43,11 @@ function editChannel(
     : { ...baseEncoding };
   if (series) {
     if (baseEncoding?.color !== value) return;
-    const entries = (baseEncoding.seriesColors ?? []).filter(
-      (item) => item.value !== series.value,
-    );
-    if (series.color)
-      entries.push({ value: series.value, color: series.color });
-    if (entries.length) nextEncoding.seriesColors = entries;
-    else delete nextEncoding.seriesColors;
-  } else if (field === "color" && value !== baseEncoding?.color)
+    applySeriesEdit(nextEncoding, series);
+  } else if (field === "color" && value !== baseEncoding?.color) {
     delete nextEncoding.seriesColors;
+    delete nextEncoding.seriesOrder;
+  }
   if (!value) {
     delete nextEncoding[field];
     if (field === "x") {
