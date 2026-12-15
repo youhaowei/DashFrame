@@ -589,10 +589,100 @@ it("fits grouped stacked ticks and reserves the full wrapped legend", async () =
   const tick = tickTexts(svg, "y").find((node) => node.textContent === "2,000");
   expect(tick?.getBoundingClientRect().left).toBeGreaterThanOrEqual(0);
   expect(svg.getAttribute("height")).toBe("288");
+});
+
+it("thins horizontal categories to fit the space left by a scrolling legend", async () => {
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(220);
+  vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(220);
+  const rows = Array.from({ length: 16 }, (_, i) => ({
+    category: "Product " + i,
+    value: i + 1,
+    series: "Series " + i,
+  }));
+  const svg = await renderChart(rows, "barX", {
+    encoding: { x: "value", y: "category", color: "series" },
+  });
+  expect(svg.getAttribute("height")).toBe("160");
+  const ticks = tickTexts(svg, "y");
+  expect(ticks.length).toBeGreaterThan(1);
   expect(
-    svg.parentElement!.querySelector<HTMLElement>(".legend > div")?.style
-      .flexWrap,
-  ).toBe("wrap");
+    Math.abs(position(ticks[1]!).y - position(ticks[0]!).y),
+  ).toBeGreaterThanOrEqual(12);
+  const legend = svg.parentElement!.querySelector<HTMLElement>(".legend")!;
+  expect(legend.tabIndex).toBe(0);
+  expect(legend.getAttribute("aria-label")).toBe("Legend");
+});
+
+it("reserves the full labeled numeric color ramp without growing the embed", async () => {
+  function rampHeight(this: Element) {
+    return Number(this.querySelector("svg")?.getAttribute("height"));
+  }
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(
+    rampHeight,
+  );
+  vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(
+    rampHeight,
+  );
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
+    () => ({ fillRect() {} }) as unknown as CanvasRenderingContext2D,
+  );
+  vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:,");
+  const onMinimumHeight = vi.fn();
+  const svg = await renderChart(
+    [
+      { category: "A", value: 1 },
+      { category: "B", value: 10 },
+    ],
+    "dot",
+    {
+      encoding: {
+        x: "category",
+        y: "value",
+        color: "value",
+        colorLabel: "Sales",
+      },
+      onMinimumHeight,
+    },
+  );
+  const ramp = svg.parentElement!.querySelector(".legend > svg")!;
+  expect(
+    Number(svg.getAttribute("height")) + Number(ramp.getAttribute("height")),
+  ).toBe(360);
+  expect(onMinimumHeight).toHaveBeenLastCalledWith(0);
+});
+
+it("refits categories at the 30% measure margin cap and resets it on empty data", async () => {
+  vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(320);
+  vi.spyOn(SVGElement.prototype, "getBoundingClientRect").mockImplementation(
+    function (this: SVGElement) {
+      return this.tagName === "text"
+        ? new DOMRect(-200, 0, 240, 12)
+        : new DOMRect(0, 0, 320, 360);
+    },
+  );
+  const svg = await renderChart(
+    ["Product1", "Product2", "Product3", "Product4"].map((category) => ({
+      category,
+      value: 10,
+    })),
+    "barY",
+    { width: 320 },
+  );
+  expect(svg.scale("x")!.range![0]).toBe(96);
+  expect(tickTexts(svg, "x")[0]!.querySelector("title")?.textContent).toBe(
+    "Product1",
+  );
+
+  const plot = svg.parentElement as HTMLElement & {
+    value: {
+      marks: [{ queryResult(rows: Row[]): void }];
+      render(): Promise<void>;
+    };
+  };
+  plot.value.marks[0].queryResult([]);
+  await plot.value.render();
+  const empty = plot.querySelector("svg") as SVGSVGElement & Plot;
+  expect(empty.scale("x")!.range![0]).toBe(56);
 });
 
 it("labels both line series with their rendered colors and omits preview legends", async () => {

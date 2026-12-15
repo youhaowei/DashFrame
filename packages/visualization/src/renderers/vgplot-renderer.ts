@@ -682,6 +682,7 @@ function buildLabelOptions(
 
 /** Bottom margin for an x axis with tick labels and no title. */
 const BASE_MARGIN_BOTTOM = 28;
+const BASE_MARGIN_LEFT = 56;
 /** Extra bottom margin for an x axis title line under the ticks. */
 const AXIS_TITLE_HEIGHT = 16;
 
@@ -711,7 +712,7 @@ function buildAxisOptions(
         ? 40
         : BASE_MARGIN_BOTTOM,
     ),
-    api.marginLeft(56),
+    api.marginLeft(BASE_MARGIN_LEFT),
     api.xLabelArrow(false),
     api.yLabelArrow(false),
     api.xTickSize(0),
@@ -811,18 +812,20 @@ export function widestMeasureTick(
 
 type SetAttribute = (name: string, value: unknown) => void;
 
+function measureMarginCap(width: number) {
+  return Math.max(40, Math.round(width * 0.3));
+}
+
 /** Size the left margin to the widest measure tick (all but barX). */
-function applyMeasureAxisMargin(
+function estimateMeasureAxisMargin(
   instance: MosaicPlotInstance,
   type: VisualizationType,
   config: ChartConfig,
   measure: MeasureText,
-  set: SetAttribute,
 ): number {
   const width = Number(instance.getAttribute("width")) || 640;
-  const current = Number(instance.getAttribute("marginLeft")) || 56;
   const yValues = type === "barX" ? undefined : markColumn(instance, type, "y");
-  if (!yValues) return current;
+  if (!yValues) return BASE_MARGIN_LEFT;
   const column = config.encoding.y;
   const stacked = type === "barY" && !!config.encoding.color;
   const widest = widestMeasureTick(
@@ -831,11 +834,11 @@ function applyMeasureAxisMargin(
     column ? config.measureFormats?.[column] : undefined,
     stacked ? markColumn(instance, type, "x") : undefined,
   );
-  if (widest === 0) return current;
-  const cap = Math.max(40, Math.round(width * 0.3));
-  const marginLeft = Math.min(cap, Math.max(32, Math.ceil(widest) + 12));
-  set("marginLeft", marginLeft);
-  return marginLeft;
+  if (widest === 0) return BASE_MARGIN_LEFT;
+  return Math.min(
+    measureMarginCap(width),
+    Math.max(32, Math.ceil(widest) + 12),
+  );
 }
 
 /** Distinct category labels, or undefined for values Plot should format. */
@@ -956,16 +959,11 @@ function applyDataAwareLayout(
   config: ChartConfig,
   measure: MeasureText,
   fontSize: number,
+  marginLeft = estimateMeasureAxisMargin(instance, type, config, measure),
 ): CategoryTick[] | undefined {
   const set: SetAttribute = (name, value) =>
     instance.setAttribute(name, value, { silent: true });
-  const marginLeft = applyMeasureAxisMargin(
-    instance,
-    type,
-    config,
-    measure,
-    set,
-  );
+  set("marginLeft", marginLeft);
   // A line over date values reads as time even without a declared xType.
   if (
     (type === "line" || type === "areaY") &&
@@ -1018,16 +1016,13 @@ export function titleTruncatedTicks(
   });
 }
 
-async function fitLegend(
+function fitLegend(
   plot: HTMLElement,
   config: ChartConfig,
   instance: MosaicPlotInstance,
-  render: () => Promise<void>,
-) {
-  // A fixed tile keeps room for marks. Embeds can grow to fit the full legend.
-  const legend = plot.querySelector<HTMLElement>(
-    ":scope > .legend:has(> div > span)",
-  );
+): boolean {
+  // Both swatches and labeled color ramps can exceed the initial reservation.
+  const legend = plot.querySelector<HTMLElement>(":scope > .legend");
   if (legend && typeof config.height === "number" && legend.clientHeight) {
     legend.style.removeProperty("max-height");
     legend.removeAttribute("data-overflow");
@@ -1039,17 +1034,25 @@ async function fitLegend(
     );
     // Base this on intrinsic content, not overflow after grid expansion,
     // so a resize cannot alternate between growing and shrinking.
-    config.onMinimumHeight?.(natural > COLOR_LEGEND_HEIGHT ? natural + 160 : 0);
-    const height = Math.max(1, config.height - reserved);
-    if (height !== Number(instance.getAttribute("height"))) {
-      instance.setAttribute("height", height, { silent: true });
-      await render();
-    }
+    const swatches = legend.querySelector(":scope > div > span");
+    config.onMinimumHeight?.(
+      swatches && natural > COLOR_LEGEND_HEIGHT ? natural + 160 : 0,
+    );
     legend.style.maxHeight = reserved + "px";
     legend.toggleAttribute("data-overflow", natural > reserved);
-    if (natural > reserved) legend.tabIndex = 0;
-    else legend.removeAttribute("tabindex");
+    if (natural > reserved) {
+      legend.tabIndex = 0;
+      legend.setAttribute("role", "region");
+      legend.setAttribute("aria-label", "Legend");
+    } else {
+      legend.removeAttribute("tabindex");
+      legend.removeAttribute("role");
+      legend.removeAttribute("aria-label");
+    }
+    const height = Math.max(1, config.height - reserved);
+    return instance.setAttribute("height", height, { silent: true });
   } else if (!legend) config.onMinimumHeight?.(0);
+  return false;
 }
 
 /**
@@ -1070,17 +1073,21 @@ function installDataAwareLayout(
     (getComputedStyle(container).fontFamily || "sans-serif");
   const measure = createTextMeasurer(`${fontSize}px ${family}`, fontSize);
   const render = instance.render.bind(instance);
-  instance.render = async () => {
+  const renderWithLayout = async (marginLeft?: number) => {
     const ticks = applyDataAwareLayout(
       instance,
       type,
       config,
       measure,
       fontSize,
+      marginLeft,
     );
     await render();
-
-    await fitLegend(plot, config, instance, render);
+    return ticks;
+  };
+  instance.render = async () => {
+    let ticks = await renderWithLayout();
+    if (fitLegend(plot, config, instance)) ticks = await renderWithLayout();
 
     // Plot chooses tick precision and grouping after the domain is known.
     // Correct the estimate against the actual glyphs, including negative signs.
@@ -1096,15 +1103,11 @@ function installDataAwareLayout(
     }
     if (extra > 0 && svg) {
       const margin = Number(instance.getAttribute("marginLeft"));
-      instance.setAttribute(
-        "marginLeft",
-        Math.max(
-          margin,
-          Math.min(svg.clientWidth - 32, margin + Math.ceil(extra)),
-        ),
-        { silent: true },
+      const corrected = Math.min(
+        measureMarginCap(svg.clientWidth),
+        margin + Math.ceil(extra),
       );
-      await render();
+      if (corrected > margin) ticks = await renderWithLayout(corrected);
     }
 
     for (const item of plot.querySelectorAll<HTMLElement>(".legend span")) {
