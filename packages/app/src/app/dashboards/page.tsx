@@ -37,6 +37,7 @@ import {
   type CollectionGroup,
 } from "@/components/artifacts/collection-groups";
 import { ReportMiniature } from "@/components/artifacts/ReportMiniature";
+import { WorkspaceWelcome } from "./_components/WorkspaceWelcome";
 import { RoutedCardActionMenuTrigger } from "@/components/RoutedCardActionMenuTrigger";
 import {
   sectionTrail,
@@ -282,16 +283,25 @@ function ReportsStart({
 
   if (isLoading) return null;
 
+  // A project with nothing in it is the one place the product introduces
+  // itself; a project that lost its data, or whose load failed, is not new.
+  if (candidates.length === 0 && hasNoDataSources && hasNoQuestions) {
+    return (
+      <WorkspaceWelcome
+        isCreating={isCreating}
+        // With nothing to place yet, the first report opens on the chart
+        // picker, which can also connect data.
+        onCreateBlank={() =>
+          onCreate(UNTITLED_REPORT, { openChartPicker: true })
+        }
+      />
+    );
+  }
+
   if (candidates.length === 0) {
     return (
       <ArtifactEmptyState
-        // A project with nothing in it is the one place the product
-        // introduces itself; a project that lost its data is not new.
-        title={
-          hasNoDataSources && hasNoQuestions
-            ? "Welcome to DashFrame"
-            : "No reports yet"
-        }
+        title="No reports yet"
         description="A report is a page of charts and tables over your data. Create one and add the first chart from inside it."
         action={
           <div className="flex flex-col items-center gap-3">
@@ -307,13 +317,7 @@ function ReportsStart({
               icon={PlusIcon}
               label="Create your first report"
               loading={isCreating}
-              // With nothing to place yet, the first report opens on the
-              // chart picker, which can also connect data.
-              onClick={() =>
-                onCreate(UNTITLED_REPORT, {
-                  openChartPicker: hasNoQuestions && hasNoDataSources,
-                })
-              }
+              onClick={() => onCreate(UNTITLED_REPORT)}
             />
             {hasNoDataSources && (
               // Reads as a link at rest, not only on hover.
