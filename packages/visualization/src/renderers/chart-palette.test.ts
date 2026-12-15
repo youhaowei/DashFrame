@@ -51,6 +51,7 @@ describe("series palette", () => {
       { value: "A", color: "solid-3" },
       { value: "C", color: "soft-3" },
       { value: "D", color: "neutral" },
+      { value: "E", color: "#ff6600" },
     ]);
     if (typeof range !== "function") throw new Error("missing ordinal range");
     expect([...range]).toEqual(colors);
@@ -59,7 +60,8 @@ describe("series palette", () => {
       colors[1],
       "var(--dashframe-soft-3)",
       "var(--dashframe-series-neutral)",
-      ...colors.slice(4),
+      "#ff6600",
+      ...colors.slice(5),
       colors[0],
     ]);
     for (const [i, edge] of colors.entries()) {

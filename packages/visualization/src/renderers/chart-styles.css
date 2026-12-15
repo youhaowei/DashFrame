@@ -51,8 +51,6 @@
   font-size: 11px;
 }
 
-/* Horizontal scrolling keeps long legends reachable without taking space
-   from the chart's reserved plotting area or overflowing a report tile. */
 .dashframe-chart-with-legend {
   flex-direction: column-reverse;
 }
@@ -63,23 +61,34 @@
 
 .dashframe-chart-with-legend > .legend {
   display: flex;
-  align-items: center;
-  flex: 0 0 36px;
+  flex: none;
+  box-sizing: border-box;
+  align-items: safe center;
   max-width: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
+  min-height: 36px;
   padding-inline: 16px;
+  overflow-y: auto;
 }
 
-/* Use both lines of the reserved 36px for categorical swatches. Keep
-   continuous ramps and short legends centered on a single line. */
-.dashframe-chart-with-legend > .legend > div:has(> span:nth-of-type(3)) {
-  display: grid;
-  grid-auto-flow: column;
-  height: 34px;
-  grid-template-rows: repeat(auto-fit, minmax(max(17px, 1.2em), 1fr));
-  flex: none;
-  line-height: 1.2;
+.dashframe-chart-with-legend > .legend > div:has(> span) {
+  min-width: 0;
+  line-height: 1.5;
+}
+
+.dashframe-chart-with-legend .legend span > svg {
+  flex-shrink: 0;
+}
+
+.dashframe-chart-with-legend .legend span {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.dashframe-chart-with-legend .legend[data-overflow] {
+  border-bottom: 2px dotted var(--neutral-fg-subtle);
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
 }
 
 /* Plot emits the same paint token on marks and legend swatches. */

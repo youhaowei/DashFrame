@@ -1,6 +1,10 @@
 import { useChartEngine } from "@/components/providers/ChartEngineProvider";
 import { quoteIdentifier } from "@dashframe/engine";
-import type { VisualizationEncoding, SeriesColor } from "@dashframe/types";
+import {
+  isSeriesHex,
+  type VisualizationEncoding,
+  type SeriesColor,
+} from "@dashframe/types";
 import { useEffect, useState } from "react";
 
 const names = [
@@ -85,30 +89,56 @@ export function SeriesColors({
       </div>
       {values.slice(0, limit).map(({ value, label }) => {
         const color = entries?.find((item) => item.value === value)?.color;
-        const paint =
-          color &&
-          `var(--dashframe-series-${color === "neutral" ? "neutral" : color.at(-1)})`;
+        const custom = isSeriesHex(color) ? color : undefined;
+        const token = `--dashframe-series-${color === "neutral" ? "neutral" : (color?.at(-1) ?? 1)}`;
+        const paint = custom ?? (color ? `var(${token})` : undefined);
 
         return (
-          <label key={value} className="flex items-center gap-2">
+          <div key={value} className="flex min-w-0 items-center gap-2">
             <span className="min-w-0 flex-1 truncate" title={label}>
               {label}
             </span>
-            <svg aria-hidden="true" width="12" height="12">
-              <rect
-                x="1"
-                y="1"
-                width="10"
-                height="10"
-                rx="2"
-                fill={paint ?? "none"}
-                fillOpacity={color?.startsWith("soft") ? 0.2 : 1}
-                stroke={paint ?? "var(--neutral-border)"}
+            <label className="relative grid size-6 shrink-0 place-items-center rounded-md hover:bg-neutral-bg-subtle has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1">
+              <svg aria-hidden="true" width="18" height="18">
+                <rect
+                  x="1"
+                  y="1"
+                  width="16"
+                  height="16"
+                  rx="4"
+                  fill={paint ?? "none"}
+                  fillOpacity={color?.startsWith("soft") ? 0.2 : 1}
+                  stroke={
+                    custom
+                      ? "var(--neutral-border)"
+                      : (paint ?? "var(--neutral-border)")
+                  }
+                />
+                {!color && <path d="M5 9h8M9 5v8" stroke="currentColor" />}
+              </svg>
+              <input
+                type="color"
+                className="absolute inset-0 size-full cursor-pointer opacity-0"
+                aria-label={`Choose custom ${label} color`}
+                title={custom ?? "Choose custom color"}
+                value={custom ?? "#000000"}
+                onFocus={({ currentTarget }) => {
+                  if (custom) return;
+                  const preset = getComputedStyle(currentTarget)
+                    .getPropertyValue(token)
+                    .trim();
+                  if (isSeriesHex(preset)) currentTarget.value = preset;
+                }}
+                onChange={({ currentTarget }) => {
+                  if (isSeriesHex(currentTarget.value))
+                    onChange(value, currentTarget.value);
+                }}
               />
-            </svg>
+            </label>
             <select
-              className="w-28 rounded-md border border-neutral-border bg-neutral-bg px-1 py-1 text-xs"
+              className="w-28 min-w-0 max-w-1/2 rounded-md border border-neutral-border bg-neutral-bg px-1 py-1 text-xs"
               aria-label={`Color for ${label}`}
+              title={custom}
               value={color ?? ""}
               onChange={(event) =>
                 onChange(
@@ -118,6 +148,7 @@ export function SeriesColors({
               }
             >
               <option value="">Default</option>
+              {custom && <option value={custom}>Custom</option>}
               {["solid", "soft"].map((style) => (
                 <optgroup
                   key={style}
@@ -133,7 +164,7 @@ export function SeriesColors({
               ))}
               <option value="neutral">Neutral</option>
             </select>
-          </label>
+          </div>
         );
       })}
     </div>

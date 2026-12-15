@@ -49,7 +49,16 @@ import {
   LayersIcon,
   TableIcon,
 } from "@wystack/ui-react/icons";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { EmbedTableHeight } from "./ReportTableLayout";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { EngineUnavailableState } from "./EngineUnavailableState";
 import {
   chartedRowCount,
@@ -272,6 +281,38 @@ function useChartFrame(
 
 function reportView(reportId: string | undefined, tileView: string) {
   return reportId === undefined ? undefined : tileView;
+}
+
+function useEmbedChartHeight() {
+  const reportHeight = useContext(EmbedTableHeight);
+  const chartBox = useRef<HTMLDivElement | null>(null);
+  const attachChartBox = useCallback(
+    (node: HTMLDivElement | null) => {
+      const id = chartBox.current?.closest<HTMLElement>(
+        "[data-dashframe-widget-id]",
+      )?.dataset.dashframeWidgetId;
+      if (id) reportHeight?.(id, 0);
+      chartBox.current = node;
+    },
+    [reportHeight],
+  );
+  const reportChartHeight = useCallback(
+    (pixels: number) => {
+      const box = chartBox.current;
+      const widget = box?.closest<HTMLElement>("[data-dashframe-widget-id]");
+      const id = widget?.dataset.dashframeWidgetId;
+      if (box && widget && id)
+        reportHeight?.(
+          id,
+          pixels ? pixels + widget.offsetHeight - box.offsetHeight : 0,
+        );
+    },
+    [reportHeight],
+  );
+  return {
+    attachChartBox,
+    onMinimumHeight: reportHeight ? reportChartHeight : undefined,
+  };
 }
 
 function VisualizationDisplayContent({
@@ -643,6 +684,7 @@ function VisualizationDisplayContent({
   });
 
   const view = savedView ?? activeTab;
+  const { attachChartBox, onMinimumHeight } = useEmbedChartHeight();
   // Check if there's enough space to show both views
   const canShowBoth = visibleRows >= MIN_VISIBLE_ROWS_FOR_BOTH;
   const bothTooltip = canShowBoth
@@ -784,6 +826,7 @@ function VisualizationDisplayContent({
 
       {view === "chart" && tableName && (
         <div
+          ref={attachChartBox}
           className={
             reportId === undefined
               ? "mt-3 min-h-0 flex-1 overflow-hidden px-4 pb-8"
@@ -791,6 +834,7 @@ function VisualizationDisplayContent({
           }
         >
           <Chart
+            onMinimumHeight={onMinimumHeight}
             detailRowsOnly={detailRowsOnly}
             tableName={tableName}
             visualizationType={activeViz.visualizationType}

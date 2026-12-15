@@ -10,6 +10,7 @@
  * since the underlying IDs don't change.
  */
 
+import type { VisualizationEncoding } from "./visualizations";
 import type { UUID } from "./uuid";
 
 // ============================================================================
@@ -251,6 +252,24 @@ function transformProblem(key: string, value: unknown): string | undefined {
   return reject();
 }
 
+export function isSeriesHex(color: unknown): color is `#${string}` {
+  return typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color);
+}
+
+/** Canonicalize validated colors without altering the original command. */
+export function normalizeVisualizationEncoding(
+  encoding: VisualizationEncoding,
+): VisualizationEncoding {
+  if (!encoding.seriesColors) return encoding;
+  return {
+    ...encoding,
+    seriesColors: encoding.seriesColors.map(({ value, color }) => ({
+      value,
+      color: isSeriesHex(color) ? (color.toLowerCase() as `#${string}`) : color,
+    })),
+  };
+}
+
 /**
  * Validate a whole `VisualizationEncoding` supplied by an untrusted caller.
  *
@@ -298,10 +317,11 @@ export function validateVisualizationEncoding(
         typeof entry.value !== "string" ||
         seen.has(entry.value) ||
         typeof entry.color !== "string" ||
-        !/^(neutral|(solid|soft)-[1-8])$/.test(entry.color) ||
+        (!isSeriesHex(entry.color) &&
+          !/^(neutral|(solid|soft)-[1-8])$/.test(entry.color)) ||
         Object.keys(entry).length !== 2
       )
-        return "encoding.seriesColors requires unique string values and solid-1…8, soft-1…8 or neutral";
+        return "encoding.seriesColors requires unique string values and solid-1…8, soft-1…8, neutral or #rrggbb";
       seen.add(entry.value);
     }
   }
@@ -433,7 +453,7 @@ export interface ChartEncoding {
   y?: string;
   xType?: AxisType;
   yType?: AxisType;
-  seriesColors?: import("./visualizations").VisualizationEncoding["seriesColors"];
+  seriesColors?: VisualizationEncoding["seriesColors"];
   color?: string;
   size?: string;
 

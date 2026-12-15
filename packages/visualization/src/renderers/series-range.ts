@@ -1,4 +1,4 @@
-import type { VisualizationEncoding } from "@dashframe/types";
+import { isSeriesHex, type VisualizationEncoding } from "@dashframe/types";
 
 // Plot calls the range with its actual ordinal domain. Quantitative scales
 // consume the range as an iterable instead, so retain the original palette.
@@ -16,6 +16,7 @@ export function seriesRange(
         String(value instanceof Date ? value.getTime() : value),
       );
       if (!color) return fallback;
+      if (isSeriesHex(color)) return color;
       if (color === "neutral") return "var(--dashframe-series-neutral)";
       const slot = Number(color.at(-1));
       return color.startsWith("soft")

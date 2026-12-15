@@ -148,6 +148,8 @@ export {
   ENCODING_VALUE_FORMAT,
   fieldEncoding,
   isEncodingValue,
+  isSeriesHex,
+  normalizeVisualizationEncoding,
   metricEncoding,
   parseEncoding,
   validateVisualizationEncoding,

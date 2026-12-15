@@ -15,6 +15,7 @@ import {
   isMeasureExpression,
   measureContractProblem,
   runtimeFilterValueProblem,
+  normalizeVisualizationEncoding,
   validateVisualizationEncoding,
   type VisualizationEncoding,
 } from "@dashframe/types";
@@ -572,12 +573,11 @@ function stripSpec(value: Json): Json {
     );
   return value;
 }
-function validateEncoding(value: Json | undefined) {
+function parseChartEncoding(value: Json | undefined) {
   if (value === undefined) return;
-  const result = validateVisualizationEncoding(
-    value as unknown as VisualizationEncoding,
-  );
+  const result = validateVisualizationEncoding(value);
   if (result) throw new Error(result);
+  return record(normalizeVisualizationEncoding(value as VisualizationEncoding));
 }
 function safeExtra(extra: ObjectValue) {
   if (
@@ -1080,7 +1080,7 @@ async function run(
     const insight = await graph.get("insights", insightId);
     if (insight.newChart)
       throw new Error("Finish the chart on its report first");
-    validateEncoding(a.encoding);
+    const encoding = parseChartEncoding(a.encoding) ?? {};
     const output = await outputFields(graph, {
       sourceType: "insight",
       sourceId: insightId,
@@ -1106,7 +1106,6 @@ async function run(
           references.add(str(sourceField.name, "source field name"));
         }
       }
-      const encoding = record(a.encoding ?? {});
       for (const channel of ENCODING_VALUE_CHANNELS) {
         const reference = encoding[channel];
         if (
@@ -1123,7 +1122,7 @@ async function run(
     return create("visualizations", {
       insightId: str(a.insightId, "insightId"),
       chartType: str(a.visualizationType, "visualizationType"),
-      encoding: a.encoding ?? {},
+      encoding,
       options: { spec: stripSpec(a.spec ?? {}) },
       createdBy: { kind: "user" },
     });
@@ -1133,8 +1132,7 @@ async function run(
     if (p === "setChartType")
       row.chartType = str(a.visualizationType, "visualizationType");
     else {
-      validateEncoding(a.encoding);
-      row.encoding = a.encoding!;
+      row.encoding = parseChartEncoding(a.encoding);
       if (a.spec !== undefined) row.options = { spec: stripSpec(a.spec) };
     }
     return { ok: true };
