@@ -1,7 +1,10 @@
 import { useChartEngine } from "@/components/providers/ChartEngineProvider";
-import { quoteIdentifier } from "@dashframe/engine";
+import { ArrowDown, ArrowUp } from "lucide-react";
+import { quoteIdentifier, quoteLiteral } from "@dashframe/engine";
 import {
+  isSeriesCategory,
   isSeriesHex,
+  orderSeries,
   type VisualizationEncoding,
   type SeriesColor,
 } from "@dashframe/types";
@@ -105,40 +108,55 @@ export function SeriesColors({
   frameId,
   column,
   entries,
+  seriesOrder,
+  onOrderChange,
   onChange,
 }: {
   frameId: string;
   column: string;
   entries: VisualizationEncoding["seriesColors"];
+  seriesOrder?: string[];
+  onOrderChange: (order: string[]) => void;
   onChange: (value: string, color?: SeriesColor) => void;
 }) {
   const { connector } = useChartEngine();
   const [values, setValues] = useState<{ value: string; label: string }[]>();
+  const [categorical, setCategorical] = useState(false);
+  // A saved order may name categories beyond the first page. Bring these
+  // into the bounded query before applying the panel's display limit.
+  const priority =
+    values && values.length > limit && seriesOrder?.length
+      ? seriesOrder.map(quoteLiteral).join(", ")
+      : undefined;
   const [failed, setFailed] = useState(false);
   const [attempt, retry] = useState(0);
   useEffect(() => {
     if (!connector) return;
     let disposed = false;
     const field = quoteIdentifier(column);
+    const sort = priority
+      ? `list_position([${priority}], CAST(${field} AS VARCHAR)) NULLS LAST, ${field}`
+      : field;
     connector
       .query({
         type: "arrow",
-        sql: `SELECT DISTINCT ${field} AS val FROM ${quoteIdentifier(frameId)} WHERE ${field} IS NOT NULL ORDER BY ${field} LIMIT ${limit + 1}`,
+        sql: `SELECT DISTINCT ${field} AS val FROM ${quoteIdentifier(frameId)} WHERE ${field} IS NOT NULL ORDER BY ${sort} LIMIT ${limit + 1}`,
       })
       .then((table) => {
         // Use the same Arrow values as the marks. JSON can narrow large integers.
         const rows = (table as { toArray(): { val: unknown }[] }).toArray();
-        if (!disposed)
-          setValues(
-            rows.map(({ val }) =>
-              val instanceof Date
-                ? {
-                    value: String(val.getTime()),
-                    label: val.toISOString().replace(/T00:00:00\.000Z$/, ""),
-                  }
-                : { value: String(val), label: String(val) || "(Empty)" },
-            ),
-          );
+        if (disposed) return;
+        setCategorical(rows.every(({ val }) => isSeriesCategory(val)));
+        setValues(
+          rows.map(({ val }) =>
+            val instanceof Date
+              ? {
+                  value: String(val.getTime()),
+                  label: val.toISOString().replace(/T00:00:00\.000Z$/, ""),
+                }
+              : { value: String(val), label: String(val) || "(Empty)" },
+          ),
+        );
       })
       .catch(() => {
         if (!disposed) setFailed(true);
@@ -146,7 +164,7 @@ export function SeriesColors({
     return () => {
       disposed = true;
     };
-  }, [connector, column, frameId, attempt]);
+  }, [connector, column, frameId, attempt, priority]);
   if (failed)
     return (
       <p>
@@ -164,17 +182,46 @@ export function SeriesColors({
       </p>
     );
   if (!values?.length) return null;
+  const visible = orderSeries(
+    values,
+    categorical ? seriesOrder : undefined,
+    (row) => row.value,
+  ).slice(0, limit);
+  function move(index: number, by: number) {
+    // Swap only the visible pair, retaining positions of filtered-out values.
+    const next = [
+      ...new Set([...(seriesOrder ?? []), ...visible.map((row) => row.value)]),
+    ];
+    const from = next.indexOf(visible[index]!.value);
+    const to = next.indexOf(visible[index + by]!.value);
+    [next[from], next[to]] = [next[to]!, next[from]!];
+    onOrderChange(next);
+  }
   return (
     <div className="mt-3 space-y-1.5">
-      <div className="text-neutral-fg-subtle">
-        Series colors{values.length > limit && " · First 20 values"}
+      <div className="flex items-center justify-between gap-1 text-neutral-fg-subtle">
+        <span>
+          Series colors{values.length > limit && " · First 20 values"}
+        </span>
+        {!!seriesOrder?.length && (
+          <button
+            type="button"
+            className="shrink-0 rounded px-1 py-0.5 hover:bg-neutral-bg-subtle hover:text-neutral-fg"
+            onClick={() => onOrderChange([])}
+          >
+            Reset order
+          </button>
+        )}
       </div>
-      {values.slice(0, limit).map(({ value, label }, index) => {
+      {visible.map(({ value, label }, index) => {
         const color = entries?.find((item) => item.value === value)?.color;
         const custom = isSeriesHex(color) ? color : undefined;
         return (
-          <div key={value} className="flex min-w-0 items-center gap-2">
-            <span className="min-w-0 flex-1 truncate" title={label}>
+          <div key={value} className="flex min-w-0 items-center gap-1">
+            <span
+              className="line-clamp-2 min-w-0 flex-1 leading-4 wrap-anywhere"
+              title={label}
+            >
               {label}
             </span>
             <ColorPicker
@@ -184,7 +231,7 @@ export function SeriesColors({
               onCommit={(hex) => onChange(value, hex)}
             />
             <select
-              className="w-28 min-w-0 max-w-1/2 rounded-md border border-neutral-border bg-neutral-bg px-1 py-1 text-xs"
+              className="w-20 min-w-0 max-w-2/5 rounded-md border border-neutral-border bg-neutral-bg px-1 py-1 text-xs"
               aria-label={`Color for ${label}`}
               title={custom}
               value={color ?? ""}
@@ -212,6 +259,27 @@ export function SeriesColors({
               ))}
               <option value="neutral">Neutral</option>
             </select>
+            {categorical && (
+              <div className="flex shrink-0">
+                {([-1, 1] as const).map((by) => {
+                  const Icon = by < 0 ? ArrowUp : ArrowDown;
+                  const action = `Move ${label} ${by < 0 ? "up" : "down"}`;
+                  return (
+                    <button
+                      key={by}
+                      type="button"
+                      aria-label={action}
+                      title={action}
+                      className="grid size-6 place-items-center rounded text-neutral-fg-subtle transition-colors enabled:hover:bg-neutral-bg-subtle enabled:hover:text-neutral-fg disabled:opacity-30"
+                      disabled={!visible[index + by]}
+                      onClick={() => move(index, by)}
+                    >
+                      <Icon aria-hidden className="size-3.5" />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         );
       })}

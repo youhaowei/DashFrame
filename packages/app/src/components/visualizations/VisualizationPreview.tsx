@@ -422,6 +422,7 @@ function ResolvedVisualizationPreview({
 
     return {
       ...resolved,
+      seriesOrder: visualization.encoding.seriesOrder,
       seriesColors: visualization.encoding.seriesColors,
       xType: visualization.encoding.xType,
       yType: visualization.encoding.yType,

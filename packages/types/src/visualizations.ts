@@ -184,6 +184,8 @@ export type SeriesColor =
  * - `xTransform` / `yTransform`: Date transforms for temporal fields
  */
 export interface VisualizationEncoding {
+  /** Present categories first, from the baseline outward. */
+  seriesOrder?: string[];
   seriesColors?: { value: string; color: SeriesColor }[];
   x?: EncodingValue;
   y?: EncodingValue;

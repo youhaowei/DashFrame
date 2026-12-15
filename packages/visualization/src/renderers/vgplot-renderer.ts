@@ -31,7 +31,11 @@ import type { RenderFunction } from "@observablehq/plot";
 import "./chart-styles.css";
 import { seriesRange } from "./series-range";
 import { quoteIdentifier, formatMeasureValue } from "@dashframe/engine";
-import { chartTypeDraws } from "@dashframe/types";
+import {
+  chartTypeDraws,
+  isSeriesCategory,
+  orderSeries,
+} from "@dashframe/types";
 import type {
   AxisType,
   ChannelTransform,
@@ -1133,12 +1137,14 @@ export function isExpressionBoundColor(color: string): boolean {
   );
 }
 
+function orderedCategories(domain: unknown[] | undefined, order: string[]) {
+  const present = domain?.filter((value) => value != null);
+  if (!present?.length || !present.every(isSeriesCategory)) return;
+  return orderSeries(present, order, String);
+}
+
 /**
- * Resolve a color-domain plot directive for stacked bar charts.
- *
- * Queries distinct values for a plain color column and returns the directive
- * produced by `api.colorDomain(domain)`. Callers must push the result into the
- * options passed to `api.plot(...)` — the factory alone does not apply the domain.
+ * Read the ascending color domain for the legend and optional stack order.
  *
  * Metric/expression-bound color channels skip the query (returns undefined;
  * colors stay unordered). Query failures are logged and return undefined so
@@ -1152,12 +1158,12 @@ export function isExpressionBoundColor(color: string): boolean {
  * structurally. Pin the single-identifier behavior until a coordinated
  * redesign; do not "fix" one side without the other.
  */
-export async function setupColorDomain(
+export async function queryColorDomain(
   api: VgplotAPIExtended,
   colorColumn: string,
   tableName: string,
   detailRowsOnly = false,
-): Promise<unknown | undefined> {
+): Promise<unknown[] | undefined> {
   // Aggregation/expression-bound color: skip domain query entirely.
   if (isExpressionBoundColor(colorColumn)) {
     return undefined;
@@ -1199,8 +1205,7 @@ export async function setupColorDomain(
 
     if (domain.length === 0) return undefined;
 
-    // Return the directive — caller must pass it to api.plot(...).
-    return api.colorDomain(domain);
+    return domain;
   } catch (e: unknown) {
     console.warn("[VgplotRenderer] Could not set color domain:", e);
     return undefined;
@@ -1347,9 +1352,16 @@ function buildMark(
   encoding: ChartEncoding,
   theme?: ChartConfig["theme"],
   detailRowsOnly = false,
+  order?: unknown[],
 ) {
   const source = reportMarkSource(api, tableName, detailRowsOnly);
   const options = buildEncodingOptions(api, encoding, type, theme);
+
+  // Plot stacks by input row unless the mark itself gets an explicit z order.
+  if (order && (type === "barY" || type === "barX" || type === "areaY")) {
+    options.order = order;
+    options.z = options.fill;
+  }
 
   switch (type) {
     case "barY":
@@ -1466,8 +1478,17 @@ export function createVgplotRenderer(api: VgplotAPI): ChartRenderer {
         container.appendChild(errDiv);
       };
 
-      const mountPlot = (plotOptions: unknown[]) => {
+      const mountPlot = (plotOptions: unknown[], order?: unknown[]) => {
         if (cancelled) return;
+        const mark = buildMark(
+          api,
+          type,
+          config.tableName,
+          config.encoding,
+          config.theme,
+          config.detailRowsOnly,
+          order,
+        );
 
         // Theme background
         if (config.theme?.backgroundColor) {
@@ -1475,7 +1496,7 @@ export function createVgplotRenderer(api: VgplotAPI): ChartRenderer {
         }
 
         // Create and mount the plot
-        const plot = api.plot(...plotOptions);
+        const plot = api.plot(mark, ...plotOptions);
         plot.classList.add("dashframe-chart");
         if (hasColorLegend(type, config)) {
           plot.classList.add("dashframe-chart-with-legend");
@@ -1492,20 +1513,10 @@ export function createVgplotRenderer(api: VgplotAPI): ChartRenderer {
       };
 
       try {
-        // Build plot options
-        const mark = buildMark(
-          api,
-          type,
-          config.tableName,
-          config.encoding,
-          config.theme,
-          config.detailRowsOnly,
-        );
         const chartColors = getChartColors(container);
         const legend = hasColorLegend(type, config);
 
         const plotOptions: unknown[] = [
-          mark,
           api.style({
             fontFamily: config.theme?.fontFamily ?? "inherit",
             fontSize: `${config.theme?.fontSize ?? 12}px`,
@@ -1542,34 +1553,36 @@ export function createVgplotRenderer(api: VgplotAPI): ChartRenderer {
           );
         }
 
-        // Color domain for stacked bar charts: resolve BEFORE api.plot so the
-        // directive is included in plot options (mirrors colorRange above).
-        const colorColumn = config.encoding?.color;
-        const needsColorDomain =
-          type === "barY" &&
-          !!colorColumn &&
-          chartColors.length > 0 &&
-          !isExpressionBoundColor(colorColumn);
-
-        if (needsColorDomain && colorColumn) {
-          // Async path: await DISTINCT domain query, then mount with directive.
-          void (async () => {
-            try {
-              const colorDomainDirective = await setupColorDomain(
-                extendedApi,
-                colorColumn,
-                config.tableName,
-                config.detailRowsOnly,
-              );
+        const { color, seriesOrder } = config.encoding;
+        const customOrder =
+          seriesOrder?.length && chartTypeDraws(type, "color")
+            ? seriesOrder
+            : undefined;
+        const defaultDomain = type === "barY" && chartColors.length > 0;
+        if (
+          color &&
+          (defaultDomain || customOrder) &&
+          !isExpressionBoundColor(color)
+        ) {
+          queryColorDomain(
+            extendedApi,
+            color,
+            config.tableName,
+            config.detailRowsOnly,
+          )
+            .then((domain) => {
               if (cancelled) return;
-              if (colorDomainDirective !== undefined) {
-                plotOptions.push(colorDomainDirective);
-              }
-              mountPlot(plotOptions);
-            } catch (error) {
+              const order =
+                customOrder && orderedCategories(domain, customOrder);
+              const legendDomain =
+                order ?? (defaultDomain ? domain : undefined);
+              if (legendDomain && extendedApi.colorDomain)
+                plotOptions.push(extendedApi.colorDomain(legendDomain));
+              mountPlot(plotOptions, order);
+            })
+            .catch((error) => {
               if (!cancelled) showRenderError(error);
-            }
-          })();
+            });
         } else {
           // Sync path: no domain query needed (or expression-bound color).
           mountPlot(plotOptions);

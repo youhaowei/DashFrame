@@ -65,6 +65,7 @@ it("removes series overrides only with their color field", () => {
   const id = "12345678-1234-1234-1234-123456789012";
   const encoding = {
     color: `field:${id}`,
+    seriesOrder: ["B", "A"],
     seriesColors: [{ value: "A", color: "soft-1" }],
   } satisfies NonNullable<Visualization["encoding"]>;
   expect(removeFromEncoding(encoding, id, "field")).toEqual({});

@@ -303,7 +303,10 @@ export function reportEncoding(
     }
   }
   withPivotColor(result, insight, runtime, chartType);
-  if (result.color !== encoding.color) delete result.seriesColors;
+  if (result.color !== encoding.color) {
+    delete result.seriesColors;
+    delete result.seriesOrder;
+  }
   return result;
 }
 

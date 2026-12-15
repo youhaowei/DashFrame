@@ -84,6 +84,31 @@ function renderEncodingHook(
 }
 
 describe("useVisualizationEncodingChange", () => {
+  it.each(["", "channel"])(
+    "clears series settings when color changes to %j",
+    async (color) => {
+      const update = vi.fn().mockResolvedValue(undefined);
+      const { result } = renderEncodingHook(
+        { color: "region", seriesColors: [{ value: "A", color: "neutral" }] },
+        update,
+      );
+      await act(async () => {
+        await result.current.changeEncoding("color", "region", {
+          order: ["B", "A"],
+        });
+        await result.current.changeEncoding("color", color);
+      });
+      expect(update.mock.calls[0]![0].updates.encoding).toEqual({
+        color: "region",
+        seriesOrder: ["B", "A"],
+        seriesColors: [{ value: "A", color: "neutral" }],
+      });
+      expect(update.mock.calls[1]![0].updates.encoding).toEqual(
+        color ? { color } : {},
+      );
+    },
+  );
+
   it("reports pending writes synchronously through settlement", async () => {
     let resolveWrite: (() => void) | undefined;
     const updateVisualization = vi.fn(

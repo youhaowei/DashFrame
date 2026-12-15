@@ -256,18 +256,39 @@ export function isSeriesHex(color: unknown): color is `#${string}` {
   return typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color);
 }
 
-/** Canonicalize validated colors without altering the original command. */
+/** Only ordinal color scales have individual series to move. */
+export function isSeriesCategory(value: unknown): value is string | boolean {
+  return typeof value === "string" || typeof value === "boolean";
+}
+
+/** Prioritize listed categories, retaining the query's ascending order for the rest. */
+export function orderSeries<T>(
+  ascending: T[],
+  order: string[] | undefined,
+  key: (item: T) => string,
+): T[] {
+  if (!order?.length) return ascending;
+  const rank = new Map(order.map((value, index) => [value, index]));
+  return [...ascending].sort(
+    (a, b) =>
+      (rank.get(key(a)) ?? order.length) - (rank.get(key(b)) ?? order.length),
+  );
+}
+
+/** Canonicalize validated series settings without altering the original command. */
 export function normalizeVisualizationEncoding(
   encoding: VisualizationEncoding,
 ): VisualizationEncoding {
-  if (!encoding.seriesColors) return encoding;
-  return {
-    ...encoding,
-    seriesColors: encoding.seriesColors.map(({ value, color }) => ({
+  if (!encoding.seriesColors && encoding.seriesOrder?.length !== 0)
+    return encoding;
+  const result = { ...encoding };
+  if (result.seriesOrder?.length === 0) delete result.seriesOrder;
+  if (result.seriesColors)
+    result.seriesColors = result.seriesColors.map(({ value, color }) => ({
       value,
       color: isSeriesHex(color) ? (color.toLowerCase() as `#${string}`) : color,
-    })),
-  };
+    }));
+  return result;
 }
 
 /**
@@ -304,6 +325,18 @@ export function validateVisualizationEncoding(
     if (value === undefined) continue;
     const problem = channelValueProblem(channel, value);
     if (problem) return problem;
+  }
+
+  if (encoding.seriesOrder !== undefined) {
+    const order = encoding.seriesOrder;
+    if (!Array.isArray(order) || (order.length && !encoding.color))
+      return "encoding.seriesOrder requires a color channel and an array";
+    const seen = new Set<string>();
+    for (const value of order) {
+      if (typeof value !== "string" || seen.has(value))
+        return "encoding.seriesOrder requires unique string values";
+      seen.add(value);
+    }
   }
 
   if (encoding.seriesColors !== undefined) {
@@ -453,6 +486,7 @@ export interface ChartEncoding {
   y?: string;
   xType?: AxisType;
   yType?: AxisType;
+  seriesOrder?: string[];
   seriesColors?: VisualizationEncoding["seriesColors"];
   color?: string;
   size?: string;
