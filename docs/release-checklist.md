@@ -47,15 +47,20 @@ people cutting a release do the same things in the same order.
 ## 3. Hosted demo
 
 After `CI` passes on a push to `main`, [Deploy hosted demo](../.github/workflows/deploy.yml)
-deploys that commit to Convex Cloud, then Railway. It sets `RAILWAY_GIT_COMMIT_SHA`
+skips the run if `main` has moved on. Otherwise it deploys that commit to
+Convex Cloud, then Railway. It sets `RAILWAY_GIT_COMMIT_SHA`
 without triggering a second build and checks for up to two minutes that `/health`
 reports `ok` in hosted mode and `/api/version` reports the full SHA.
 
-- In the GitHub `Production` environment, set secrets `CONVEX_DEPLOY_KEY`
+- Before storing secrets, restrict deployment branches in the GitHub
+  `Production` environment to `main`. Then set `CONVEX_DEPLOY_KEY`
   (production deploy key) and `RAILWAY_TOKEN` (production project token).
-  Optional variables are `RAILWAY_SERVICE` (set for multi-service projects),
-  `RAILWAY_ENVIRONMENT` and `DASHFRAME_PUBLIC_URL` (default `https://dashframe.dev`).
-- For a manual run, select a trusted `ref` (default `main`) in GitHub Actions.
+- Set `RAILWAY_SERVICE` to the Railway service ID for multi-service projects.
+  Using the ID avoids differences in how `variables set` and `up` match name
+  casing. Optional variables are `RAILWAY_ENVIRONMENT` and `DASHFRAME_PUBLIC_URL`
+  (default `https://dashframe.dev`).
+- For a manual run, run the workflow from `main` in GitHub Actions and supply
+  a trusted `ref` (default `main`). An older commit is allowed for rollback.
   Use `skip_convex` only for an emergency Railway-only redeploy compatible
   with the live schema and functions. Only the Railway token is then required.
 - CLI fallback from a clean worktree at the candidate commit, with submodules
