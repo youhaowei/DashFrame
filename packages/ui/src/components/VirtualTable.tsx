@@ -552,13 +552,16 @@ export function VirtualTable({
         // room to scroll sideways.
         const label = config?.label || col.name;
         const labelWidth = `calc(${Math.min(label.length, 28)} * 0.45rem + 2rem)`;
-        return `minmax(max(120px, ${labelWidth}), 1fr)`;
+        // Short headers can share a phone-sized report tile. Longer
+        // labels still widen the grid inside its horizontal scroll area.
+        const minimum = fitRows ? 88 : 120;
+        return `minmax(max(${minimum}px, ${labelWidth}), 1fr)`;
       })
       .join(" ");
     // A trailing track keeps the overlay scrollbar off the last column,
     // where right-aligned numbers would otherwise lose their final digit.
     return `${gutterWidth} ${columns} 0.5rem`;
-  }, [visibleColumns, configMap, gutterWidth]);
+  }, [visibleColumns, configMap, gutterWidth, fitRows]);
 
   // Styles
   const cellPadding = compact ? "px-2 py-1" : "px-2 py-1.5";

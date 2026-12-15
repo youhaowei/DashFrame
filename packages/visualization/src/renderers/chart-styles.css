@@ -49,7 +49,7 @@
   font-size: 11px;
 }
 
-/* A single scrollable row keeps long legends reachable without taking space
+/* Horizontal scrolling keeps long legends reachable without taking space
    from the chart's reserved plotting area or overflowing a report tile. */
 .dashframe-chart-with-legend {
   flex-direction: column-reverse;
@@ -67,4 +67,15 @@
   overflow-x: auto;
   overflow-y: hidden;
   padding-inline: 16px;
+}
+
+/* Use both lines of the reserved 36px for categorical swatches. Keep
+   continuous ramps and short legends centered on a single line. */
+.dashframe-chart-with-legend > .legend > div:has(> span:nth-of-type(3)) {
+  display: grid;
+  grid-auto-flow: column;
+  height: 34px;
+  grid-template-rows: repeat(auto-fit, minmax(max(17px, 1.2em), 1fr));
+  flex: none;
+  line-height: 1.2;
 }
