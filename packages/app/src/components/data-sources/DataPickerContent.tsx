@@ -2,14 +2,11 @@ import { useHostMutation, requestHost } from "@/data/host";
 import { useMutation } from "convex/react";
 import { queryStatus } from "@/data/query-status";
 import { useArtifactList } from "@/data/artifact-lists";
-import { getConnectorById } from "@/lib/connectors/registry";
-import { handleFileConnectorResult } from "@/lib/local-csv-handler";
 import {
   connectRemoteSource,
   type RemoteResource,
   type SupportedRemoteConnectorId,
 } from "@/lib/remote-connector-onboarding";
-import { useConfirmDialogStore, type ConfirmDialogConfig } from "@/lib/stores";
 import { api } from "@dashframe/convex-backend/api";
 import type {
   FileSourceConnector,
@@ -21,7 +18,7 @@ import { cmd, COMMAND_PATHS, resultValueByCommandPath } from "@dashframe/types";
 
 import { Button, SectionList } from "@wystack/ui-react";
 import { ArrowLeftIcon } from "@wystack/ui-react/icons";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { AddConnectionPanel } from "./AddConnectionPanel";
 import { DataSourceList, type DataSourceInfo } from "./DataSourceList";
 import { DataTableList } from "./DataTableList";
@@ -30,33 +27,7 @@ import {
   RemoteResourceList,
   useRemoteResourceImport,
 } from "./RemoteResourceImport";
-
-const FILE_TABLE_NAME_EXTENSION = /\.(csv|xlsx?|json)$/i;
-
-function requestFileTableReplacement(
-  confirm: (config: ConfirmDialogConfig) => void,
-  {
-    fileName,
-    tableName,
-    sourceName,
-  }: {
-    fileName: string;
-    tableName: string;
-    sourceName: string;
-  },
-): Promise<boolean> {
-  return new Promise((resolve) => {
-    confirm({
-      title: `Replace table "${tableName}" from "${sourceName}"?`,
-      description: `The existing file-backed table "${tableName}" from "${sourceName}" will be overwritten by "${fileName}". Renamed or removed columns can break Insights that reference them.`,
-      confirmLabel: "Replace table",
-      cancelLabel: "Cancel upload",
-      variant: "destructive",
-      onConfirm: () => resolve(true),
-      onCancel: () => resolve(false),
-    });
-  });
-}
+import { importErrorMessage, useFileTableImport } from "./useFileTableImport";
 
 export interface DataPickerContentProps {
   /**
@@ -106,13 +77,6 @@ interface RemoteResourceState {
  * Shared by several flows; find the consumers by its call sites.
  */
 
-/** What a failed file import tells the user; a dropped host gets plain copy. */
-function importErrorMessage(err: unknown): string {
-  if ((err as { code?: unknown } | null)?.code === "HOST_UNREACHABLE")
-    return "Connection to DashFrame was interrupted during import. Check that DashFrame is running and try again.";
-  return err instanceof Error ? err.message : "Failed to process file";
-}
-
 export function DataPickerContent({
   onTableSelect,
   excludeTableIds = [],
@@ -123,13 +87,11 @@ export function DataPickerContent({
   const dataSourcesQuery = queryStatus(
     useArtifactList({ query: api.app.listDataSources, args: {} }),
   );
-  const { data: dataSources = [], isLoading: isLoadingDataSources } =
-    dataSourcesQuery;
+  const { data: dataSources = [] } = dataSourcesQuery;
   const dataTablesQuery = queryStatus(
     useArtifactList({ query: api.app.listDataTables, args: {} }),
   );
-  const { data: allDataTables = [], isLoading: isLoadingDataTables } =
-    dataTablesQuery;
+  const { data: allDataTables = [] } = dataTablesQuery;
   const commitBatch = useMutation(api.app.commitBatch);
   const { mutateAsync: listNotionDatabasesMutation } = useHostMutation(
     "listNotionDatabases",
@@ -138,22 +100,11 @@ export function DataPickerContent({
     useHostMutation("listPostgresTables");
   const { mutateAsync: listGa4PropertiesMutation } =
     useHostMutation("listGa4Properties");
-  const confirm = useConfirmDialogStore((state) => state.confirm);
-
   // Local state
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [remoteResourceState, setRemoteResourceState] =
     useState<RemoteResourceState | null>(null);
-  const isMountedRef = useRef(true);
-
-  useEffect(() => {
-    isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-    };
-  }, []);
-
   // Transform sources for DataSourceList
   const dataSourcesInfo: DataSourceInfo[] = useMemo(() => {
     return dataSources.map((source) => {
@@ -255,88 +206,21 @@ export function DataPickerContent({
     [onTableSelect],
   );
 
+  const importFile = useFileTableImport({ excludeTableIds });
+
   // Handle file selection from connectors (CSV, Excel, etc.)
   const handleFileSelect = useCallback(
     async (connector: FileSourceConnector, file: File) => {
       setError(null);
-      if (isLoadingDataSources) {
-        setError("Data sources are still loading — try again in a moment.");
-        return;
-      }
-      if (dataSourcesQuery.isError) {
-        setError("Data sources could not be loaded — try again in a moment.");
-        return;
-      }
-      if (isLoadingDataTables) {
-        setError("Data tables are still loading — try again in a moment.");
-        return;
-      }
-      if (dataTablesQuery.isError) {
-        setError("Data tables could not be loaded — try again in a moment.");
-        return;
-      }
       try {
-        if (
-          connector.maxSizeMB &&
-          file.size > connector.maxSizeMB * 1024 * 1024
-        ) {
-          throw new Error(`File size exceeds ${connector.maxSizeMB}MB limit.`);
-        }
-
-        // Only file-backed tables can be replaced by an uploaded file. A
-        // remote table with the same name is a separate source of truth and
-        // must never be used as an overwrite target.
-        const existingTable = allDataTables.find((table) => {
-          const source = dataSources.find(
-            (dataSource) => dataSource.id === table.dataSourceId,
-          );
-          const isFileBacked =
-            getConnectorById(source?.type ?? "")?.sourceType === "file";
-          return (
-            isFileBacked &&
-            !excludeTableIds.includes(table.id) &&
-            (table.name === file.name ||
-              table.name === file.name.replace(FILE_TABLE_NAME_EXTENSION, ""))
-          );
-        });
-
-        if (existingTable) {
-          const source = dataSources.find(
-            (dataSource) => dataSource.id === existingTable.dataSourceId,
-          );
-          const sourceName =
-            source?.name ??
-            getConnectorById(source?.type ?? "")?.name ??
-            source?.type ??
-            "file source";
-          const shouldOverride = await requestFileTableReplacement(confirm, {
-            fileName: file.name,
-            tableName: existingTable.name,
-            sourceName,
-          });
-          if (!shouldOverride) {
-            return;
-          }
-          if (!isMountedRef.current) {
-            return;
-          }
-        }
-
-        // Use the connector's parse method
-        const tableId = existingTable?.id ?? crypto.randomUUID();
-        const result = await connector.parse(file, tableId);
-
-        // Store the data using the connector result handler
-        const { dataTableId } = await handleFileConnectorResult(
-          file.name,
-          result,
-          { overrideTableId: tableId },
-        );
-
-        const tableName = file.name.replace(FILE_TABLE_NAME_EXTENSION, "");
+        const imported = await importFile(connector, file);
+        if (!imported) return;
         // The callback's void contract makes `undefined` a success; `null`
         // explicitly means the caller caught a creation failure.
-        const selection = await onTableSelect(dataTableId, tableName);
+        const selection = await onTableSelect(
+          imported.dataTableId,
+          imported.tableName,
+        );
         if (selection === null) {
           throw new Error("Couldn't open the imported table. Try again.");
         }
@@ -344,17 +228,7 @@ export function DataPickerContent({
         setError(importErrorMessage(err));
       }
     },
-    [
-      onTableSelect,
-      allDataTables,
-      dataSources,
-      dataTablesQuery.isError,
-      dataSourcesQuery.isError,
-      isLoadingDataTables,
-      isLoadingDataSources,
-      confirm,
-      excludeTableIds,
-    ],
+    [importFile, onTableSelect],
   );
 
   const handleConnect = useCallback(
