@@ -51,7 +51,11 @@
 
 .dark {
   --gallery-canvas: var(--neutral-bg);
-  --gallery-paper: var(--neutral-bg-subtle);
+  --gallery-paper: color-mix(
+    in oklch,
+    var(--surface-base) 94%,
+    var(--neutral-fg)
+  );
 }
 
 @theme inline {

@@ -16,6 +16,8 @@ import { useTopBarTabs } from "@/components/shell/topbar-tabs";
 import {
   Workbench,
   WorkbenchPaneToggle,
+  useCramped,
+  useCrampedPane,
   useWorkbenchPanes,
 } from "@/components/workbench/Workbench";
 import { queryStatus } from "@/data/query-status";
@@ -161,6 +163,32 @@ function CentreMessage({
   );
 }
 
+function useSourcePanes() {
+  const panes = useWorkbenchPanes("data-source");
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  const cramped = useCramped(root, 640);
+  const { shown: leftOpen, toggle: toggleLeft } = useCrampedPane({
+    cramped,
+    available: true,
+    open: panes.leftOpen,
+    toggle: panes.toggleLeft,
+  });
+  const { rightOpen, setRightOpen, toggleRight } = panes;
+
+  const layout = cramped
+    ? "flex-col [&>aside]:h-[30%] [&>aside]:w-full [&>aside[aria-hidden=true]]:hidden [&>aside>div]:w-full"
+    : undefined;
+  return {
+    setRoot,
+    layout,
+    leftOpen,
+    toggleLeft,
+    rightOpen,
+    setRightOpen,
+    toggleRight,
+  };
+}
+
 /**
  * Data source page: the source's tables as top-bar tabs, the source's own
  * configuration on the left, the open table in the centre, and the selected
@@ -254,8 +282,15 @@ export default function DataSourcePageContent({
     [dataFrameEntry],
   );
 
-  const { leftOpen, rightOpen, setRightOpen, toggleLeft, toggleRight } =
-    useWorkbenchPanes("data-source");
+  const {
+    setRoot,
+    layout,
+    leftOpen,
+    toggleLeft,
+    rightOpen,
+    setRightOpen,
+    toggleRight,
+  } = useSourcePanes();
 
   const selectTable = (id: string) => onSelectTable(id);
   useTableTabs(dataTables, showTable ? selectedTable.id : null, onSelectTable);
@@ -389,6 +424,8 @@ export default function DataSourcePageContent({
   return (
     <AppLayout pageHeader={null} childrenClassName="overflow-hidden">
       <Workbench
+        ref={setRoot}
+        className={layout}
         data-dashframe-source-id={sourceId}
         leftOpen={leftOpen}
         left={
@@ -431,7 +468,7 @@ export default function DataSourcePageContent({
           />
         )}
         {/* Collapses by the header's own width, as the insight header does. */}
-        <header className="@container flex h-10 shrink-0 items-center gap-1.5 overflow-x-auto px-1 whitespace-nowrap [scrollbar-width:thin] [&>*]:shrink-0 [&>input]:shrink">
+        <header className="@container flex h-10 max-sm:h-auto max-sm:flex-wrap max-sm:[&>h1]:basis-1/2 shrink-0 items-center gap-1.5 overflow-x-auto px-1 whitespace-nowrap [scrollbar-width:thin] [&>*]:shrink-0 [&>input]:shrink">
           <WorkbenchPaneToggle
             side="left"
             open={leftOpen}

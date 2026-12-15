@@ -125,7 +125,7 @@ function TileTotals({ insight, fetchData, totalCount }: ReportDataTableProps) {
   }, [fetchData, totalCount]);
   if (result?.fetchData !== fetchData || result.totalCount !== totalCount)
     return null;
-  return <ReportKpis insight={insight} rows={result.rows} />;
+  return <ReportKpis tile insight={insight} rows={result.rows} />;
 }
 
 function tilePage(
@@ -270,7 +270,11 @@ export function ReportDataTable({
       tile={fitRows}
       summary={
         insight.reporting?.totals ? (
-          <ReportKpis insight={insight} rows={state?.rows ?? []} />
+          <ReportKpis
+            tile={fitRows}
+            insight={insight}
+            rows={state?.rows ?? []}
+          />
         ) : null
       }
     >

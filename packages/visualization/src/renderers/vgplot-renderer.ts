@@ -1045,6 +1045,9 @@ function installDataAwareLayout(
       fontSize,
     );
     await render();
+    for (const item of plot.querySelectorAll<HTMLElement>(".legend span")) {
+      item.title = item.textContent ?? "";
+    }
     if (ticks) {
       titleTruncatedTicks(instance.element, type === "barX" ? "y" : "x", ticks);
     }

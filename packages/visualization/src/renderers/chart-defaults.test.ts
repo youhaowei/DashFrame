@@ -526,18 +526,22 @@ it("keeps previews axis-free and honors typography theme overrides", async () =>
 
 it("labels both line series with their rendered colors and omits preview legends", async () => {
   const rows = [
-    { category: "A", value: 10, series: "Direct" },
-    { category: "B", value: 20, series: "Direct" },
-    { category: "A", value: 5, series: "Referral" },
-    { category: "B", value: 15, series: "Referral" },
+    { category: "A", value: 10, series: "claude-opus-5-5" },
+    { category: "B", value: 20, series: "claude-opus-5-5" },
+    { category: "A", value: 5, series: "gpt-6.3-astra" },
+    { category: "B", value: 15, series: "gpt-6.3-astra" },
   ];
   const encoding = { x: "category", y: "value", color: "series" };
   const svg = await renderChart(rows, "line", { encoding });
   const legend = svg.parentElement!.querySelector(".legend")!;
   expect(legend).not.toBeNull();
   const items = [...legend.querySelectorAll("span")];
-  expect(items.map((item) => item.textContent)).toEqual(["Direct", "Referral"]);
+  expect(items.map((item) => item.textContent)).toEqual([
+    "claude-opus-5-5",
+    "gpt-6.3-astra",
+  ]);
   for (const item of items) {
+    expect(item.title).toBe(item.textContent);
     expect(item.querySelector("svg")?.getAttribute("fill")).toBe(
       svg.scale("color")!.apply!(item.textContent),
     );

@@ -35,9 +35,10 @@ function getWorkerBaseURL(parallelIndex: number): string {
 /**
  * Open the "Local Files" connector so its file input is in the DOM.
  *
- * On an empty project the home page has no picker of its own: "Create your
- * first report" opens a new report on its chart picker, which offers the
- * connectors. Elsewhere the caller has already opened a picker.
+ * On an empty project the welcome's "Create a blank dashboard" opens a new
+ * report on its chart picker, which offers the connectors; the welcome's own
+ * drop zone imports without a report and is covered by its own spec.
+ * Elsewhere the caller has already opened a picker.
  *
  * The connector list is a disclosure: only the picked connector renders its
  * setup form, so the file input does not exist until the row is opened. Once
@@ -46,16 +47,16 @@ function getWorkerBaseURL(parallelIndex: number): string {
  */
 async function openLocalFilesConnector(page: Page): Promise<void> {
   const fileInput = page.locator('input[type="file"]');
-  if ((await fileInput.count()) > 0) return;
-  const createFirstReport = page.getByRole("button", {
-    name: "Create your first report",
+  const createBlank = page.getByRole("button", {
+    name: "Create a blank dashboard",
   });
-  if (await createFirstReport.isVisible()) {
-    await createFirstReport.click();
+  if (await createBlank.isVisible()) {
+    await createBlank.click();
     await expect(page.getByRole("dialog", { name: "New chart" })).toBeVisible({
       timeout: 15_000,
     });
   }
+  if ((await fileInput.count()) > 0) return;
   // Matched on the connector's description, not its name: once a file has been
   // uploaded a data source called "Local Files" also appears in the picker.
   await page
