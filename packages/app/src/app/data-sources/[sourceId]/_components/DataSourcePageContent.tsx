@@ -163,6 +163,32 @@ function CentreMessage({
   );
 }
 
+function useSourcePanes() {
+  const panes = useWorkbenchPanes("data-source");
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  const cramped = useCramped(root, 640);
+  const { shown: leftOpen, toggle: toggleLeft } = useCrampedPane({
+    cramped,
+    available: true,
+    open: panes.leftOpen,
+    toggle: panes.toggleLeft,
+  });
+  const { rightOpen, setRightOpen, toggleRight } = panes;
+
+  const layout = cramped
+    ? "flex-col [&>aside]:h-[30%] [&>aside]:w-full [&>aside[aria-hidden=true]]:hidden [&>aside>div]:w-full"
+    : undefined;
+  return {
+    setRoot,
+    layout,
+    leftOpen,
+    toggleLeft,
+    rightOpen,
+    setRightOpen,
+    toggleRight,
+  };
+}
+
 /**
  * Data source page: the source's tables as top-bar tabs, the source's own
  * configuration on the left, the open table in the centre, and the selected
@@ -256,16 +282,15 @@ export default function DataSourcePageContent({
     [dataFrameEntry],
   );
 
-  const panes = useWorkbenchPanes("data-source");
-  const [root, setRoot] = useState<HTMLDivElement | null>(null);
-  const cramped = useCramped(root, 640);
-  const { shown: leftOpen, toggle: toggleLeft } = useCrampedPane({
-    cramped,
-    available: true,
-    open: panes.leftOpen,
-    toggle: panes.toggleLeft,
-  });
-  const { rightOpen, setRightOpen, toggleRight } = panes;
+  const {
+    setRoot,
+    layout,
+    leftOpen,
+    toggleLeft,
+    rightOpen,
+    setRightOpen,
+    toggleRight,
+  } = useSourcePanes();
 
   const selectTable = (id: string) => onSelectTable(id);
   useTableTabs(dataTables, showTable ? selectedTable.id : null, onSelectTable);
@@ -400,11 +425,7 @@ export default function DataSourcePageContent({
     <AppLayout pageHeader={null} childrenClassName="overflow-hidden">
       <Workbench
         ref={setRoot}
-        className={
-          cramped
-            ? "flex-col [&>aside]:h-[30%] [&>aside]:w-full [&>aside[aria-hidden=true]]:hidden [&>aside>div]:w-full"
-            : undefined
-        }
+        className={layout}
         data-dashframe-source-id={sourceId}
         leftOpen={leftOpen}
         left={
