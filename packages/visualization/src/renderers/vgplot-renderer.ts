@@ -682,6 +682,7 @@ function buildLabelOptions(
 
 /** Bottom margin for an x axis with tick labels and no title. */
 const BASE_MARGIN_BOTTOM = 28;
+const BASE_MARGIN_LEFT = 56;
 /** Extra bottom margin for an x axis title line under the ticks. */
 const AXIS_TITLE_HEIGHT = 16;
 
@@ -711,7 +712,7 @@ function buildAxisOptions(
         ? 40
         : BASE_MARGIN_BOTTOM,
     ),
-    api.marginLeft(56),
+    api.marginLeft(BASE_MARGIN_LEFT),
     api.xLabelArrow(false),
     api.yLabelArrow(false),
     api.xTickSize(0),
@@ -811,18 +812,20 @@ export function widestMeasureTick(
 
 type SetAttribute = (name: string, value: unknown) => void;
 
+function measureMarginCap(width: number) {
+  return Math.max(40, Math.round(width * 0.3));
+}
+
 /** Size the left margin to the widest measure tick (all but barX). */
-function applyMeasureAxisMargin(
+function estimateMeasureAxisMargin(
   instance: MosaicPlotInstance,
   type: VisualizationType,
   config: ChartConfig,
   measure: MeasureText,
-  set: SetAttribute,
 ): number {
   const width = Number(instance.getAttribute("width")) || 640;
-  const current = Number(instance.getAttribute("marginLeft")) || 56;
   const yValues = type === "barX" ? undefined : markColumn(instance, type, "y");
-  if (!yValues) return current;
+  if (!yValues) return BASE_MARGIN_LEFT;
   const column = config.encoding.y;
   const stacked = type === "barY" && !!config.encoding.color;
   const widest = widestMeasureTick(
@@ -831,11 +834,11 @@ function applyMeasureAxisMargin(
     column ? config.measureFormats?.[column] : undefined,
     stacked ? markColumn(instance, type, "x") : undefined,
   );
-  if (widest === 0) return current;
-  const cap = Math.max(40, Math.round(width * 0.3));
-  const marginLeft = Math.min(cap, Math.max(32, Math.ceil(widest) + 12));
-  set("marginLeft", marginLeft);
-  return marginLeft;
+  if (widest === 0) return BASE_MARGIN_LEFT;
+  return Math.min(
+    measureMarginCap(width),
+    Math.max(32, Math.ceil(widest) + 12),
+  );
 }
 
 /** Distinct category labels, or undefined for values Plot should format. */
@@ -956,16 +959,11 @@ function applyDataAwareLayout(
   config: ChartConfig,
   measure: MeasureText,
   fontSize: number,
+  marginLeft = estimateMeasureAxisMargin(instance, type, config, measure),
 ): CategoryTick[] | undefined {
   const set: SetAttribute = (name, value) =>
     instance.setAttribute(name, value, { silent: true });
-  const marginLeft = applyMeasureAxisMargin(
-    instance,
-    type,
-    config,
-    measure,
-    set,
-  );
+  set("marginLeft", marginLeft);
   // A line over date values reads as time even without a declared xType.
   if (
     (type === "line" || type === "areaY") &&
@@ -1018,6 +1016,45 @@ export function titleTruncatedTicks(
   });
 }
 
+function fitLegend(
+  plot: HTMLElement,
+  config: ChartConfig,
+  instance: MosaicPlotInstance,
+): boolean {
+  // Both swatches and labeled color ramps can exceed the initial reservation.
+  const legend = plot.querySelector<HTMLElement>(":scope > .legend");
+  if (legend && typeof config.height === "number" && legend.clientHeight) {
+    legend.style.removeProperty("max-height");
+    legend.removeAttribute("data-overflow");
+    const natural = Math.max(COLOR_LEGEND_HEIGHT, legend.scrollHeight);
+    const minimum = Math.min(160, Math.floor(config.height * 0.65));
+    const reserved = Math.min(
+      natural,
+      Math.max(COLOR_LEGEND_HEIGHT, config.height - minimum),
+    );
+    // Base this on intrinsic content, not overflow after grid expansion,
+    // so a resize cannot alternate between growing and shrinking.
+    const swatches = legend.querySelector(":scope > div > span");
+    config.onMinimumHeight?.(
+      swatches && natural > COLOR_LEGEND_HEIGHT ? natural + 160 : 0,
+    );
+    legend.style.maxHeight = reserved + "px";
+    legend.toggleAttribute("data-overflow", natural > reserved);
+    if (natural > reserved) {
+      legend.tabIndex = 0;
+      legend.setAttribute("role", "region");
+      legend.setAttribute("aria-label", "Legend");
+    } else {
+      legend.removeAttribute("tabindex");
+      legend.removeAttribute("role");
+      legend.removeAttribute("aria-label");
+    }
+    const height = Math.max(1, config.height - reserved);
+    return instance.setAttribute("height", height, { silent: true });
+  } else if (!legend) config.onMinimumHeight?.(0);
+  return false;
+}
+
 /**
  * Wrap the Mosaic plot's render so every render (initial data and later
  * updates) lays out its axes from the rows it is about to draw.
@@ -1036,15 +1073,43 @@ function installDataAwareLayout(
     (getComputedStyle(container).fontFamily || "sans-serif");
   const measure = createTextMeasurer(`${fontSize}px ${family}`, fontSize);
   const render = instance.render.bind(instance);
-  instance.render = async () => {
+  const renderWithLayout = async (marginLeft?: number) => {
     const ticks = applyDataAwareLayout(
       instance,
       type,
       config,
       measure,
       fontSize,
+      marginLeft,
     );
     await render();
+    return ticks;
+  };
+  instance.render = async () => {
+    let ticks = await renderWithLayout();
+    if (fitLegend(plot, config, instance)) ticks = await renderWithLayout();
+
+    // Plot chooses tick precision and grouping after the domain is known.
+    // Correct the estimate against the actual glyphs, including negative signs.
+    const svg = plot.querySelector(":scope > svg");
+    const left = svg?.getBoundingClientRect().left ?? 0;
+    let extra = 0;
+    if (type !== "barX" && svg?.clientWidth) {
+      for (const tick of plot.querySelectorAll(
+        '[aria-label="y-axis tick label"] text',
+      )) {
+        extra = Math.max(extra, left + 4 - tick.getBoundingClientRect().left);
+      }
+    }
+    if (extra > 0 && svg) {
+      const margin = Number(instance.getAttribute("marginLeft"));
+      const corrected = Math.min(
+        measureMarginCap(svg.clientWidth),
+        margin + Math.ceil(extra),
+      );
+      if (corrected > margin) ticks = await renderWithLayout(corrected);
+    }
+
     for (const item of plot.querySelectorAll<HTMLElement>(".legend span")) {
       item.title = item.textContent ?? "";
     }
@@ -1459,7 +1524,7 @@ export function createVgplotRenderer(api: VgplotAPI): ChartRenderer {
                 fontFamily: config.theme?.fontFamily ?? "inherit",
                 fontSize: `${config.theme?.fontSize ?? 12}px`,
                 color: config.theme?.textColor ?? "var(--neutral-fg-subtle)",
-                flexWrap: "nowrap",
+                flexWrap: "wrap",
                 whiteSpace: "nowrap",
                 minHeight: "24px",
                 marginBottom: "0",

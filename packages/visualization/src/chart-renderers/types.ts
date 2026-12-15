@@ -56,6 +56,7 @@ export interface ChartTheme {
  * enabling query pushdown for aggregations.
  */
 export interface ChartConfig {
+  onMinimumHeight?: (pixels: number) => void;
   /** Exclude canonical subtotal rows from chart marks and domains. */
   detailRowsOnly?: boolean;
   /** Saved measure formats keyed by canonical result column. */

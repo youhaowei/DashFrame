@@ -5,9 +5,11 @@
  * - parseEncoding() - Parsing encoding strings into type and ID
  * - isEncodingValue() / validateVisualizationEncoding() - write-time validation
  */
+import type { VisualizationEncoding } from "./visualizations";
 import { describe, expect, it } from "vite-plus/test";
 import {
   isEncodingValue,
+  normalizeVisualizationEncoding,
   parseEncoding,
   validateVisualizationEncoding,
 } from "./encoding-helpers";
@@ -114,13 +116,38 @@ describe("encoding-helpers", () => {
       const entry = { value: "A", color: "neutral" };
       for (const seriesColors of [
         [entry, entry],
-        [{ ...entry, color: "#ffffff" }],
+        ...[
+          "#fff",
+          "#11223344",
+          "#12fg00",
+          "red",
+          "rgb(1,2,3)",
+          "#ff6600; background:url(x)",
+          "SOLID-1",
+        ].map((color) => [{ ...entry, color }]),
         [{ ...entry, color: "soft-9" }],
         { A: "solid-1" },
       ])
         expect(
           validateVisualizationEncoding({ color: `field:${x}`, seriesColors }),
         ).toContain("seriesColors");
+    });
+
+    it("canonicalizes mixed-case hex while preserving category names and presets", () => {
+      const encoding: VisualizationEncoding = {
+        color: `field:${x}`,
+        seriesColors: [
+          { value: "A", color: "#FF6600" },
+          { value: "B", color: "#ff6600" },
+          { value: "C", color: "solid-1" },
+        ],
+      };
+      expect(validateVisualizationEncoding(encoding)).toBeUndefined();
+      expect(normalizeVisualizationEncoding(encoding).seriesColors).toEqual([
+        { value: "A", color: "#ff6600" },
+        { value: "B", color: "#ff6600" },
+        { value: "C", color: "solid-1" },
+      ]);
     });
 
     it("accepts a full encoding with types and transforms", () => {

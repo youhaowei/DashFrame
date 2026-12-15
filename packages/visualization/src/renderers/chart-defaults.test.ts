@@ -5,7 +5,7 @@ import type { ChartConfig } from "../chart-renderers";
 import { createVgplotRenderer, MAX_BAR_THICKNESS } from "./vgplot-renderer";
 
 type Row = { category: string; value: number | null; series?: string };
-type ChartType = "barY" | "barX" | "line";
+type ChartType = "barY" | "barX" | "line" | "areaY" | "dot";
 const cleanups: Array<() => void> = [];
 
 afterEach(() => {
@@ -269,7 +269,7 @@ describe.each(["barY", "barX"] as const)("%s chart defaults", (type) => {
     }
   });
 
-  it("keeps default slots and uses the same soft paint on segments and swatches", async () => {
+  it("keeps default slots and uses the same soft and custom paints on segments and swatches", async () => {
     const root = document.documentElement.style;
     root.setProperty("--chart-1", "#257de0");
     root.setProperty("--chart-2", "#c14e03");
@@ -280,6 +280,7 @@ describe.each(["barY", "barX"] as const)("%s chart defaults", (type) => {
     const rows = [
       { category: "A", value: 10, series: "First" },
       { category: "A", value: 20, series: "Second" },
+      { category: "A", value: 30, series: "Third" },
     ];
     const encoding =
       type === "barX"
@@ -289,21 +290,26 @@ describe.each(["barY", "barX"] as const)("%s chart defaults", (type) => {
     const after = await renderChart(rows, type, {
       encoding: {
         ...encoding,
-        seriesColors: [{ value: "First", color: "soft-2" }],
+        seriesColors: [
+          { value: "First", color: "soft-2" },
+          { value: "Third", color: "#ff6600" },
+        ],
       },
     });
-    const soft = "var(--dashframe-soft-2)";
+
     expect(after.scale("color")!.apply!("Second")).toBe(
       before.scale("color")!.apply!("Second"),
     );
-    expect(bars(after).map((node) => node.getAttribute("fill"))).toContain(
-      soft,
-    );
-    expect(
-      after
-        .closest(".dashframe-chart")
-        ?.querySelector(`.legend [fill="${soft}"]`),
-    ).toBeTruthy();
+    for (const paint of ["var(--dashframe-soft-2)", "#ff6600"]) {
+      expect(bars(after).map((node) => node.getAttribute("fill"))).toContain(
+        paint,
+      );
+      expect(
+        after
+          .closest(".dashframe-chart")
+          ?.querySelector(`.legend [fill="${paint}"]`),
+      ).toBeTruthy();
+    }
   });
 
   it("preserves stacked segment totals and color encoding", async () => {
@@ -522,6 +528,161 @@ it("keeps previews axis-free and honors typography theme overrides", async () =>
     preview.querySelector('[aria-label*="axis"], [aria-label*="grid"]'),
   ).toBeNull();
   expect(preview.style.fontSize).toBe("12px");
+});
+
+it.each(["line", "areaY", "dot"] as const)(
+  "renders exact custom %s paint and legend swatch",
+  async (type) => {
+    const root = document.documentElement.style;
+    root.setProperty("--chart-1", "#257de0");
+    cleanups.push(() => root.removeProperty("--chart-1"));
+    const svg = await renderChart(
+      ["A", "B"].map((category, i) => ({
+        category,
+        value: i + 1,
+        series: "First",
+      })),
+      type,
+      {
+        encoding: {
+          x: "category",
+          y: "value",
+          color: "series",
+          seriesColors: [{ value: "First", color: "#ff6600" }],
+        },
+      },
+    );
+    const attribute = type === "line" ? "stroke" : "fill";
+    expect(svg.querySelector(`[${attribute}="#ff6600"]`)).not.toBeNull();
+    expect(
+      svg.parentElement!.querySelector('.legend [fill="#ff6600"]'),
+    ).not.toBeNull();
+  },
+);
+
+it("fits grouped stacked ticks and reserves the full wrapped legend", async () => {
+  // jsdom does not measure text or perform flex layout. Supply the glyph
+  // width and wrapped height, leaving positions and sizing to Plot.
+  vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(320);
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(72);
+  vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(72);
+  vi.spyOn(SVGElement.prototype, "getBoundingClientRect").mockImplementation(
+    function (this: SVGElement) {
+      return this.tagName === "text"
+        ? new DOMRect(position(this).x - 52, 0, 52, 12)
+        : new DOMRect(0, 0, 320, 360);
+    },
+  );
+  const svg = await renderChart(
+    ["First", "Second", "Third", "Fourth"].map((series) => ({
+      category: "A",
+      value: 550,
+      series,
+    })),
+    "barY",
+    {
+      width: 320,
+      measureFormats: { value: { style: "number", decimals: 0 } },
+      encoding: { x: "category", y: "value", color: "series" },
+    },
+  );
+  const tick = tickTexts(svg, "y").find((node) => node.textContent === "2,000");
+  expect(tick?.getBoundingClientRect().left).toBeGreaterThanOrEqual(0);
+  expect(svg.getAttribute("height")).toBe("288");
+});
+
+it("thins horizontal categories to fit the space left by a scrolling legend", async () => {
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(220);
+  vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(220);
+  const rows = Array.from({ length: 16 }, (_, i) => ({
+    category: "Product " + i,
+    value: i + 1,
+    series: "Series " + i,
+  }));
+  const svg = await renderChart(rows, "barX", {
+    encoding: { x: "value", y: "category", color: "series" },
+  });
+  expect(svg.getAttribute("height")).toBe("160");
+  const ticks = tickTexts(svg, "y");
+  expect(ticks.length).toBeGreaterThan(1);
+  expect(
+    Math.abs(position(ticks[1]!).y - position(ticks[0]!).y),
+  ).toBeGreaterThanOrEqual(12);
+  const legend = svg.parentElement!.querySelector<HTMLElement>(".legend")!;
+  expect(legend.tabIndex).toBe(0);
+  expect(legend.getAttribute("aria-label")).toBe("Legend");
+});
+
+it("reserves the full labeled numeric color ramp without growing the embed", async () => {
+  function rampHeight(this: Element) {
+    return Number(this.querySelector("svg")?.getAttribute("height"));
+  }
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(
+    rampHeight,
+  );
+  vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(
+    rampHeight,
+  );
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
+    () => ({ fillRect() {} }) as unknown as CanvasRenderingContext2D,
+  );
+  vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:,");
+  const onMinimumHeight = vi.fn();
+  const svg = await renderChart(
+    [
+      { category: "A", value: 1 },
+      { category: "B", value: 10 },
+    ],
+    "dot",
+    {
+      encoding: {
+        x: "category",
+        y: "value",
+        color: "value",
+        colorLabel: "Sales",
+      },
+      onMinimumHeight,
+    },
+  );
+  const ramp = svg.parentElement!.querySelector(".legend > svg")!;
+  expect(
+    Number(svg.getAttribute("height")) + Number(ramp.getAttribute("height")),
+  ).toBe(360);
+  expect(onMinimumHeight).toHaveBeenLastCalledWith(0);
+});
+
+it("refits categories at the 30% measure margin cap and resets it on empty data", async () => {
+  vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(320);
+  vi.spyOn(SVGElement.prototype, "getBoundingClientRect").mockImplementation(
+    function (this: SVGElement) {
+      return this.tagName === "text"
+        ? new DOMRect(-200, 0, 240, 12)
+        : new DOMRect(0, 0, 320, 360);
+    },
+  );
+  const svg = await renderChart(
+    ["Product1", "Product2", "Product3", "Product4"].map((category) => ({
+      category,
+      value: 10,
+    })),
+    "barY",
+    { width: 320 },
+  );
+  expect(svg.scale("x")!.range![0]).toBe(96);
+  expect(tickTexts(svg, "x")[0]!.querySelector("title")?.textContent).toBe(
+    "Product1",
+  );
+
+  const plot = svg.parentElement as HTMLElement & {
+    value: {
+      marks: [{ queryResult(rows: Row[]): void }];
+      render(): Promise<void>;
+    };
+  };
+  plot.value.marks[0].queryResult([]);
+  await plot.value.render();
+  const empty = plot.querySelector("svg") as SVGSVGElement & Plot;
+  expect(empty.scale("x")!.range![0]).toBe(56);
 });
 
 it("labels both line series with their rendered colors and omits preview legends", async () => {
