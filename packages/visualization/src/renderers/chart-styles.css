@@ -74,7 +74,8 @@
 .dashframe-chart-with-legend > .legend > div:has(> span:nth-of-type(3)) {
   display: grid;
   grid-auto-flow: column;
-  grid-template-rows: repeat(2, 17px);
+  height: 34px;
+  grid-template-rows: repeat(auto-fit, minmax(max(17px, 1.2em), 1fr));
   flex: none;
-  line-height: 16px;
+  line-height: 1.2;
 }

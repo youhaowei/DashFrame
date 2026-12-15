@@ -5,7 +5,9 @@ import type { Insight } from "@dashframe/types";
 export function ReportKpis({
   insight,
   rows,
+  tile = false,
 }: {
+  tile?: boolean;
   insight: Insight;
   rows: readonly Record<string, unknown>[];
 }) {
@@ -24,7 +26,11 @@ export function ReportKpis({
   return (
     <dl
       aria-label="Report totals"
-      className="grid shrink-0 grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-2 border-b border-neutral-border px-3 py-2"
+      className={
+        tile
+          ? "grid shrink-0 grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-2 border-b border-neutral-border px-3 py-2"
+          : "grid shrink-0 grid-cols-1 gap-4 border-b border-neutral-border px-3 py-4 sm:grid-cols-2 lg:grid-cols-3"
+      }
     >
       {metrics.map((metric) => {
         const alias = metricIdToColumnAlias(metric.id);
@@ -34,7 +40,13 @@ export function ReportKpis({
             <dt className="truncate text-xs text-neutral-fg-subtle">
               {metric.name}
             </dt>
-            <dd className="mt-1 text-xl font-medium tabular-nums [overflow-wrap:anywhere]">
+            <dd
+              className={
+                tile
+                  ? "mt-1 text-xl font-medium tabular-nums [overflow-wrap:anywhere]"
+                  : "mt-1 text-2xl font-medium tabular-nums"
+              }
+            >
               {formatReportValue(total[alias], { format })}
             </dd>
             {insight.reporting?.comparison && (
