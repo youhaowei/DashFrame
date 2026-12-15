@@ -1018,6 +1018,38 @@ export function titleTruncatedTicks(
   });
 }
 
+async function fitLegend(
+  plot: HTMLElement,
+  config: ChartConfig,
+  instance: MosaicPlotInstance,
+  render: () => Promise<void>,
+) {
+  // A fixed tile keeps room for marks. Embeds can grow to fit the full legend.
+  const legend = plot.querySelector<HTMLElement>(":scope > .legend");
+  if (legend && typeof config.height === "number" && legend.clientHeight) {
+    legend.style.removeProperty("max-height");
+    legend.removeAttribute("data-overflow");
+    const natural = Math.max(COLOR_LEGEND_HEIGHT, legend.scrollHeight);
+    const minimum = Math.min(160, Math.floor(config.height * 0.65));
+    const reserved = Math.min(
+      natural,
+      Math.max(COLOR_LEGEND_HEIGHT, config.height - minimum),
+    );
+    // Base this on intrinsic content, not overflow after grid expansion,
+    // so a resize cannot alternate between growing and shrinking.
+    config.onMinimumHeight?.(natural > COLOR_LEGEND_HEIGHT ? natural + 160 : 0);
+    const height = Math.max(1, config.height - reserved);
+    if (height !== Number(instance.getAttribute("height"))) {
+      instance.setAttribute("height", height, { silent: true });
+      await render();
+    }
+    legend.style.maxHeight = reserved + "px";
+    legend.toggleAttribute("data-overflow", natural > reserved);
+    if (natural > reserved) legend.tabIndex = 0;
+    else legend.removeAttribute("tabindex");
+  } else if (!legend) config.onMinimumHeight?.(0);
+}
+
 /**
  * Wrap the Mosaic plot's render so every render (initial data and later
  * updates) lays out its axes from the rows it is about to draw.
@@ -1045,6 +1077,34 @@ function installDataAwareLayout(
       fontSize,
     );
     await render();
+
+    await fitLegend(plot, config, instance, render);
+
+    // Plot chooses tick precision and grouping after the domain is known.
+    // Correct the estimate against the actual glyphs, including negative signs.
+    const svg = plot.querySelector(":scope > svg");
+    const left = svg?.getBoundingClientRect().left ?? 0;
+    let extra = 0;
+    if (type !== "barX" && svg?.clientWidth) {
+      for (const tick of plot.querySelectorAll(
+        '[aria-label="y-axis tick label"] text',
+      )) {
+        extra = Math.max(extra, left + 4 - tick.getBoundingClientRect().left);
+      }
+    }
+    if (extra > 0 && svg) {
+      const margin = Number(instance.getAttribute("marginLeft"));
+      instance.setAttribute(
+        "marginLeft",
+        Math.max(
+          margin,
+          Math.min(svg.clientWidth - 32, margin + Math.ceil(extra)),
+        ),
+        { silent: true },
+      );
+      await render();
+    }
+
     for (const item of plot.querySelectorAll<HTMLElement>(".legend span")) {
       item.title = item.textContent ?? "";
     }
@@ -1459,7 +1519,7 @@ export function createVgplotRenderer(api: VgplotAPI): ChartRenderer {
                 fontFamily: config.theme?.fontFamily ?? "inherit",
                 fontSize: `${config.theme?.fontSize ?? 12}px`,
                 color: config.theme?.textColor ?? "var(--neutral-fg-subtle)",
-                flexWrap: "nowrap",
+                flexWrap: "wrap",
                 whiteSpace: "nowrap",
                 minHeight: "24px",
                 marginBottom: "0",

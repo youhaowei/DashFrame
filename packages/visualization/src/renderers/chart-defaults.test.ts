@@ -5,7 +5,7 @@ import type { ChartConfig } from "../chart-renderers";
 import { createVgplotRenderer, MAX_BAR_THICKNESS } from "./vgplot-renderer";
 
 type Row = { category: string; value: number | null; series?: string };
-type ChartType = "barY" | "barX" | "line";
+type ChartType = "barY" | "barX" | "line" | "areaY" | "dot";
 const cleanups: Array<() => void> = [];
 
 afterEach(() => {
@@ -523,6 +523,39 @@ it("keeps previews axis-free and honors typography theme overrides", async () =>
   ).toBeNull();
   expect(preview.style.fontSize).toBe("12px");
 });
+
+it.each(["line", "areaY", "dot"] as const)(
+  "uses the same tone for %s marks and swatches",
+  async (type) => {
+    const root = document.documentElement.style;
+    root.setProperty("--chart-1", "#257de0");
+    cleanups.push(() => {
+      root.removeProperty("--chart-1");
+    });
+    const svg = await renderChart(
+      [
+        { category: "A", value: 1, series: "First" },
+        { category: "B", value: 2, series: "First" },
+      ],
+      type,
+      {
+        encoding: {
+          x: "category",
+          y: "value",
+          color: "series",
+          seriesColors: [{ value: "First", color: "tone-3-2" }],
+        },
+      },
+    );
+    const paint = "var(--dashframe-tone-3-2)";
+    expect(
+      svg.querySelector(`[${type === "line" ? "stroke" : "fill"}="${paint}"]`),
+    ).not.toBeNull();
+    expect(
+      svg.parentElement!.querySelector(`.legend [fill="${paint}"]`),
+    ).not.toBeNull();
+  },
+);
 
 it("labels both line series with their rendered colors and omits preview legends", async () => {
   const rows = [

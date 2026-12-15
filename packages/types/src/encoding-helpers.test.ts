@@ -116,6 +116,14 @@ describe("encoding-helpers", () => {
         [entry, entry],
         [{ ...entry, color: "#ffffff" }],
         [{ ...entry, color: "soft-9" }],
+        ...[
+          "tone-0-1",
+          "tone-9-1",
+          "tone-1-0",
+          "tone-1-5",
+          "tone-1",
+          "tone-11-2",
+        ].map((color) => [{ ...entry, color }]),
         { A: "solid-1" },
       ])
         expect(
@@ -129,7 +137,10 @@ describe("encoding-helpers", () => {
           x: `field:${x}`,
           y: `metric:${y}`,
           color: `field:${x}_j1`,
-          seriesColors: [{ value: "A", color: "soft-1" }],
+          seriesColors: [
+            { value: "A", color: "soft-1" },
+            { value: "B", color: "tone-8-4" },
+          ],
           xType: "temporal",
           xTransform: {
             type: "date",

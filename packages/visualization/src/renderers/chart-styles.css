@@ -6,6 +6,39 @@
    lightness so neighbours stay apart under protan, deutan and tritan vision.
    Replace with the shared stdui chart tokens once they adopt this order. */
 :root {
+  /* OKLCH lightness steps of 0.10, chroma reduced to fit sRGB. */
+  --dashframe-tone-1-1: #003266;
+  --dashframe-tone-1-2: #004b96;
+  --dashframe-tone-1-3: #0c67c5;
+  --dashframe-tone-1-4: #3586e6;
+  --dashframe-tone-2-1: #571f00;
+  --dashframe-tone-2-2: #803200;
+  --dashframe-tone-2-3: #ab4501;
+  --dashframe-tone-2-4: #d35e1c;
+  --dashframe-tone-3-1: #013d2e;
+  --dashframe-tone-3-2: #005b46;
+  --dashframe-tone-3-3: #047b60;
+  --dashframe-tone-3-4: #049d7b;
+  --dashframe-tone-4-1: #452e01;
+  --dashframe-tone-4-2: #674601;
+  --dashframe-tone-4-3: #8b6001;
+  --dashframe-tone-4-4: #b07b01;
+  --dashframe-tone-5-1: #600036;
+  --dashframe-tone-5-2: #8b0b52;
+  --dashframe-tone-5-3: #ac346e;
+  --dashframe-tone-5-4: #cf548b;
+  --dashframe-tone-6-1: #013f07;
+  --dashframe-tone-6-2: #005f0f;
+  --dashframe-tone-6-3: #097f1b;
+  --dashframe-tone-6-4: #389e3d;
+  --dashframe-tone-7-1: #321381;
+  --dashframe-tone-7-2: #4936a1;
+  --dashframe-tone-7-3: #6354c2;
+  --dashframe-tone-7-4: #7e73e4;
+  --dashframe-tone-8-1: #65000d;
+  --dashframe-tone-8-2: #92081a;
+  --dashframe-tone-8-3: #b53437;
+  --dashframe-tone-8-4: #d75553;
   --dashframe-series-neutral: #707070;
   --dashframe-series-1: #257de0;
   --dashframe-series-2: #c14e03;
@@ -18,6 +51,39 @@
 }
 
 .dark {
+  /* OKLCH lightness steps of 0.10, chroma reduced to fit sRGB. */
+  --dashframe-tone-1-1: #2073d2;
+  --dashframe-tone-1-2: #4393f4;
+  --dashframe-tone-1-3: #7ab4fe;
+  --dashframe-tone-1-4: #b3d4ff;
+  --dashframe-tone-2-1: #bd4d00;
+  --dashframe-tone-2-2: #e16b2d;
+  --dashframe-tone-2-3: #ff8f5a;
+  --dashframe-tone-2-4: #ffc1a5;
+  --dashframe-tone-3-1: #04896a;
+  --dashframe-tone-3-2: #05ab86;
+  --dashframe-tone-3-3: #04cfa2;
+  --dashframe-tone-3-4: #25f3c0;
+  --dashframe-tone-4-1: #996a03;
+  --dashframe-tone-4-2: #bf8603;
+  --dashframe-tone-4-3: #e7a203;
+  --dashframe-tone-4-4: #ffc66a;
+  --dashframe-tone-5-1: #ba4179;
+  --dashframe-tone-5-2: #dd6197;
+  --dashframe-tone-5-3: #ff81b6;
+  --dashframe-tone-5-4: #ffbad4;
+  --dashframe-tone-6-1: #218c2a;
+  --dashframe-tone-6-2: #46ab4a;
+  --dashframe-tone-6-3: #68cb69;
+  --dashframe-tone-6-4: #89ed89;
+  --dashframe-tone-7-1: #6e61d0;
+  --dashframe-tone-7-2: #8a80f2;
+  --dashframe-tone-7-3: #a9a5ff;
+  --dashframe-tone-7-4: #cbcbff;
+  --dashframe-tone-8-1: #c24242;
+  --dashframe-tone-8-2: #e6625f;
+  --dashframe-tone-8-3: #ff8a84;
+  --dashframe-tone-8-4: #ffbeb9;
   --dashframe-series-neutral: #a0a0a0;
   --dashframe-series-1: #338ced;
   --dashframe-series-2: #e76624;
@@ -51,8 +117,6 @@
   font-size: 11px;
 }
 
-/* Horizontal scrolling keeps long legends reachable without taking space
-   from the chart's reserved plotting area or overflowing a report tile. */
 .dashframe-chart-with-legend {
   flex-direction: column-reverse;
 }
@@ -63,23 +127,30 @@
 
 .dashframe-chart-with-legend > .legend {
   display: flex;
-  align-items: center;
-  flex: 0 0 36px;
+  flex: none;
+  box-sizing: border-box;
+  align-items: safe center;
   max-width: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
+  min-height: 36px;
   padding-inline: 16px;
+  overflow-y: auto;
 }
 
-/* Use both lines of the reserved 36px for categorical swatches. Keep
-   continuous ramps and short legends centered on a single line. */
-.dashframe-chart-with-legend > .legend > div:has(> span:nth-of-type(3)) {
-  display: grid;
-  grid-auto-flow: column;
-  height: 34px;
-  grid-template-rows: repeat(auto-fit, minmax(max(17px, 1.2em), 1fr));
-  flex: none;
-  line-height: 1.2;
+.dashframe-chart-with-legend > .legend > div:has(> span) {
+  min-width: 0;
+  line-height: 1.5;
+}
+
+.dashframe-chart-with-legend .legend span {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.dashframe-chart-with-legend .legend[data-overflow] {
+  border-bottom: 2px dotted var(--neutral-fg-subtle);
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
 }
 
 /* Plot emits the same paint token on marks and legend swatches. */

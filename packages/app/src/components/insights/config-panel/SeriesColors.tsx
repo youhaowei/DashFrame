@@ -85,9 +85,10 @@ export function SeriesColors({
       </div>
       {values.slice(0, limit).map(({ value, label }) => {
         const color = entries?.find((item) => item.value === value)?.color;
-        const paint =
-          color &&
-          `var(--dashframe-series-${color === "neutral" ? "neutral" : color.at(-1)})`;
+        const slot = color === "neutral" ? "neutral" : color?.at(-1);
+        const paint = color?.startsWith("tone-")
+          ? `var(--dashframe-${color})`
+          : color && `var(--dashframe-series-${slot})`;
 
         return (
           <label key={value} className="flex items-center gap-2">
@@ -107,7 +108,7 @@ export function SeriesColors({
               />
             </svg>
             <select
-              className="w-28 rounded-md border border-neutral-border bg-neutral-bg px-1 py-1 text-xs"
+              className="w-24 rounded-md border border-neutral-border bg-neutral-bg px-1 py-1 text-xs"
               aria-label={`Color for ${label}`}
               value={color ?? ""}
               onChange={(event) =>
@@ -127,6 +128,15 @@ export function SeriesColors({
                     <option key={name} value={`${style}-${i + 1}`}>
                       {style === "soft" ? "Soft " : ""}
                       {name}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+              {names.map((name, i) => (
+                <optgroup key={name} label={name + " · darkest to lightest"}>
+                  {[1, 2, 3, 4].map((tone) => (
+                    <option key={tone} value={`tone-${i + 1}-${tone}`}>
+                      {name} {tone}
                     </option>
                   ))}
                 </optgroup>

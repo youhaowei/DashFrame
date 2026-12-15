@@ -17,6 +17,7 @@ export function seriesRange(
       );
       if (!color) return fallback;
       if (color === "neutral") return "var(--dashframe-series-neutral)";
+      if (color.startsWith("tone-")) return `var(--dashframe-${color})`;
       const slot = Number(color.at(-1));
       return color.startsWith("soft")
         ? `var(--dashframe-soft-${slot})`

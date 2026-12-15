@@ -97,6 +97,7 @@ export interface ChartProps {
 
   /** Enable preview mode (minimal chrome, optimized for thumbnails) */
   preview?: boolean;
+  onMinimumHeight?: ChartConfig["onMinimumHeight"];
 
   /** Optional theme configuration */
   theme?: ChartTheme;
@@ -192,6 +193,7 @@ export function Chart({
   width = "container",
   height = "container",
   preview = false,
+  onMinimumHeight,
   theme,
   title,
   fallback,
@@ -303,6 +305,7 @@ export function Chart({
       encoding: JSON.parse(serializedEncoding) as ChartEncoding,
       width: resolvedWidth,
       height: resolvedHeight,
+      onMinimumHeight,
       preview,
       theme,
       title,
@@ -339,6 +342,7 @@ export function Chart({
     serializedMeasureFormats,
     resolvedWidth,
     resolvedHeight,
+    onMinimumHeight,
     preview,
     detailRowsOnly,
     theme,

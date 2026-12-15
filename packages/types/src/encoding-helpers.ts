@@ -298,10 +298,10 @@ export function validateVisualizationEncoding(
         typeof entry.value !== "string" ||
         seen.has(entry.value) ||
         typeof entry.color !== "string" ||
-        !/^(neutral|(solid|soft)-[1-8])$/.test(entry.color) ||
+        !/^(neutral|tone-[1-8]-[1-4]|(solid|soft)-[1-8])$/.test(entry.color) ||
         Object.keys(entry).length !== 2
       )
-        return "encoding.seriesColors requires unique string values and solid-1…8, soft-1…8 or neutral";
+        return "encoding.seriesColors requires unique string values and solid-1…8, soft-1…8, tone-[1-8]-[1-4] or neutral";
       seen.add(entry.value);
     }
   }

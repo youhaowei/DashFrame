@@ -25,11 +25,21 @@ function seriesColors(selector: string): string[] {
   ].map((match) => match[1]!);
 }
 
-function luminance(hex: string): number {
-  const [r, g, b] = [1, 3, 5].map((i) => {
+function linearRGB(hex: string) {
+  return [1, 3, 5].map((i) => {
     const v = parseInt(hex.slice(i, i + 2), 16) / 255;
     return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
   });
+}
+function lightness(hex: string) {
+  const [r = 0, g = 0, b = 0] = linearRGB(hex);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s;
+}
+function luminance(hex: string) {
+  const [r, g, b] = linearRGB(hex);
   return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
 }
 
@@ -76,5 +86,28 @@ describe("series palette", () => {
           contrast(color, surface),
           `${color} on ${surface}`,
         ).toBeGreaterThanOrEqual(3.1);
+  });
+  it.each([
+    [":root", SURFACES.light],
+    [".dark", SURFACES.dark],
+  ])("keeps tones distinct and above 3:1 on %s", (selector, surfaces) => {
+    const colors = seriesColors(selector);
+    const theme = css.split(selector + " {")[1]!.split("}")[0]!;
+    for (const slot of [1, 2, 3, 4, 5, 6, 7, 8] as const) {
+      let previous = 0;
+      for (const level of [1, 2, 3, 4] as const) {
+        const color = `tone-${slot}-${level}` as const;
+        const tones = seriesRange(colors, [{ value: "A", color }]);
+        if (typeof tones !== "function") throw new Error("missing range");
+        expect(tones(["A"])).toEqual([`var(--dashframe-${color})`]);
+        const hex = theme.match(
+          new RegExp(`--dashframe-${color}: (#[0-9a-f]{6});`),
+        )![1]!;
+        expect(lightness(hex) - previous).toBeGreaterThanOrEqual(0.09);
+        previous = lightness(hex);
+        for (const surface of surfaces)
+          expect(contrast(hex, surface)).toBeGreaterThanOrEqual(3);
+      }
+    }
   });
 });
