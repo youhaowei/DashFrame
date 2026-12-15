@@ -1,0 +1,184 @@
+name: Deploy hosted demo
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Trusted branch, tag or commit to deploy
+        type: string
+        required: false
+        default: main
+      skip_convex:
+        description: Emergency Railway-only redeploy
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: Production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout deployment target
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.ref || 'main' }}
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Resolve deployment SHA
+        id: target
+        run: |
+          set -euo pipefail
+          DEPLOY_SHA=$(git rev-parse HEAD)
+          [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]
+          echo "DEPLOY_SHA=$DEPLOY_SHA" >> "$GITHUB_ENV"
+
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+            MAIN_SHA=$(git ls-remote origin refs/heads/main | cut -f1)
+            if [[ ! "$MAIN_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::Could not resolve the current main commit"
+              exit 1
+            fi
+            if [[ "$MAIN_SHA" != "$DEPLOY_SHA" ]]; then
+              reason="Skipping automatic deploy for stale commit $DEPLOY_SHA (current main is $MAIN_SHA)"
+              echo "::notice::$reason"
+              echo "$reason" >> "$GITHUB_STEP_SUMMARY"
+              echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          echo "should_deploy=true" >> "$GITHUB_OUTPUT"
+
+      - name: Validate Production secrets
+        if: steps.target.outputs.should_deploy == 'true'
+        env:
+          HAS_RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN != '' }}
+          NEEDS_CONVEX_KEY: ${{ !inputs.skip_convex && secrets.CONVEX_DEPLOY_KEY == '' }}
+        run: |
+          if [[ "$HAS_RAILWAY_TOKEN" != true ]]; then
+            echo "::error::Missing RAILWAY_TOKEN"
+            exit 1
+          fi
+          if [[ "$NEEDS_CONVEX_KEY" == true ]]; then
+            echo "::error::Missing CONVEX_DEPLOY_KEY"
+            exit 1
+          fi
+
+      - name: Setup Node
+        if: steps.target.outputs.should_deploy == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      - name: Setup Bun
+        if: steps.target.outputs.should_deploy == 'true'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.2"
+
+      - name: Install Railway CLI
+        if: steps.target.outputs.should_deploy == 'true'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/railway-cli" @railway/cli@5.84.0
+          echo "RAILWAY_CLI=$RUNNER_TEMP/railway-cli/node_modules/.bin/railway" >> "$GITHUB_ENV"
+
+      # A project token links an environment, but non-interactive "up" needs a service.
+      - name: Resolve single Railway service before changing Convex
+        id: service
+        if: steps.target.outputs.should_deploy == 'true' && vars.RAILWAY_SERVICE == ''
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          RAILWAY_ENVIRONMENT: ${{ vars.RAILWAY_ENVIRONMENT }}
+        run: |
+          target=()
+          if [[ -n "$RAILWAY_ENVIRONMENT" ]]; then target+=(--environment "$RAILWAY_ENVIRONMENT"); fi
+          service=$("$RAILWAY_CLI" service list --json "${target[@]}" |
+            jq -er 'if length == 1 then .[0].id else error("Set RAILWAY_SERVICE in Production") end')
+          echo "id=$service" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        if: steps.target.outputs.should_deploy == 'true' && !inputs.skip_convex
+        run: HUSKY=0 bun install --frozen-lockfile
+
+      - name: Deploy Convex Cloud
+        id: convex
+        if: steps.target.outputs.should_deploy == 'true' && !inputs.skip_convex
+        working-directory: packages/convex-backend
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        # Preserve the checked-in bindings for the Railway upload.
+        run: bunx convex deploy --codegen disable
+
+      - name: Deploy Railway
+        if: steps.target.outputs.should_deploy == 'true'
+        id: railway
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          RAILWAY_SERVICE: ${{ vars.RAILWAY_SERVICE || steps.service.outputs.id }}
+          RAILWAY_ENVIRONMENT: ${{ vars.RAILWAY_ENVIRONMENT }}
+        run: |
+          set -euo pipefail
+          target=(--service "$RAILWAY_SERVICE")
+          if [[ -n "$RAILWAY_ENVIRONMENT" ]]; then target+=(--environment "$RAILWAY_ENVIRONMENT"); fi
+
+          "$RAILWAY_CLI" variables set "RAILWAY_GIT_COMMIT_SHA=$DEPLOY_SHA" --skip-deploys "${target[@]}"
+          # Require the final deployment verdict even if the log stream closes early.
+          "$RAILWAY_CLI" up --ci --json "${target[@]}" | tee /dev/stderr | tail -n 1 | jq -e '.status == "success"'
+
+      - name: Verify hosted endpoints
+        if: steps.target.outputs.should_deploy == 'true'
+        id: smoke
+        env:
+          DASHFRAME_PUBLIC_URL: ${{ vars.DASHFRAME_PUBLIC_URL || 'https://dashframe.dev' }}
+        run: |
+          base=${DASHFRAME_PUBLIC_URL%/}
+          check_endpoint() {
+            local code
+            code=$(curl -sS --max-time 5 -o "$RUNNER_TEMP/response.json" -w '%{http_code}' "$base$1") || return 1
+            [[ "$code" == 200 ]] && jq -e --arg sha "$DEPLOY_SHA" "$2" "$RUNNER_TEMP/response.json" >/dev/null
+          }
+
+          for attempt in {1..12}; do
+            started=$SECONDS
+            # Current hosted servers expose the revision as "commit".
+            if check_endpoint /health '.status == "ok" and .mode == "hosted"' &&
+               check_endpoint /api/version '(if has("revision") then .revision else .commit end) == $sha'; then
+              exit 0
+            fi
+            delay=$((10 - (SECONDS - started)))
+            if (( attempt < 12 && delay > 0 )); then sleep "$delay"; fi
+          done
+          echo "::error::Hosted health or version did not match $DEPLOY_SHA after 12 attempts"
+          exit 1
+
+      - name: Summarize deployment
+        if: always()
+        env:
+          CONVEX_STATUS: ${{ steps.convex.outcome }}
+          RAILWAY_STATUS: ${{ steps.railway.outcome }}
+          SMOKE_STATUS: ${{ steps.smoke.outcome }}
+        run: |
+          {
+            echo '| Target SHA | Convex | Railway | `/health` and `/api/version` |'
+            echo '| --- | --- | --- | --- |'
+            echo "| ${DEPLOY_SHA:-unresolved} | $CONVEX_STATUS | $RAILWAY_STATUS | $SMOKE_STATUS |"
+          } >> "$GITHUB_STEP_SUMMARY"
