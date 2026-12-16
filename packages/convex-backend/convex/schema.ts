@@ -38,7 +38,17 @@ export const artifactFields = {
   sourceId: v.optional(v.union(v.string(), v.null())),
   definitionId: v.optional(v.union(v.string(), v.null())),
   columnCount: v.optional(v.union(v.number(), v.null())),
-  analysis: v.optional(json),
+  // `json` already admits every row. The object only declares the path that
+  // `by_workspaceId_and_lifecycle` indexes, which Convex requires of a schema.
+  analysis: v.optional(
+    v.union(
+      json,
+      v.object({
+        lifecycle: v.object({ kind: v.string() }),
+        currentInsightResult: v.optional(v.boolean()),
+      }),
+    ),
+  ),
   lastRefreshedAt: v.optional(v.union(v.number(), v.null())),
   definition: v.optional(object),
   // Missing owner is accepted only to retire old recovery records.
@@ -140,7 +150,12 @@ export default defineSchema({
   }).index("by_workspaceId", ["workspaceId"]),
   dataSources: artifactTable(),
   dataTables: artifactTable(),
-  dataFrames: artifactTable(),
+  // `lifecycle.kind` is "serverSession" on ephemeral results and absent on
+  // every durable frame, so either set reads as its own index range.
+  dataFrames: artifactTable().index("by_workspaceId_and_lifecycle", [
+    "workspaceId",
+    "analysis.lifecycle.kind",
+  ]),
   insights: artifactTable()
     .index("by_report_owner", [
       "workspaceId",

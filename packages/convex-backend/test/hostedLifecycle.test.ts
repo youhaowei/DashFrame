@@ -523,6 +523,10 @@ it("denies service callers owner-only import and cleanup capabilities", async ()
         cleanupId: "x",
         claimToken: "x",
       }),
+    () =>
+      client.mutation(api.hostedLifecycle.expireServerSessionFrames, {
+        createdBefore: Date.now(),
+      }),
     () => client.query(api.hostedLifecycle.listRecoverableHostBatches, page),
     () =>
       client.mutation(api.hostedLifecycle.recoverHostBatch, {

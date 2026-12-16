@@ -11,7 +11,7 @@ import type { HostedLifecycleMetadata } from "./hosted-convex-lifecycle";
 
 type CleanupMetadata = Pick<
   HostMetadata,
-  "listCleanup" | "claimCleanup" | "ackCleanup"
+  "listCleanup" | "claimCleanup" | "ackCleanup" | "expireServerSessionFrames"
 > &
   (
     | (LocalRecoveryMetadata & Pick<HostMetadata, "settleHostBatch">)
@@ -27,6 +27,24 @@ type CleanupContext = Pick<
 > & {
   metadata: CleanupMetadata;
 };
+
+/**
+ * How long an unreferenced ephemeral result stays readable. A chart or an
+ * agent may hold its frame id for as long as a tab or conversation is open, so
+ * this covers a working day rather than one request.
+ */
+export const SESSION_FRAME_TTL_MS = 24 * 60 * 60 * 1000;
+export const SESSION_FRAME_SWEEP_INTERVAL_MS = 60 * 60 * 1000;
+
+interface FrameSweep {
+  dueAt: number;
+  /** Fixed for one sweep, which runs over as many drains as it has batches. */
+  createdBefore?: number;
+  resumeAfter?: number;
+}
+// Hosted builds one HostResourceCleanup per request, so a workspace's pacing
+// belongs to its long-lived storage rather than to the instance.
+const frameSweeps = new WeakMap<object, FrameSweep>();
 
 function reportCleanupFailure(error: unknown, retained: string): void {
   // Match the structured payload, never the message text: `String(error)` is
@@ -47,7 +65,21 @@ export class HostResourceCleanup {
   private active: Promise<void> | undefined;
   private timer: ReturnType<typeof setInterval> | undefined;
   private closed = false;
-  constructor(private readonly ctx: CleanupContext) {}
+  /**
+   * `retirePriorSession` expires every ephemeral frame that already exists,
+   * whatever its age. Only a host whose start is the session boundary may set
+   * it: opening a hosted workspace is not one, since its tabs outlive the pool.
+   */
+  constructor(
+    private readonly ctx: CleanupContext,
+    options: { retirePriorSession?: boolean } = {},
+  ) {
+    if (options.retirePriorSession && ctx.dataFrameStorage)
+      frameSweeps.set(ctx.dataFrameStorage, {
+        dueAt: 0,
+        createdBefore: Date.now(),
+      });
+  }
 
   async recoverPendingBatches(): Promise<void> {
     const metadata = this.ctx.metadata;
@@ -105,13 +137,47 @@ export class HostResourceCleanup {
     if (this.timer) clearInterval(this.timer);
     await this.active;
   }
+  /**
+   * Expire one batch of ephemeral frames when a sweep is due. One batch per
+   * drain, because a publication waits for the drain that retires its blobs.
+   */
+  private async expireSessionFrames(): Promise<void> {
+    const storage = this.ctx.dataFrameStorage;
+    if (!storage) return;
+    const now = Date.now();
+    const sweep: FrameSweep = frameSweeps.get(storage) ?? { dueAt: 0 };
+    if (now < sweep.dueAt) return;
+    const createdBefore = sweep.createdBefore ?? now - SESSION_FRAME_TTL_MS;
+    // Claim the batch before awaiting, so concurrent requests do not repeat it.
+    // A failed sweep keeps its cutoff and starts over at the next interval.
+    const dueAt = now + SESSION_FRAME_SWEEP_INTERVAL_MS;
+    frameSweeps.set(storage, { dueAt, createdBefore });
+    try {
+      const resumeAfter = await this.ctx.metadata.expireServerSessionFrames({
+        createdBefore,
+        ...(sweep.resumeAfter === undefined
+          ? {}
+          : { resumeAfter: sweep.resumeAfter }),
+      });
+      frameSweeps.set(
+        storage,
+        resumeAfter === null
+          ? { dueAt }
+          : { dueAt: 0, createdBefore, resumeAfter },
+      );
+    } catch (error: unknown) {
+      reportCleanupFailure(error, "ephemeral frames retained");
+    }
+  }
   private async drain(): Promise<void> {
+    await this.expireSessionFrames();
     let cursor: string | null = null;
     for (;;) {
       const page = await this.ctx.metadata.listCleanup({
         paginationOpts: { cursor, numItems: 100 },
       });
       for (const candidate of page.page) {
+        if (this.closed) return;
         await this.clean(candidate.cleanupId);
       }
       if (page.isDone) return;

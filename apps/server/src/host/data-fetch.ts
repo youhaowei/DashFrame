@@ -449,11 +449,9 @@ function applyRuntimeSelections(
   }
 }
 
-export function applyInsightRuntime(
-  saved: Insight,
-  runtime: InsightRuntimeInput | undefined,
-): EffectiveInsightDefinition {
-  const definition: EffectiveInsightDefinition = {
+/** The saved definition as it runs with no viewer input. */
+function savedInsightDefinition(saved: Insight): EffectiveInsightDefinition {
+  return {
     baseTableId: saved.source.sourceId,
     selectedFields: saved.selectedFields,
     metrics: saved.metrics,
@@ -464,6 +462,13 @@ export function applyInsightRuntime(
     reporting: saved.reporting,
     limit: saved.reporting?.limit,
   };
+}
+
+export function applyInsightRuntime(
+  saved: Insight,
+  runtime: InsightRuntimeInput | undefined,
+): EffectiveInsightDefinition {
+  const definition = savedInsightDefinition(saved);
   applyRuntimeSelections(definition, saved, runtime);
   applyRuntimeFilters(definition, saved, runtime);
   applyRuntimeSort(definition, saved, runtime);
@@ -638,9 +643,10 @@ export function createDataFetchFunctions(execute: LiveFetchExecutor) {
     }
   };
   /**
-   * Materializes an unsaved preview. Its frame lives for this server session
-   * (startup retires prior-session preview rows and files) unless the caller
-   * removes it. Saved runInsight generations remain durable.
+   * Materializes an unsaved preview. Its frame is ephemeral: a standalone
+   * host retires it at the next start, and every host expires it by age (see
+   * HostResourceCleanup) unless the caller removes it first. A runInsight
+   * result is durable only when it ran the saved definition unchanged.
    *
    * `exclusive: true` gives the caller a frame no other request can receive:
    * the request skips coalescing and the short completed-result replay, so
@@ -734,16 +740,21 @@ export function createDataFetchFunctions(execute: LiveFetchExecutor) {
         const saved = await getInsightForFetch(ctx, insightId as UUID);
         const effective = applyInsightRuntime(saved, parsedRuntime.data);
         applyInsightPresentation(effective, parsedPresentation.data);
-        const isPresentation = parsedPresentation.data !== undefined;
+        // Viewer filters, sorts, limits, selections, and chart presentation
+        // all change the fingerprint. Only the saved definition itself may
+        // become the insight's current result.
+        const isSavedDefinition =
+          fingerprintEffectiveInsight(effective) ===
+          fingerprintEffectiveInsight(savedInsightDefinition(saved));
         const result = await materialize(
           ctx,
           effective,
-          isPresentation
-            ? { kind: "ephemeral" }
-            : { kind: "saved", insightId: insightId as UUID },
+          isSavedDefinition
+            ? { kind: "saved", insightId: insightId as UUID }
+            : { kind: "ephemeral" },
         );
         if (result.status !== "failed") return result;
-        if (isPresentation) return result;
+        if (!isSavedDefinition) return result;
         const invocationFingerprints = compatibleInsightFingerprints(effective);
         const prior = await lastSuccessfulForInsight(
           ctx,

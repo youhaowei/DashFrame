@@ -4,6 +4,8 @@ import {
   enqueueCleanup,
   resources,
   scanWorkspaceReferenceRows,
+  WORKSPACE_REFERENCE_TABLES,
+  type WorkspaceReferenceTable,
 } from "./cleanup";
 import { LIMIT } from "./graph";
 import { isResourceReferenceScanCapError } from "./model";
@@ -81,16 +83,70 @@ export async function pruneFrames(
       retained.add(frame.id);
       continue;
     }
-    await enqueueCleanup(ctx, workspaceId, resources(frame).values());
-    await ctx.db.delete(frame._id);
+    await retireFrame(ctx, workspaceId, frame);
   }
   return retained;
+}
+async function retireFrame(
+  ctx: MutationCtx,
+  workspaceId: string,
+  frame: FrameDoc,
+) {
+  await enqueueCleanup(ctx, workspaceId, resources(frame).values());
+  await ctx.db.delete(frame._id);
+}
+
+/** Frames one expiry transaction handles; the host drains their blobs before the next. */
+export const EXPIRY_BATCH = 25;
+const EXPIRY_REFERENCE_TABLES = WORKSPACE_REFERENCE_TABLES.filter(
+  (table) => table !== "dataFrames",
+);
+/**
+ * Retire one batch of `serverSession` frames created before `createdBefore`,
+ * oldest first, keeping any that a table, insight, visualization, dashboard,
+ * draft, or pending host batch references. Returns the creation time to resume
+ * after, or null once the range is exhausted.
+ *
+ * Frame rows are not searched for references, so no number of frames can block
+ * expiry. A frame row can only name another frame's blob, and the cleanup
+ * outbox re-checks that before reclaiming it. Any other table over the scan cap
+ * throws: the host reports it and retries on its next sweep.
+ */
+export async function expireSessionFrames(
+  ctx: MutationCtx,
+  workspaceId: string,
+  createdBefore: number,
+  resumeAfter: number,
+): Promise<number | null> {
+  const expired = await ctx.db
+    .query("dataFrames")
+    .withIndex("by_workspaceId_and_lifecycle", (q) =>
+      q
+        .eq("workspaceId", workspaceId)
+        .eq("analysis.lifecycle.kind", "serverSession")
+        .gt("_creationTime", resumeAfter)
+        .lt("_creationTime", createdBefore),
+    )
+    .take(EXPIRY_BATCH);
+  if (!expired.length) return null;
+  const referenced = await externallyReferencedFrameIds(
+    ctx,
+    workspaceId,
+    expired,
+    EXPIRY_REFERENCE_TABLES,
+  );
+  for (const frame of expired)
+    if (!referenced.has(frame.id)) await retireFrame(ctx, workspaceId, frame);
+  return expired.length < EXPIRY_BATCH
+    ? null
+    : expired[expired.length - 1]!._creationTime;
 }
 
 export async function externallyReferencedFrameIds(
   ctx: QueryCtx,
   workspaceId: string,
   candidates: readonly { id: string; storage?: unknown }[],
+  tables?: readonly WorkspaceReferenceTable[],
 ) {
   const referenced = new Set<string>();
   const candidateIds = new Set(candidates.map((candidate) => candidate.id));
@@ -137,6 +193,7 @@ export async function externallyReferencedFrameIds(
               : row;
           })
         : rows,
+    tables,
   );
   for (const { rows } of scanned) add(rows);
   return referenced;

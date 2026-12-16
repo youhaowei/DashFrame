@@ -901,7 +901,7 @@ function createDataTools(
       app,
       context,
       "run_insight",
-      "Materialize a saved Insight under its distinct authorization and durable-generation lifecycle. Returns reusable frame metadata only, never rows or credentials.",
+      "Materialize a saved Insight under its distinct authorization and durable-generation lifecycle. A run with runtime controls returns a temporary frame and leaves the Insight's current result unchanged. Returns reusable frame metadata only, never rows or credentials.",
       Type.Object(
         {
           insightId: Type.String({ format: "uuid" }),

@@ -179,6 +179,27 @@ function referenceQuery(
   }
 }
 
+/**
+ * Ephemeral frames name no resource but their own blob, so they are left out:
+ * counting them let a burst of previews exhaust the cap and stop all pruning.
+ * `canClaim` still reads every frame before a blob is reclaimed.
+ */
+function cappedReferenceQuery(
+  ctx: QueryCtx,
+  workspaceId: string,
+  table: WorkspaceReferenceTable,
+) {
+  return table === "dataFrames"
+    ? ctx.db
+        .query(table)
+        .withIndex("by_workspaceId_and_lifecycle", (q) =>
+          q
+            .eq("workspaceId", workspaceId)
+            .eq("analysis.lifecycle.kind", undefined),
+        )
+    : referenceQuery(ctx, workspaceId, table);
+}
+
 export async function scanWorkspaceReferenceRows(
   ctx: QueryCtx,
   workspaceId: string,
@@ -186,6 +207,7 @@ export async function scanWorkspaceReferenceRows(
     _table,
     rows,
   ) => rows,
+  tables: readonly WorkspaceReferenceTable[] = WORKSPACE_REFERENCE_TABLES,
 ) {
   const scanned: { table: WorkspaceReferenceTable; rows: unknown[] }[] = [];
   const add = (table: WorkspaceReferenceTable, rows: unknown[]) => {
@@ -197,8 +219,8 @@ export async function scanWorkspaceReferenceRows(
       });
     scanned.push({ table, rows: transform(table, rows) });
   };
-  for (const table of WORKSPACE_REFERENCE_TABLES)
-    add(table, await referenceQuery(ctx, workspaceId, table).take(1001));
+  for (const table of tables)
+    add(table, await cappedReferenceQuery(ctx, workspaceId, table).take(1001));
   return scanned;
 }
 

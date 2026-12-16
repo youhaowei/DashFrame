@@ -222,12 +222,15 @@ export async function createDashframeServer(
       options.project.workspaceId,
     );
     const serverState: { endpoint?: string } = {};
-    cleanup = new HostResourceCleanup({
-      metadata,
-      vault: options.vault,
-      dataFrameStorage: options.dataFrameStorage,
-      dataPlaneRuntime: native?.engine,
-    });
+    cleanup = new HostResourceCleanup(
+      {
+        metadata,
+        vault: options.vault,
+        dataFrameStorage: options.dataFrameStorage,
+        dataPlaneRuntime: native?.engine,
+      },
+      { retirePriorSession: true },
+    );
     await cleanup.recoverPendingBatches();
     await cleanup.run();
     const createContext = (

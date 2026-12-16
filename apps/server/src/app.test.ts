@@ -292,6 +292,47 @@ describe.runIf(live)("native host and local Convex integration", () => {
       rows: [{ value: 1 }, { value: 2 }],
       totalCount: 2,
     });
+    const insightId = randomUUID(),
+      filterId = randomUUID();
+    await user.mutation(api.app.commitBatch, {
+      commands: [
+        cmd("CreateInsight", {
+          id: insightId,
+          name: "Filtered numbers",
+          source: { sourceType: "dataTable", sourceId: tableId },
+          selectedFields: [fieldId],
+        }),
+        cmd("SetInsightFilter", {
+          id: insightId,
+          filters: [
+            {
+              id: filterId,
+              field: "value",
+              operator: "gte",
+              value: 1,
+            },
+          ],
+        }),
+        cmd("SetInsightRuntimeControls", {
+          id: insightId,
+          runtimeControls: {
+            filters: [{ key: "min", filterId, label: "Minimum" }],
+          },
+        }),
+      ],
+    });
+    const run = (runtime?: object) =>
+      host("runInsight", {
+        insightId,
+        ...(runtime ? { runtime } : {}),
+      }) as Promise<{ status: string; dataFrameId: string; rowCount: number }>;
+    const saved = await run();
+    expect(saved).toMatchObject({ status: "ready", rowCount: 2 });
+    const filtered = await run({ filters: { min: 2 } });
+    expect(filtered).toMatchObject({ status: "ready", rowCount: 1 });
+    const currentResult = async () =>
+      (await user.query(api.app.getDataFrameByInsight, { insightId }))?.id;
+    expect(await currentResult()).toBe(saved.dataFrameId);
     await server.stop();
     await engine.dispose();
     engine = new NativeDuckDBEngine();
@@ -300,6 +341,14 @@ describe.runIf(live)("native host and local Convex integration", () => {
     expect(
       await host("queryDataFrame", { dataFrameId: importedId }),
     ).toMatchObject({ status: "ready", rows: [{ value: 1 }, { value: 2 }] });
+    // The restart ends the session that produced the filtered result.
+    const storage = new FileDataFrameStorage(path.join(dir, "frames"));
+    expect(await storage.exists(filtered.dataFrameId)).toBe(false);
+    expect(
+      await host("queryDataFrame", { dataFrameId: filtered.dataFrameId }),
+    ).toMatchObject({ status: "failed", code: "FRAME_NOT_FOUND" });
+    expect(await currentResult()).toBe(saved.dataFrameId);
+    expect(await storage.exists(saved.dataFrameId)).toBe(true);
     expect(await host("ingestLocalDataFrame", importRequest)).toEqual(imported);
     await expect(
       host("ingestLocalDataFrame", { ...importRequest, primaryKey: "value" }),

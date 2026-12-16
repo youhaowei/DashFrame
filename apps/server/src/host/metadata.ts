@@ -127,6 +127,11 @@ export interface HostMetadata {
   ackCleanup(
     input: Omit<FunctionArgs<typeof internal.host.ackCleanup>, "workspaceId">,
   ): Promise<FunctionReturnType<typeof internal.host.ackCleanup>>;
+  /** One batch; pass the result back as `resumeAfter` until it is null. */
+  expireServerSessionFrames(input: {
+    createdBefore: number;
+    resumeAfter?: number;
+  }): Promise<number | null>;
 
   beginLocalImport(input: {
     operationId: string;

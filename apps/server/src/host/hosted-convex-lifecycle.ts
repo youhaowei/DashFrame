@@ -77,6 +77,11 @@ export function createHostedLifecycleMetadata(
       (await client()).mutation(api.hostedLifecycle.claimCleanup, wire(input)),
     ackCleanup: async (input) =>
       (await client()).mutation(api.hostedLifecycle.ackCleanup, wire(input)),
+    expireServerSessionFrames: async (input) =>
+      (await client()).mutation(
+        api.hostedLifecycle.expireServerSessionFrames,
+        wire(input),
+      ),
     listRecoverableHostBatches: async (input) =>
       (await client()).query(
         api.hostedLifecycle.listRecoverableHostBatches,
