@@ -141,7 +141,7 @@ describe("DashboardControlsManager", () => {
     });
   });
 
-  it("reopens a saved control, preserves targets, and clears its default to include all", async () => {
+  it("reopens a saved control, preserves targets on same-field reselect, and clears its default to include all", async () => {
     const user = userEvent.setup({ delay: null });
     const control = {
       id: "10000000-0000-4000-8000-000000000007" as UUID,
@@ -157,6 +157,8 @@ describe("DashboardControlsManager", () => {
     expect(
       (screen.getByLabelText("Default value") as HTMLInputElement).value,
     ).toBe("750");
+    await user.click(screen.getByRole("combobox", { name: "Filter" }));
+    await user.click(await screen.findByRole("option", { name: "Revenue" }));
     await user.clear(screen.getByLabelText("Default value"));
     await user.click(screen.getByRole("button", { name: "Save control" }));
 

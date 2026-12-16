@@ -316,13 +316,12 @@ export function DashboardControlsManager({
                   label: entry.label,
                 }))}
                 value={draft.field}
-                onValueChange={(value) =>
-                  setDraft({
-                    ...draft,
-                    field: typeof value === "string" ? value : "",
-                    boundInstances: [],
-                  })
-                }
+                onValueChange={(value) => {
+                  if (typeof value !== "string" || value === draft.field) {
+                    return;
+                  }
+                  setDraft({ ...draft, field: value, boundInstances: [] });
+                }}
               >
                 <SelectTrigger
                   id="shared-control-field"
