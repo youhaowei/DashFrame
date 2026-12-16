@@ -9,7 +9,11 @@ import * as setup from "./connector-setup";
 import { getConnectorCatalog } from "./connector-catalog";
 import { queryDataFrame } from "./data-frame-query";
 import { ingestLocalDataFrame } from "./local-ingest";
-import { removeDataFrameEntry, clearAllData } from "./frame-cleanup";
+import {
+  removeDataFrameEntry,
+  clearAllData,
+  clearTableCachedData,
+} from "./frame-cleanup";
 import {
   createDataFetchFunctions,
   insightPresentationSchema,
@@ -101,6 +105,15 @@ export const hostOperations = {
     queryDataFrame,
   ),
   removeDataFrameEntry: operation(id, removeDataFrameEntry),
+  clearTableCachedData: operation(
+    z
+      .object({
+        tableId: z.string().uuid(),
+        expectedDataFrameId: z.string().uuid(),
+      })
+      .strict(),
+    clearTableCachedData,
+  ),
   clearAllData: operation(empty, clearAllData),
   fetchData: operation(
     z

@@ -31,8 +31,9 @@ import { artifactTables } from "./model";
 import {
   byFreshness,
   expireSessionFrames,
-  frameHistory,
-  pruneFrames,
+  ownerFrames,
+  pruneOwnerFrames,
+  retireDetachedFrame,
   SESSION_FRAME_NAME,
 } from "./frameRetention";
 import { LIMIT, canRead } from "./graph";
@@ -41,7 +42,11 @@ import type { Doc } from "./_generated/dataModel";
 import { ConvexError, v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
 import { internal } from "./_generated/api";
-import { reconcileReplacementSensitivity, type Field } from "@dashframe/types";
+import {
+  reconcileReplacementSensitivity,
+  REFETCHABLE_SOURCE_KINDS,
+  type Field,
+} from "@dashframe/types";
 import {
   internalMutation,
   internalQuery,
@@ -49,7 +54,7 @@ import {
   type MutationCtx,
 } from "./_generated/server";
 import { localImportClaimKind, localImportState } from "./schema";
-import { find, rowValue } from "./store";
+import { find, frameOwner, rowValue } from "./store";
 import type {
   ArtifactRow,
   DataSourceRow,
@@ -192,9 +197,9 @@ async function endBulkRun(
  * Bound the frames a data table accumulates across refreshes: keep the frame
  * the table now points at and the one it pointed at before (one-step rollback,
  * and the row that keeps the superseded blob named until cleanup confirms it).
- * `pruneFrames` adds anything another artifact or an open draft still
- * references. A table that accumulated more than LIMIT frames before retention
- * existed is left alone and its refresh still commits.
+ * `pruneOwnerFrames` adds anything another artifact or an open draft still
+ * references. A longer history from before retention existed shrinks by one
+ * batch per refresh.
  */
 async function retainTableFrames(
   ctx: MutationCtx,
@@ -203,12 +208,10 @@ async function retainTableFrames(
   currentFrameId: string,
   previousFrameId: string | null,
 ) {
-  const rows = await frameHistory(ctx, workspaceId, { definitionId });
-  if (!rows) return;
-  await pruneFrames(
+  await pruneOwnerFrames(
     ctx,
     workspaceId,
-    rows,
+    { definitionId },
     (frame) => frame.id === currentFrameId || frame.id === previousFrameId,
   );
 }
@@ -216,7 +219,7 @@ async function retainTableFrames(
  * Bound a saved insight's results the same way: keep the previous current
  * result (one-step rollback) and whatever else is still referenced, and clear
  * the current-result flag on what remains so the frame being published is the
- * only current one. Over-cap history is not pruned; only the flag is cleared.
+ * only current one. A longer history shrinks by one batch per publication.
  */
 async function retainInsightFrames(
   ctx: MutationCtx,
@@ -234,32 +237,22 @@ async function retainInsightFrames(
       revision: frame.revision + 1,
     });
   };
-  const prior = await frameHistory(ctx, workspaceId, { insightId });
-  if (!prior) {
-    // Over-cap history: read only the newest LIMIT frames, where the current
-    // flag lives, so the publication's reads stay bounded whatever the
-    // history holds. A stale flag deeper in legacy history is cosmetic.
-    const newest = await ctx.db
-      .query("dataFrames")
-      .withIndex("by_workspaceId_and_insightId", (q) =>
-        q.eq("workspaceId", workspaceId).eq("insightId", insightId),
-      )
-      .order("desc")
-      .take(LIMIT);
-    for (const frame of newest) if (isCurrent(frame)) await clearCurrent(frame);
-    return;
-  }
+  // The current flag lives on the newest frames. A stale flag deeper in legacy
+  // history is cosmetic.
+  const newest = await ownerFrames(ctx, workspaceId, { insightId })
+    .order("desc")
+    .take(LIMIT);
   const previousFrameId =
-    prior.filter(isCurrent).sort(byFreshness)[0]?.id ??
-    [...prior].sort(byFreshness)[0]?.id;
-  const retained = await pruneFrames(
+    newest.filter(isCurrent).sort(byFreshness)[0]?.id ??
+    [...newest].sort(byFreshness)[0]?.id;
+  const { retired } = await pruneOwnerFrames(
     ctx,
     workspaceId,
-    prior,
+    { insightId },
     (frame) => frame.id === previousFrameId,
   );
-  for (const frame of prior)
-    if (retained.has(frame.id)) await clearCurrent(frame);
+  for (const frame of newest)
+    if (isCurrent(frame) && !retired.has(frame.id)) await clearCurrent(frame);
 }
 export const runtimeReady = internalQuery({
   args: {},
@@ -1215,6 +1208,72 @@ export const removeDataFrame = internalMutation({
       });
     await enqueueCleanup(ctx, args.workspaceId, resources(frame).values());
     await ctx.db.delete(frame._id);
+    return null;
+  },
+});
+/**
+ * Drop one remote table's fetched rows. Only this table is detached, and its
+ * frame goes only when nothing else uses it, so a local import that shares the
+ * frame keeps its only copy. Returns false, changing nothing, when the table
+ * no longer points at the frame the caller saw.
+ */
+export const clearTableCachedData = internalMutation({
+  args: { ...workspace, tableId: v.string(), expectedDataFrameId: v.string() },
+  returns: v.boolean(),
+  handler: async (ctx, { workspaceId, tableId, expectedDataFrameId }) => {
+    const table = await find(ctx, workspaceId, "dataTables", tableId);
+    if (!table) throw new ConvexError("Data table not found");
+    const source = table.dataSourceId
+      ? await find(ctx, workspaceId, "dataSources", table.dataSourceId)
+      : null;
+    if (!REFETCHABLE_SOURCE_KINDS.some((kind) => kind === source?.kind))
+      throw new ConvexError(
+        "Only a table that can be fetched again can clear its cached data",
+      );
+    if (table.dataFrameId !== expectedDataFrameId) return false;
+    await ctx.db.patch(table._id, {
+      dataFrameId: null,
+      lastFetchedAt: null,
+      refreshRevision: crypto.randomUUID(),
+      revision: table.revision + 1,
+      updatedAt: Date.now(),
+    });
+    await retireDetachedFrame(ctx, workspaceId, expectedDataFrameId);
+    return true;
+  },
+});
+const RECLAIM_RETRY_MS = 60 * 60 * 1000;
+/**
+ * Reclaim the frames a deleted source, table, or insight left behind, one
+ * batch per transaction. Frames something else still references stay.
+ */
+export const reclaimOwnerFrames = internalMutation({
+  args: {
+    ...workspace,
+    table: v.union(
+      v.literal("dataSources"),
+      v.literal("dataTables"),
+      v.literal("insights"),
+    ),
+    id: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args): Promise<null> => {
+    const { workspaceId, table, id } = args;
+    // An owner created again under the same id prunes its own history.
+    if (await find(ctx, workspaceId, table, id)) return null;
+    const { rest } = await pruneOwnerFrames(
+      ctx,
+      workspaceId,
+      frameOwner(table, id),
+      () => false,
+    );
+    if (rest !== "none")
+      await ctx.scheduler.runAfter(
+        rest === "more" ? 0 : RECLAIM_RETRY_MS,
+        internal.host.reclaimOwnerFrames,
+        args,
+      );
     return null;
   },
 });

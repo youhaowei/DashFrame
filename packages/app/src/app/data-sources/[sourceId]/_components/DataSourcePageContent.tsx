@@ -24,7 +24,7 @@ import { queryStatus } from "@/data/query-status";
 import { useArtifactList } from "@/data/artifact-lists";
 import { useOpenChartInReport } from "@/hooks/useOpenChartInReport";
 import { useDataFrameData } from "@/hooks/useDataFrameData";
-import { removeDataFrame } from "@/lib/data-access/data-frames";
+import { clearTableCachedData } from "@/lib/data-access/data-frames";
 import {
   getConnectorById,
   useRegistryVersion,
@@ -569,17 +569,18 @@ function useClearTableCache(
   const { confirm } = useConfirmDialogStore();
   const dataFrameId = table?.dataFrameId;
   if (!isRemote || !table || !dataFrameId) return undefined;
-  const { name } = table;
+  const { id, name } = table;
   return () =>
     confirm({
       title: "Clear cached data",
-      description: `Clear the cached rows of "${name}"? DashFrame removes its local copy of this table's data. Refresh the table to fetch it again from ${sourceName || "the source"}; charts on this table show no rows until then.`,
+      description: `Clear the cached rows of "${name}"? DashFrame fetches them again from ${sourceName || "the source"} the next time this table is refreshed or queried.`,
       confirmLabel: "Clear cached data",
       variant: "destructive",
       onConfirm: async () => {
         try {
-          await removeDataFrame(dataFrameId);
-          toast.success(`Cleared cached data of ${name}`);
+          if (await clearTableCachedData(id, dataFrameId))
+            toast.success(`Cleared cached data of ${name}`);
+          else toast.info(`${name} changed, so nothing was cleared`);
         } catch {
           toast.error("Failed to clear cached data");
         }

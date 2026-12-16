@@ -49,7 +49,7 @@ const {
   mockInitialFetch,
   mockStartChart,
   mockNavigate,
-  mockRemoveDataFrame,
+  mockClearTableCachedData,
 } = vi.hoisted(() => ({
   mockUseDataSources: vi.fn(),
   mockUseDataTables: vi.fn(),
@@ -65,7 +65,7 @@ const {
   mockInitialFetch: vi.fn(),
   mockStartChart: vi.fn(),
   mockNavigate: vi.fn(),
-  mockRemoveDataFrame: vi.fn(),
+  mockClearTableCachedData: vi.fn().mockResolvedValue(true),
 }));
 
 vi.mock("convex/react", async (importOriginal) => ({
@@ -139,7 +139,7 @@ vi.mock("@/components/dashboards/ReportPickerDialog", () => ({
 }));
 
 vi.mock("@/lib/data-access/data-frames", () => ({
-  removeDataFrame: mockRemoveDataFrame,
+  clearTableCachedData: mockClearTableCachedData,
 }));
 
 vi.mock("@/hooks/useDataFrameData", () => ({
@@ -602,11 +602,14 @@ describe("DataSourcePageContent — table actions", () => {
       await screen.findByRole("menuitem", { name: /Clear cached data/ }),
     );
     expect(screen.getByRole("alertdialog").textContent).toContain(
-      "fetch it again from Warehouse",
+      "fetches them again from Warehouse",
     );
     await user.click(screen.getByRole("button", { name: "Clear cached data" }));
     await waitFor(() =>
-      expect(mockRemoveDataFrame).toHaveBeenCalledWith(FRAME_ID),
+      expect(mockClearTableCachedData).toHaveBeenCalledWith(
+        ORDERS.id,
+        FRAME_ID,
+      ),
     );
   });
 

@@ -10,6 +10,11 @@ import { clean, stable } from "./values";
  * scanned whole at all (see `Graph.scan`).
  */
 export const LIMIT = 1000;
+/**
+ * How many frames one transaction deletes. Each costs a few index reads, so
+ * this stays well inside Convex's 4,096 per transaction.
+ */
+export const FRAME_BATCH = 250;
 
 /** Index-backed selector for `Graph.scan`: the owner fields the artifact indexes cover. */
 export type Where = {
@@ -184,11 +189,33 @@ export class Graph {
     await this.load("insights", {}, false);
     return this.hiddenSources.has(id);
   }
-  /** Load one index range (or a whole user-authored table) into the graph, once. */
-  private async load(table: ArtifactTable, where: Where, whole: boolean) {
-    const cacheKey = `${table}|${whole}|${stable(where)}`;
+  /**
+   * The oldest `limit` frames of one owner, for a delete and its preview.
+   * Unlike `scan` it never refuses a long history: `persist` schedules the
+   * frames a delete leaves behind.
+   */
+  async oldestFrames(where: Where, limit = FRAME_BATCH) {
+    await this.load("dataFrames", where, false, limit);
+    return this.collect("dataFrames", where, (key) => this.current.get(key));
+  }
+  /** The same selection as `oldestFrames`, as `scanBaseline` reads it. */
+  async oldestFramesBaseline(where: Where) {
+    await this.load("dataFrames", where, false, FRAME_BATCH);
+    return this.collect("dataFrames", where, (key) => this.baselineLoaded(key));
+  }
+  /**
+   * Load one index range (or a whole user-authored table) into the graph, once.
+   * A range over LIMIT is refused, unless the caller asked for its first `first`.
+   */
+  private async load(
+    table: ArtifactTable,
+    where: Where,
+    whole: boolean,
+    first?: number,
+  ) {
+    const cacheKey = `${table}|${whole}|${stable(where)}|${first ?? ""}`;
     if (this.scanned.has(cacheKey)) return;
-    const docs = await this.select(table, where, whole);
+    const docs = await this.select(table, where, whole, first ?? LIMIT + 1);
     if (docs.length > LIMIT) throw new ConvexError(capMessage(table));
     for (const doc of docs) {
       if (!canRead(doc, this.owner)) {
@@ -221,7 +248,12 @@ export class Graph {
     }
     return out;
   }
-  private select(table: ArtifactTable, where: Where, whole: boolean) {
+  private select(
+    table: ArtifactTable,
+    where: Where,
+    whole: boolean,
+    take: number,
+  ) {
     const q = this.ctx.db.query(table),
       ws = this.workspaceId;
     if (where.dataSourceId !== undefined)
@@ -229,31 +261,31 @@ export class Graph {
         .withIndex("by_workspaceId_and_dataSourceId", (q) =>
           q.eq("workspaceId", ws).eq("dataSourceId", where.dataSourceId),
         )
-        .take(LIMIT + 1);
+        .take(take);
     if (where.insightId !== undefined)
       return q
         .withIndex("by_workspaceId_and_insightId", (q) =>
           q.eq("workspaceId", ws).eq("insightId", where.insightId),
         )
-        .take(LIMIT + 1);
+        .take(take);
     if (where.sourceId !== undefined)
       return q
         .withIndex("by_workspaceId_and_sourceId", (q) =>
           q.eq("workspaceId", ws).eq("sourceId", where.sourceId),
         )
-        .take(LIMIT + 1);
+        .take(take);
     if (where.definitionId !== undefined)
       return q
         .withIndex("by_workspaceId_and_definitionId", (q) =>
           q.eq("workspaceId", ws).eq("definitionId", where.definitionId),
         )
-        .take(LIMIT + 1);
+        .take(take);
     if (where.dataFrameId !== undefined)
       return q
         .withIndex("by_workspaceId_and_dataFrameId", (q) =>
           q.eq("workspaceId", ws).eq("dataFrameId", where.dataFrameId),
         )
-        .take(LIMIT + 1);
+        .take(take);
     if (where.parentArtifactId !== undefined)
       return q
         .withIndex("by_workspaceId_and_parentArtifactId", (q) =>
@@ -261,14 +293,14 @@ export class Graph {
             .eq("workspaceId", ws)
             .eq("parentArtifactId", where.parentArtifactId),
         )
-        .take(LIMIT + 1);
+        .take(take);
     if (table === "dataFrames" && !whole)
       throw new Error(
         "Data frames are never scanned whole; select them through an index",
       );
     return q
       .withIndex("by_workspaceId_and_id", (q) => q.eq("workspaceId", ws))
-      .take(LIMIT + 1);
+      .take(take);
   }
 
   /** Snapshot the working state so `changesSince` can attribute later edits. */

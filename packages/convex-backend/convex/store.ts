@@ -17,7 +17,13 @@ import {
   type Change,
   type Overlay,
 } from "./graph";
-import { frameHistory, pruneFrames } from "./frameRetention";
+import {
+  frameHistory,
+  ownerFrames,
+  pruneFrames,
+  type FrameOwner,
+} from "./frameRetention";
+import { internal } from "./_generated/api";
 export { LIMIT, rowValue };
 import { clean } from "./values";
 import { deploymentMode } from "./admissionConfig";
@@ -89,7 +95,7 @@ export async function persist(
   ctx: MutationCtx,
   workspaceId: string,
   graph: Graph,
-) {
+): Promise<ArtifactTable[]> {
   const diff = await graph.changes();
   const retiring: ArtifactRow[] = [];
   for (const change of diff) {
@@ -115,6 +121,9 @@ export async function persist(
     retiring.push(...marks.map(rowValue));
   }
   await writeChanges(ctx, workspaceId, diff);
+  for (const { table, id, value } of diff)
+    if (!value && isFrameOwner(table))
+      await reclaimDeletedOwner(ctx, workspaceId, table, id);
   // See references written by this very batch. All writes and cleanup jobs
   // roll back together if retirement fails.
   const tables = new Set(diff.map((c) => c.table));
@@ -123,6 +132,34 @@ export async function persist(
     tables.add("insights");
   }
   return [...tables];
+}
+
+const frameOwners = {
+  dataSources: (id: string): FrameOwner => ({ sourceId: id }),
+  dataTables: (id: string): FrameOwner => ({ definitionId: id }),
+  insights: (id: string): FrameOwner => ({ insightId: id }),
+};
+export type FrameOwnerTable = keyof typeof frameOwners;
+export const frameOwner = (table: FrameOwnerTable, id: string) =>
+  frameOwners[table](id);
+const isFrameOwner = (table: ArtifactTable): table is FrameOwnerTable =>
+  Object.hasOwn(frameOwners, table);
+/**
+ * A delete takes one batch of its frames with it. Nothing else reaches the
+ * frames of an owner that is gone, so schedule the rest in this transaction.
+ */
+async function reclaimDeletedOwner(
+  ctx: MutationCtx,
+  workspaceId: string,
+  table: FrameOwnerTable,
+  id: string,
+) {
+  if (await ownerFrames(ctx, workspaceId, frameOwner(table, id)).first())
+    await ctx.scheduler.runAfter(0, internal.host.reclaimOwnerFrames, {
+      workspaceId,
+      table,
+      id,
+    });
 }
 
 // Only pass version-checked discards or marks selected by the report index.

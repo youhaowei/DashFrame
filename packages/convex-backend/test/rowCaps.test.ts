@@ -8,7 +8,7 @@ import {
   scanWorkspaceReferenceRows,
   WORKSPACE_REFERENCE_TABLES,
 } from "../convex/cleanup";
-import { externallyReferencedFrameIds } from "../convex/frameRetention";
+import { referencedFrameIds } from "../convex/frameRetention";
 import {
   RESOURCE_REFERENCE_SCAN_CAP_CODE,
   resourceReferenceScanCapPayload,
@@ -190,18 +190,20 @@ it("protects late log entries and invalidates a scan on a concurrent reference w
   };
   expect(
     resourceReferenceScanCapPayload(
-      await thrown(t.run((ctx) => externallyReferencedFrameIds(ctx, "w", []))),
+      await thrown(t.run((ctx) => referencedFrameIds(ctx, "w"))),
     ),
   ).toEqual(capPayload);
 }, 15_000);
 
-it("keeps both reference consumers on the shared eleven-table scan", async () => {
+it("scans every reference table but the frames themselves before pruning", async () => {
   const scannedTables = await t.run(async (ctx) =>
     (await scanWorkspaceReferenceRows(ctx, "w")).map(({ table }) => table),
   );
 
-  expect(scannedTables).toEqual(WORKSPACE_REFERENCE_TABLES);
-  expect(scannedTables).toHaveLength(11);
+  expect(scannedTables).toEqual(
+    WORKSPACE_REFERENCE_TABLES.filter((table) => table !== "dataFrames"),
+  );
+  expect(scannedTables).toHaveLength(10);
 });
 
 // The command engine loads rows on demand, so frame history the workspace has

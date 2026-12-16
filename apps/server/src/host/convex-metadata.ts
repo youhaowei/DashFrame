@@ -161,6 +161,11 @@ export function createHostMetadata(
     removeDataFrame: async (id) => {
       await client.mutation(internal.host.removeDataFrame, { workspaceId, id });
     },
+    clearTableCachedData: (input) =>
+      client.mutation(internal.host.clearTableCachedData, {
+        workspaceId,
+        ...input,
+      }),
     clearAllData: () =>
       untilComplete(() =>
         client.mutation(internal.host.clearAllData, { workspaceId }),

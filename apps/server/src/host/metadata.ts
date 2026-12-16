@@ -180,6 +180,11 @@ export interface HostMetadata {
   /** Every frame in the workspace, collected across pages. */
   listDataFrames(): Promise<DataFrameRow[]>;
   removeDataFrame(id: string): Promise<void>;
+  /** False when the table no longer points at `expectedDataFrameId`. */
+  clearTableCachedData(input: {
+    tableId: string;
+    expectedDataFrameId: string;
+  }): Promise<boolean>;
   /**
    * Resolves once the workspace is empty. The backend clears in batches and
    * schedules the rest itself; this call waits on each batch until none is

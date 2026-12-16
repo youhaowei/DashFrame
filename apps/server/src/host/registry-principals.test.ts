@@ -19,6 +19,7 @@ const cases = {
       "API clients may read bounded pages of project-owned frames.",
   },
   removeDataFrameEntry: { input: { id } },
+  clearTableCachedData: { input: { tableId: id, expectedDataFrameId: id } },
   clearAllData: { input: {} },
   fetchData: {
     input: { insight: { baseTableId: id, selectedFields: [], metrics: [] } },

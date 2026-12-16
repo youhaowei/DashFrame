@@ -32,7 +32,7 @@ import {
   runtimeControlsSchema,
   reportingSchema,
 } from "./insightCodec";
-import type { Graph } from "./graph";
+import { FRAME_BATCH, type Graph, type Where } from "./graph";
 function str(value: Json | undefined, label: string): string {
   if (typeof value !== "string" || !value)
     throw new Error(`${label} must be a non-empty string`);
@@ -1680,16 +1680,18 @@ async function removeNode(
   // Frames are reached only through their owner indexes, never by scanning the
   // table: a frame belongs to an insight (insightId), a data source (sourceId),
   // or a data table (definitionId), or is pointed at by a table (dataFrameId).
+  // Histories past one batch are reclaimed after the delete commits.
   const frames = new Map<string, ArtifactRow>();
-  const collect = (rows: ArtifactRow[]) => {
-    for (const frame of rows) frames.set(frame.id, frame);
+  const collect = async (where: Where) => {
+    const room = FRAME_BATCH - frames.size;
+    if (room <= 0) return;
+    for (const frame of await graph.oldestFrames(where, room))
+      frames.set(frame.id, frame);
   };
-  if (table === "insights")
-    collect(await graph.scan("dataFrames", { insightId: id }));
-  if (table === "dataSources")
-    collect(await graph.scan("dataFrames", { sourceId: id }));
+  if (table === "insights") await collect({ insightId: id });
+  if (table === "dataSources") await collect({ sourceId: id });
   for (const key of deletedTables) {
-    collect(await graph.scan("dataFrames", { definitionId: key }));
+    await collect({ definitionId: key });
     const linked = (await graph.get("dataTables", key)).dataFrameId;
     if (linked) {
       const frame = await graph.find("dataFrames", linked);

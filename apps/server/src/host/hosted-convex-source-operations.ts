@@ -22,6 +22,7 @@ export type HostedSourceMetadata = HostedLifecycleMetadata &
     | "replaceDataSourceConfig"
     | "prepareRemoteDataTable"
     | "removeDataFrame"
+    | "clearTableCachedData"
     | "clearAllData"
   >;
 
@@ -80,6 +81,11 @@ export function createHostedSourceMetadata(
         id,
       });
     },
+    clearTableCachedData: async (input) =>
+      (await client()).mutation(
+        api.hostedSourceOperations.clearTableCachedData,
+        input,
+      ),
     clearAllData: () =>
       untilComplete(async () =>
         (await client()).mutation(api.hostedSourceOperations.clearAllData, {}),

@@ -7,6 +7,7 @@ export type HostOperationName =
   | "ingestLocalDataFrame"
   | "queryDataFrame"
   | "removeDataFrameEntry"
+  | "clearTableCachedData"
   | "clearAllData"
   | "getOrCreateDataSource"
   | "fetchData"

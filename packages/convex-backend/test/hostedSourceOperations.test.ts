@@ -371,6 +371,11 @@ it("denies every source operation to a service caller without modifying metadata
       client.mutation(api.hostedSourceOperations.removeDataFrame, {
         id: frameId,
       }),
+    () =>
+      client.mutation(api.hostedSourceOperations.clearTableCachedData, {
+        tableId,
+        expectedDataFrameId: frameId,
+      }),
     () => client.mutation(api.hostedSourceOperations.clearAllData, {}),
   ])
     await expect(invoke()).rejects.toThrow("User permission required");
