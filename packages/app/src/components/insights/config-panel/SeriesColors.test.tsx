@@ -88,7 +88,7 @@ it("previews custom color drags across rerenders and commits only a native chang
   expect(onChange.mock.calls).toEqual([["B", "#abcdef"]]);
 });
 
-it("reorders visible series without losing filtered categories and resets independently of colors", async () => {
+it("reorders visible series, including (Empty), without losing filtered categories and resets independently of colors", async () => {
   const sortableList = vi.spyOn(ui, "SortableList");
   const connector = connectorFor(["", "A", "B"]);
   const onOrderChange = vi.fn();
@@ -108,15 +108,18 @@ it("reorders visible series without losing filtered categories and resets indepe
   const reorder = (order: string[]) => {
     const props = sortableList.mock.calls.at(-1)![0];
     act(() =>
-      props.onReorder(order.map((id) => props.items.find((i) => i.id === id)!)),
+      props.onReorder(
+        order.map((value) => props.items.find((i) => i.value === value)!),
+      ),
     );
   };
   const view = render(panel(["B", "missing"]));
   await view.findByRole("button", { name: "Color for B" });
+  // SortableList drops the drag overlay for a falsy id, so "" needs a prefix.
   expect(sortableList.mock.calls.at(-1)![0].items.map((i) => i.id)).toEqual([
-    "B",
-    "",
-    "A",
+    "series:B",
+    "series:",
+    "series:A",
   ]);
   reorder(["", "B", "A"]);
   expect(onOrderChange).toHaveBeenLastCalledWith(["", "missing", "B", "A"]);

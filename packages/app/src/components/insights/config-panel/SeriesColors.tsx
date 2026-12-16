@@ -249,6 +249,7 @@ function SeriesColorPicker({
 }
 
 interface SeriesRow extends SortableListItem {
+  value: string;
   label: string;
   paletteIndex: number;
 }
@@ -358,7 +359,12 @@ export function SeriesColors({
     (row) => row.value,
   )
     .slice(0, limit)
-    .map((row) => ({ ...row, id: row.value, disabled: !categorical }));
+    // Prefix drag ids: SortableList treats an empty id ("(Empty)") as no drag.
+    .map((row) => ({
+      ...row,
+      id: `series:${row.value}`,
+      disabled: !categorical,
+    }));
   return (
     <div className="mt-3 space-y-1.5">
       <div className="flex h-6 items-center justify-between gap-1 text-neutral-fg-subtle">
@@ -382,20 +388,24 @@ export function SeriesColors({
           onOrderChange(
             reorderVisible(
               seriesOrder,
-              visible.map((row) => row.id),
-              rows.map((row) => row.id),
+              visible.map((row) => row.value),
+              rows.map((row) => row.value),
             ),
           )
         }
-        renderItem={({ id, label, paletteIndex }, _index, { dragHandle }) => (
+        renderItem={(
+          { value, label, paletteIndex },
+          _index,
+          { dragHandle },
+        ) => (
           <WorkbenchChip
             dragHandle={dragHandle}
             icon={
               <SeriesColorPicker
                 label={label}
-                color={entries?.find((item) => item.value === id)?.color}
+                color={entries?.find((item) => item.value === value)?.color}
                 index={paletteIndex}
-                onChange={(color) => onChange(id, color)}
+                onChange={(color) => onChange(value, color)}
               />
             }
             content={

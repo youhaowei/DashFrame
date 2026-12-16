@@ -360,6 +360,11 @@ export function VisualizationConfigPanel({
     // the saved series colors.
     const colorReplaced =
       !!drawnColor && drawnColor(effectiveVisualization) !== colorEncoding;
+    // After a reset the encoding returns before the new frame does; querying
+    // the stale frame for the saved column would fail.
+    const seriesColumnReady = availableColumns.some(
+      (column) => column.name === seriesColumn,
+    );
     encodingContent = (
       <>
         <SavedEncodings
@@ -379,25 +384,29 @@ export function VisualizationConfigPanel({
             choices to edit them.
           </p>
         )}
-        {frameId && colorEncoding && seriesColumn && !colorReplaced && (
-          <SeriesColors
-            key={frameId + colorEncoding}
-            frameId={frameId}
-            column={seriesColumn}
-            entries={effectiveVisualization.encoding?.seriesColors}
-            seriesOrder={effectiveVisualization.encoding?.seriesOrder}
-            onOrderChange={(order) =>
-              changeEncoding("color", colorEncoding, { order }).catch(
-                handleEncodingUpdateError,
-              )
-            }
-            onChange={(value, color) =>
-              changeEncoding("color", colorEncoding, { value, color }).catch(
-                handleEncodingUpdateError,
-              )
-            }
-          />
-        )}
+        {frameId &&
+          colorEncoding &&
+          seriesColumn &&
+          !colorReplaced &&
+          seriesColumnReady && (
+            <SeriesColors
+              key={frameId + colorEncoding}
+              frameId={frameId}
+              column={seriesColumn}
+              entries={effectiveVisualization.encoding?.seriesColors}
+              seriesOrder={effectiveVisualization.encoding?.seriesOrder}
+              onOrderChange={(order) =>
+                changeEncoding("color", colorEncoding, { order }).catch(
+                  handleEncodingUpdateError,
+                )
+              }
+              onChange={(value, color) =>
+                changeEncoding("color", colorEncoding, { value, color }).catch(
+                  handleEncodingUpdateError,
+                )
+              }
+            />
+          )}
       </>
     );
   } else if (activeVisualization) {
