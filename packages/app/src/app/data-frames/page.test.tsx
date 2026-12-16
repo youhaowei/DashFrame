@@ -223,6 +223,12 @@ describe("DataFramesPage", () => {
       "Deleted insight",
       "Insight · Orders",
     ]);
+    // The narrow-screen copy must stay readable by screen readers.
+    const folded = [
+      ...document.querySelectorAll('[data-slot="frame-source-folded"]'),
+    ];
+    expect(folded.map((el) => el.textContent)).toEqual(provenanceLines());
+    for (const el of folded) expect(el.getAttribute("aria-hidden")).toBeNull();
   });
 
   it("labels an insight's earlier result as such, not with its current definition", () => {

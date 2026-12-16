@@ -16,7 +16,6 @@ import {
   type DataFrameEntry,
 } from "@/lib/data-access/data-frames";
 import {
-  formatAbsoluteDate,
   formatAbsoluteDateTime,
   formatRecentTime,
 } from "@/lib/format-relative-time";
@@ -348,7 +347,7 @@ export default function DataFramesPage() {
             ),
           ));
     const refreshedAt = entry.lastRefreshedAt;
-    const updatedTitle = `Created ${formatAbsoluteDate(entry.createdAt)}${
+    const updatedTitle = `Created ${formatAbsoluteDateTime(entry.createdAt)}${
       refreshedAt ? ` · refreshed ${formatAbsoluteDateTime(refreshedAt)}` : ""
     }`;
 
@@ -380,7 +379,7 @@ export default function DataFramesPage() {
               </div>
               {/* Narrow windows fold the Source column under the name. */}
               <div
-                aria-hidden
+                data-slot="frame-source-folded"
                 className="truncate text-xs text-neutral-fg-subtle sm:hidden"
                 title={source}
               >
