@@ -10,7 +10,6 @@
 
 import { Route as rootRouteImport } from './../../../packages/app/src/routes/__root'
 import { Route as SettingsRouteImport } from './../../../packages/app/src/routes/settings'
-import { Route as DataFramesRouteImport } from './../../../packages/app/src/routes/data-frames'
 import { Route as IndexRouteImport } from './../../../packages/app/src/routes/index'
 import { Route as DraftsIndexRouteImport } from './../../../packages/app/src/routes/drafts/index'
 import { Route as DataSourcesIndexRouteImport } from './../../../packages/app/src/routes/data-sources/index'
@@ -23,11 +22,6 @@ import { Route as DashboardsDashboardIdJoinInsightIdTableIdRouteImport } from '.
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DataFramesRoute = DataFramesRouteImport.update({
-  id: '/data-frames',
-  path: '/data-frames',
   getParentRoute: () => rootRouteImport,
 } as any)
 const IndexRoute = IndexRouteImport.update({
@@ -74,7 +68,6 @@ const DashboardsDashboardIdJoinInsightIdTableIdRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/data-frames': typeof DataFramesRoute
   '/settings': typeof SettingsRoute
   '/dashboards/$dashboardId': typeof DashboardsDashboardIdRoute
   '/data-sources/$sourceId': typeof DataSourcesSourceIdRoute
@@ -86,7 +79,6 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/data-frames': typeof DataFramesRoute
   '/settings': typeof SettingsRoute
   '/dashboards/$dashboardId': typeof DashboardsDashboardIdRoute
   '/data-sources/$sourceId': typeof DataSourcesSourceIdRoute
@@ -99,7 +91,6 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/data-frames': typeof DataFramesRoute
   '/settings': typeof SettingsRoute
   '/dashboards/$dashboardId': typeof DashboardsDashboardIdRoute
   '/data-sources/$sourceId': typeof DataSourcesSourceIdRoute
@@ -113,7 +104,6 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/data-frames'
     | '/settings'
     | '/dashboards/$dashboardId'
     | '/data-sources/$sourceId'
@@ -125,7 +115,6 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/data-frames'
     | '/settings'
     | '/dashboards/$dashboardId'
     | '/data-sources/$sourceId'
@@ -137,7 +126,6 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
-    | '/data-frames'
     | '/settings'
     | '/dashboards/$dashboardId'
     | '/data-sources/$sourceId'
@@ -150,7 +138,6 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  DataFramesRoute: typeof DataFramesRoute
   SettingsRoute: typeof SettingsRoute
   DashboardsDashboardIdRoute: typeof DashboardsDashboardIdRoute
   DataSourcesSourceIdRoute: typeof DataSourcesSourceIdRoute
@@ -168,13 +155,6 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof SettingsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/data-frames': {
-      id: '/data-frames'
-      path: '/data-frames'
-      fullPath: '/data-frames'
-      preLoaderRoute: typeof DataFramesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/': {
@@ -238,7 +218,6 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  DataFramesRoute: DataFramesRoute,
   SettingsRoute: SettingsRoute,
   DashboardsDashboardIdRoute: DashboardsDashboardIdRoute,
   DataSourcesSourceIdRoute: DataSourcesSourceIdRoute,

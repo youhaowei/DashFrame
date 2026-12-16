@@ -50,6 +50,11 @@ export interface TablePreviewProps {
   onSelectField: (fieldId: string) => void;
   /** Whether the table's data has been stored yet (it has a data frame). */
   hasFrame: boolean;
+  /**
+   * Whether Refresh can fetch the rows again (a remote table). Without a
+   * frame such a table has nothing cached rather than something preparing.
+   */
+  canRefresh?: boolean;
   preview: {
     data: DataFrameData | null;
     isLoading: boolean;
@@ -78,6 +83,7 @@ export function TablePreview({
   selectedFieldId,
   onSelectField,
   hasFrame,
+  canRefresh = false,
   preview,
 }: TablePreviewProps) {
   const matchingFields = fields.filter((field) =>
@@ -90,6 +96,19 @@ export function TablePreview({
       <CenteredStatus>
         <p className="text-sm text-neutral-fg-subtle">
           No columns match &ldquo;{columnQuery.trim()}&rdquo;.
+        </p>
+      </CenteredStatus>
+    );
+  }
+
+  // A remote table with no stored rows was never fetched or had its cache
+  // cleared; Refresh, beside the title, fetches them.
+  if (!hasFrame && canRefresh) {
+    return (
+      <CenteredStatus>
+        <p className="text-sm font-medium text-neutral-fg">No cached data</p>
+        <p className="text-sm text-neutral-fg-subtle">
+          Refresh to fetch this table&apos;s rows from its source.
         </p>
       </CenteredStatus>
     );

@@ -20,8 +20,8 @@ export function byFreshness(a: FrameDoc, b: FrameDoc): number {
 /**
  * Every frame one owner holds, through the owner's index. `null` when the
  * history exceeds the remaining scan budget. Keep an incomplete history
- * intact so the write can still commit. Frames can still be deleted from
- * the Data Frames page.
+ * intact so the write can still commit. A remote table's frame can still be
+ * cleared from its data source page.
  */
 export async function frameHistory(
   ctx: QueryCtx,

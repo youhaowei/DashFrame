@@ -346,7 +346,7 @@ export function canRead(row: ArtifactRow, owner?: string) {
 
 export function capMessage(table: ArtifactTable): string {
   return table === "dataFrames"
-    ? `Workspace exceeds ${LIMIT} dataFrames; delete frames from the Data Frames page`
+    ? `Workspace exceeds ${LIMIT} cached results; clear cached data on remote tables, or delete tables and insights you no longer use`
     : `Workspace exceeds ${LIMIT} ${table}; pagination required`;
 }
 function matches(row: ArtifactRow, where: Where): boolean {

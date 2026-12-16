@@ -833,42 +833,6 @@ export const reviseDraft = mutation({
   },
 });
 
-export const updateDataFrameEntry = mutation({
-  args: { id: v.string(), updates: object },
-  returns: v.object({ ok: v.literal(true) }),
-  handler: async (ctx, args) => {
-    const who = await principal(ctx);
-    user(who);
-    const row = await find(ctx, who.workspaceId, "dataFrames", args.id);
-    if (!row) throw new Error("Data frame not found");
-    const allowed = new Set(["name", "insightId"]);
-    if (Object.keys(args.updates).some((k) => !allowed.has(k)))
-      throw new Error(
-        "Server frames are immutable; only name and insight association may be updated",
-      );
-    if (
-      args.updates.name !== undefined &&
-      typeof args.updates.name !== "string"
-    )
-      throw new Error("Invalid frame name");
-    if (
-      args.updates.insightId !== undefined &&
-      typeof args.updates.insightId !== "string"
-    )
-      throw new Error("Invalid insight ID");
-    if (
-      typeof args.updates.insightId === "string" &&
-      !(await openGraph(ctx, who).has("insights", args.updates.insightId))
-    )
-      throw new Error("Insight not found");
-    await ctx.db.patch(row._id, {
-      ...args.updates,
-      revision: row.revision + 1,
-      updatedAt: Date.now(),
-    });
-    return { ok: true as const };
-  },
-});
 export const projectInfo = query({
   args: {},
   returns: v.object({

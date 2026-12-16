@@ -113,7 +113,7 @@ export default defineConfig(({ mode }) => {
     );
   }
   // Keys come from lib/dev-proxy.ts — `/data` must not prefix-match the
-  // `/data-sources` and `/data-frames` SPA routes. See that module.
+  // `/data-sources` SPA route. See that module.
   const proxy = hostUrl ? createDevProxy(hostUrl) : undefined;
 
   return {
