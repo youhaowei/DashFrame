@@ -1,4 +1,4 @@
-import { Button, cn } from "@wystack/ui-react";
+import { Button, Textarea, cn } from "@wystack/ui-react";
 import { CheckIcon, CloseIcon } from "@wystack/ui-react/icons";
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
@@ -44,12 +44,12 @@ export function MarkdownWidget({
   if (isEditing) {
     return (
       <div className={cn("flex h-full flex-col gap-2 p-3", className)}>
-        <textarea
+        <Textarea
           value={value}
           onChange={(e) => setValue(e.target.value)}
           disabled={isSaving}
           aria-label="Note text (Markdown)"
-          className="flex min-h-20 w-full flex-1 resize-none rounded-md bg-neutral-bg px-3 py-2 text-sm leading-relaxed shadow-inner ring-[0.5px] ring-neutral-border placeholder:text-neutral-fg-subtle focus-visible:ring-1 focus-visible:ring-neutral-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+          className="min-h-20 flex-1 resize-none border-0 text-sm leading-relaxed shadow-inner ring-[0.5px] ring-neutral-border ring-offset-0 focus-visible:ring-1 focus-visible:ring-offset-0 md:text-sm"
           placeholder="Write a note… Markdown works: **bold**, - lists, > quotes"
           autoFocus
         />

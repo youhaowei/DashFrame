@@ -181,7 +181,7 @@ describe("DataSourcesPage query states", () => {
     await user.click(screen.getByRole("button", { name: "More options" }));
     await user.click(await screen.findByRole("menuitem", { name: /delete/i }));
 
-    const dialog = await screen.findByRole("dialog", {
+    const dialog = await screen.findByRole("alertdialog", {
       name: "Delete data source",
     });
     expect(dialog.textContent).toContain(

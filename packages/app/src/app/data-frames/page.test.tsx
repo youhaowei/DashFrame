@@ -418,7 +418,7 @@ describe("DataFramesPage", () => {
     await openFrameMenu(user);
     await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
 
-    expect(screen.getByRole("dialog").textContent).toContain(
+    expect(screen.getByRole("alertdialog").textContent).toContain(
       'Are you sure you want to delete "Sales data"? Data tables that reference it may remain and stop working; dependent insights and visualizations may also stop working. This action cannot be undone.',
     );
     await user.click(screen.getByRole("button", { name: "Cancel" }));

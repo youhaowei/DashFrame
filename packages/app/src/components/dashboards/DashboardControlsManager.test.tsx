@@ -116,19 +116,15 @@ describe("DashboardControlsManager", () => {
     render(<Manager controls={[existing]} onSave={onSave} />);
     await user.click(screen.getByRole("button", { name: "Shared controls" }));
     await user.click(screen.getByRole("button", { name: "Add control" }));
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Filter" }),
-      "revenue",
-    );
+    await user.click(screen.getByRole("combobox", { name: "Filter" }));
+    await user.click(await screen.findByRole("option", { name: "Revenue" }));
     await user.type(screen.getByLabelText("Label"), "Minimum revenue");
     await user.type(screen.getByLabelText("Default value"), "1000");
     expect(
-      (
-        screen.getByRole("checkbox", {
-          name: "Revenue by month",
-        }) as HTMLInputElement
-      ).checked,
-    ).toBe(false);
+      screen
+        .getByRole("checkbox", { name: "Revenue by month" })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
     await user.click(
       screen.getByRole("checkbox", { name: "Revenue by month" }),
     );
@@ -183,10 +179,8 @@ describe("DashboardControlsManager", () => {
     );
     await user.click(screen.getByRole("button", { name: "Shared controls" }));
     await user.click(screen.getByRole("button", { name: "Add control" }));
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Filter" }),
-      "revenue",
-    );
+    await user.click(screen.getByRole("combobox", { name: "Filter" }));
+    await user.click(await screen.findByRole("option", { name: "Revenue" }));
     await user.click(screen.getByRole("button", { name: "Save control" }));
     expect((await screen.findByRole("alert")).textContent).toContain(
       "write failed",

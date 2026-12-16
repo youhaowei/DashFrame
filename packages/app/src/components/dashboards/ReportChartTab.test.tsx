@@ -384,7 +384,7 @@ describe("ReportChartTab — a saved chart", () => {
     render(savedChart([usedBy("report-1"), usedBy("report-2"), REPORT]));
 
     await openDelete(user);
-    expect(screen.getByRole("dialog").textContent).toContain(
+    expect(screen.getByRole("alertdialog").textContent).toContain(
       'Are you sure you want to delete "Revenue by region"? It will be removed from 2 reports, including this one. Its insight will be deleted with it, unless something else starts using it first. This action cannot be undone.',
     );
     await user.click(screen.getByRole("button", { name: "Cancel" }));
@@ -412,7 +412,7 @@ describe("ReportChartTab — a saved chart", () => {
     const view = render(savedChart([usedBy("report-1")]));
 
     await openDelete(user);
-    expect(screen.getByRole("dialog").textContent).toContain(
+    expect(screen.getByRole("alertdialog").textContent).toContain(
       "It will be removed from this report.",
     );
     // The chart is placed on another report while the dialog is open.
@@ -420,7 +420,7 @@ describe("ReportChartTab — a saved chart", () => {
     await user.click(screen.getByRole("button", { name: "Delete" }));
 
     await waitFor(() =>
-      expect(screen.getByRole("dialog").textContent).toContain(
+      expect(screen.getByRole("alertdialog").textContent).toContain(
         'Where this chart is used changed while you were deciding. Are you sure you want to delete "Revenue by region"? It will be removed from 2 reports, including this one.',
       ),
     );

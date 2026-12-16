@@ -585,7 +585,7 @@ describe("DataSourcePageContent — table actions", () => {
     await user.click(
       await screen.findByRole("menuitem", { name: /Delete table/ }),
     );
-    expect(screen.getByRole("dialog").textContent).toContain(
+    expect(screen.getByRole("alertdialog").textContent).toContain(
       'Are you sure you want to delete "Orders"?',
     );
     await user.click(screen.getByRole("button", { name: "Cancel" }));
