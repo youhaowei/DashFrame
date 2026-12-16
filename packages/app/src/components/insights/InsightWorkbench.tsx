@@ -728,6 +728,15 @@ export function InsightWorkbench({
             modelResolvedFields,
             activeVisualization?.visualizationType,
           )}
+          drawnColor={(visualization) =>
+            reportEncoding(
+              visualization.encoding ?? {},
+              insight,
+              viewerRuntime,
+              modelResolvedFields,
+              visualization.visualizationType,
+            ).color
+          }
           dataTable={authoringTable}
           availableFields={encodingAvailableFields}
           metricLabelFields={modelResolvedFields}

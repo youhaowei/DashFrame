@@ -35,6 +35,7 @@ vi.mock("@/components/visualizations/AxisSelectField", () => ({
   ),
 }));
 
+import { ChartEngineProvider } from "@/components/providers/ChartEngineProvider";
 import { VisualizationConfigPanel } from "./VisualizationConfigPanel";
 
 const visualizationId = "11111111-1111-4111-8111-111111111111" as UUID;
@@ -273,5 +274,50 @@ describe("VisualizationConfigPanel", () => {
         updates: { visualizationType: "line" },
       }),
     );
+  });
+
+  it.each([
+    ["queries the saved color column the chart draws", true],
+    [
+      "skips series colors when a viewer's field choice replaced the color",
+      false,
+    ],
+  ])("%s", async (_name, drawn) => {
+    const connector = {
+      query: vi.fn().mockResolvedValue({ toArray: () => [{ val: "EMEA" }] }),
+    };
+    const color = fieldEncoding(dimensionId);
+    render(
+      <ChartEngineProvider connector={connector}>
+        <VisualizationConfigPanel
+          frameId="frame"
+          activeChartType="barY"
+          availableChartTypes={new Set(["barY"])}
+          activeVisualization={{
+            ...visualization,
+            encoding: { ...visualization.encoding, color },
+          }}
+          drawnColor={() => (drawn ? color : fieldEncoding(fieldId))}
+          compiledInsight={compiledInsight}
+          dataTable={table}
+          availableFields={[field]}
+          availableColumns={[{ name: fieldAlias, type: "number" }]}
+          columnDisplayNames={{ [fieldAlias]: "Revenue" }}
+          columnAnalysis={analysis}
+          updateVisualization={vi.fn()}
+        />
+      </ChartEngineProvider>,
+    );
+    if (drawn) {
+      await screen.findByRole("button", { name: "Color for EMEA" });
+      expect(connector.query.mock.calls[0]?.[0].sql).toContain(
+        `"${dimensionAlias}"`,
+      );
+    } else {
+      expect(
+        screen.getByText(/Series colors follow the saved Color field/),
+      ).toBeTruthy();
+      expect(connector.query).not.toHaveBeenCalled();
+    }
   });
 });
