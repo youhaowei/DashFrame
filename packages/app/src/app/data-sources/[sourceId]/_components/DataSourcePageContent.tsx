@@ -24,6 +24,7 @@ import { queryStatus } from "@/data/query-status";
 import { useArtifactList } from "@/data/artifact-lists";
 import { useOpenChartInReport } from "@/hooks/useOpenChartInReport";
 import { useDataFrameData } from "@/hooks/useDataFrameData";
+import { clearTableCachedData } from "@/lib/data-access/data-frames";
 import {
   getConnectorById,
   useRegistryVersion,
@@ -59,6 +60,7 @@ import {
 import {
   DashboardIcon,
   DeleteIcon,
+  ResetIcon,
   ListIcon,
   MoreIcon,
   PlusIcon,
@@ -361,6 +363,12 @@ export default function DataSourcePageContent({
     });
   };
 
+  const clearCache = useClearTableCache(
+    selectedTable,
+    isRemoteSource,
+    dataSource?.name,
+  );
+
   const openDataSources = () => navigate({ to: "/data-sources" } as never);
   const tablesStatus = tablesStatusOf(isLoadingDataTables, isDataTablesError);
 
@@ -405,6 +413,7 @@ export default function DataSourcePageContent({
           selectedFieldId={selectedField?.id ?? null}
           onSelectField={selectField}
           hasFrame={selectedTable.dataFrameId !== undefined}
+          canRefresh={isRemoteSource}
           preview={preview}
         />
       </div>
@@ -493,6 +502,7 @@ export default function DataSourcePageContent({
               onSignInExpired={() => setIsSignInOpen(true)}
               isStartingReport={isStartingReport}
               onStartReport={() => setIsReportPickerOpen(true)}
+              onClearCache={clearCache}
               onDelete={handleDeleteTable}
             />
           )}
@@ -545,6 +555,38 @@ export default function DataSourcePageContent({
 }
 
 type TablesStatus = "loading" | "error" | "ready";
+
+/**
+ * Clears a remote table's fetched rows after confirmation, or `undefined`
+ * when there is nothing to clear. Only a remote table can fetch its rows
+ * again: a local file's frame is DashFrame's only copy of the import.
+ */
+function useClearTableCache(
+  table: DataTable | null,
+  isRemote: boolean,
+  sourceName: string | undefined,
+): (() => void) | undefined {
+  const { confirm } = useConfirmDialogStore();
+  const dataFrameId = table?.dataFrameId;
+  if (!isRemote || !table || !dataFrameId) return undefined;
+  const { id, name } = table;
+  return () =>
+    confirm({
+      title: "Clear cached data",
+      description: `Clear the cached rows of "${name}"? DashFrame fetches them again from ${sourceName || "the source"} the next time this table is refreshed or queried.`,
+      confirmLabel: "Clear cached data",
+      variant: "destructive",
+      onConfirm: async () => {
+        try {
+          if (await clearTableCachedData(id, dataFrameId))
+            toast.success(`Cleared cached data of ${name}`);
+          else toast.info(`${name} changed, so nothing was cleared`);
+        } catch {
+          toast.error("Failed to clear cached data");
+        }
+      },
+    });
+}
 
 /** Shows the source's tables as top-bar tabs while one is open. */
 function useTableTabs(
@@ -745,6 +787,7 @@ function TableActions({
   onSignInExpired,
   isStartingReport,
   onStartReport,
+  onClearCache,
   onDelete,
 }: {
   table: DataTable;
@@ -753,6 +796,8 @@ function TableActions({
   onSignInExpired?: () => void;
   isStartingReport: boolean;
   onStartReport: () => void;
+  /** Offered only for a remote table with fetched rows to clear. */
+  onClearCache?: () => void;
   onDelete: () => void;
 }) {
   return (
@@ -787,6 +832,12 @@ function TableActions({
           }
         />
         <DropdownMenuContent align="end">
+          {onClearCache && (
+            <DropdownMenuItem onClick={onClearCache}>
+              <ResetIcon className="mr-2 h-4 w-4" />
+              Clear cached data
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem
             onClick={onDelete}
             className="text-palette-danger focus:text-palette-danger"

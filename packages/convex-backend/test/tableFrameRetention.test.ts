@@ -1,9 +1,10 @@
-import { beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { convexTest } from "convex-test";
 import type { FunctionArgs } from "convex/server";
 import schema from "../convex/schema";
 import { api, internal } from "../convex/_generated/api";
 import { EXPIRY_BATCH } from "../convex/frameRetention";
+import { FRAME_BATCH } from "../convex/graph";
 import { listAll } from "./listAll";
 import { cmd } from "@dashframe/types";
 
@@ -12,6 +13,9 @@ const makeTest = () => convexTest(schema, modules);
 let t: ReturnType<typeof makeTest>;
 beforeEach(() => {
   t = makeTest();
+});
+afterEach(() => {
+  vi.useRealTimers();
 });
 const identity = {
   subject: "u",
@@ -167,14 +171,23 @@ it("keeps a superseded frame that another table or an open draft still reference
 });
 
 // A table that accumulated history before retention existed must keep
-// refreshing: an over-cap history scan skips pruning rather than rejecting
-// the refresh, on both host write paths.
-it("still commits a refresh when a table already holds more than 1000 frames", async () => {
+// refreshing, on both host write paths, and each refresh reclaims a batch of it.
+it("reclaims a table history of more than 1000 frames across refreshes", async () => {
   const { sourceId, tableId } = await seed();
   const first = await refresh(sourceId, tableId, null, 1);
+  // The oldest of the history, so every batch has to read past it.
+  const held = crypto.randomUUID();
   await t.run(async (ctx) => {
+    await ctx.db.insert("visualizations", {
+      workspaceId: "w",
+      id: crypto.randomUUID(),
+      revision: 1,
+      name: "Holder",
+      createdAt: 1,
+      dataFrameId: held,
+    });
     for (let index = 0; index < 1000; index++) {
-      const id = crypto.randomUUID();
+      const id = index === 0 ? held : crypto.randomUUID();
       await ctx.db.insert("dataFrames", {
         workspaceId: "w",
         id,
@@ -192,8 +205,7 @@ it("still commits a refresh when a table already holds more than 1000 frames", a
   expect(
     (await user().query(api.app.getDataTable, { id: tableId }))?.dataFrameId,
   ).toBe(second);
-  expect(await tableFrames(tableId)).toHaveLength(1002);
-  expect(await claim(first)).toBe("not queued");
+  expect(await tableFrames(tableId)).toHaveLength(1002 - FRAME_BATCH);
   const insightId = crypto.randomUUID();
   await user().mutation(api.app.commitBatch, {
     commands: [
@@ -208,7 +220,17 @@ it("still commits a refresh when a table already holds more than 1000 frames", a
     workspaceId: "w",
     value: publication(sourceId, tableId, insightId, 3),
   });
-  expect(await tableFrames(tableId)).toHaveLength(1003);
+  expect(await tableFrames(tableId)).toHaveLength(1003 - 2 * FRAME_BATCH);
+  let current = (await user().query(api.app.getDataTable, { id: tableId }))!
+    .dataFrameId!;
+  let previous = current;
+  for (let fetchedAt = 4; fetchedAt < 8; fetchedAt++) {
+    previous = current;
+    current = await refresh(sourceId, tableId, previous, fetchedAt);
+  }
+  expect((await tableFrames(tableId)).map((f) => f.id).sort()).toEqual(
+    [held, previous, current].sort(),
+  );
 }, 60_000);
 
 type Publication = FunctionArgs<
@@ -272,7 +294,7 @@ it("bounds source frames written by saved-result publication the same way", asyn
   ).toHaveLength(2);
 });
 
-it("still publishes a saved result when the insight already holds more than 1000 frames", async () => {
+it("reclaims an insight history of more than 1000 results while publishing", async () => {
   const { sourceId, tableId } = await seed();
   const insightId = crypto.randomUUID();
   await user().mutation(api.app.commitBatch, {
@@ -314,7 +336,8 @@ it("still publishes a saved result when the insight already holds more than 1000
       )
       .take(5000),
   );
-  expect(results).toHaveLength(1002);
+  expect(results).toHaveLength(1002 - FRAME_BATCH);
+  expect(results.some((f) => f.id === current)).toBe(true);
   // The new result is the only current one; the legacy flag was cleared.
   expect(
     results
@@ -331,7 +354,12 @@ const ephemeral = { lifecycle: { kind: "serverSession" } };
 async function seedFrames(
   count: number,
   analysis?: typeof ephemeral,
-  row: { name?: string; definitionId?: string; sourceId?: null } = {},
+  row: {
+    name?: string;
+    definitionId?: string;
+    insightId?: string;
+    sourceId?: string | null;
+  } = {},
 ) {
   const ids = Array.from({ length: count }, () => crypto.randomUUID());
   await t.run(async (ctx) => {
@@ -458,3 +486,212 @@ it("expires unmarked Live fetch frames from older hosts and frees the scan cap t
     [second, third].sort(),
   );
 }, 60_000);
+
+it.each(["dataSource", "dataTable", "insight"] as const)(
+  "deletes a %s that owns 1001 frames and reclaims all but the referenced one",
+  async (kind) => {
+    vi.useFakeTimers();
+    const { sourceId, tableId } = await seed();
+    const insightId = crypto.randomUUID();
+    await user().mutation(api.app.commitBatch, {
+      commands: [
+        cmd("CreateInsight", {
+          id: insightId,
+          name: "Insight",
+          source: { sourceType: "dataTable", sourceId: tableId },
+        }),
+      ],
+    });
+    const owners = {
+      dataSource: { id: sourceId, owner: { sourceId } },
+      dataTable: { id: tableId, owner: { definitionId: tableId } },
+      insight: { id: insightId, owner: { insightId } },
+    };
+    const { id, owner } = owners[kind];
+    const owned = await seedFrames(1001, undefined, owner);
+    const [unrelated] = await seedFrames(1);
+    // Outside the first batch, so only the scheduled reclaim can meet it.
+    const held = owned[FRAME_BATCH + 10]!;
+    await t.run((ctx) =>
+      ctx.db.insert("dataTables", {
+        workspaceId: "w",
+        id: crypto.randomUUID(),
+        revision: 1,
+        name: "Holder",
+        createdAt: 1,
+        dataSourceId: crypto.randomUUID(),
+        dataFrameId: held,
+      }),
+    );
+    const commands = [cmd("DeleteNode", { id })];
+    expect(
+      (await user().query(api.app.previewDiff, { commands })).error,
+    ).toBeUndefined();
+    await user().mutation(api.app.commitBatch, { commands });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect((await frames()).map((frame) => frame.id).sort()).toEqual(
+      [held, unrelated!].sort(),
+    );
+    expect(await claim(owned[1000]!)).toBe("claimable");
+    expect(await claim(held)).toBe("not queued");
+  },
+  60_000,
+);
+
+const remove = (id: string) => cmd("DeleteNode", { id });
+const addTable = async (dataSourceId: string, dataFrameId?: string) => {
+  const id = crypto.randomUUID();
+  await user().mutation(api.app.commitBatch, {
+    commands: [
+      cmd("CreateDataTable", {
+        id,
+        dataSourceId,
+        name: "T",
+        table: "db",
+        ...(dataFrameId ? { dataFrameId } : {}),
+      }),
+    ],
+  });
+  return id;
+};
+
+// Every table has more to prune than the budget has left for it, so a budget
+// per table would multiply the transaction's reads by the number of tables.
+it("shares one prune budget across every table and the insight of a publication", async () => {
+  const { sourceId, tableId } = await seed();
+  const insightId = crypto.randomUUID();
+  await user().mutation(api.app.commitBatch, {
+    commands: [
+      cmd("CreateInsight", {
+        id: insightId,
+        name: "Insight",
+        source: { sourceType: "dataTable", sourceId: tableId },
+      }),
+    ],
+  });
+  const tables = [tableId, await addTable(sourceId), await addTable(sourceId)];
+  for (const definitionId of tables)
+    await seedFrames(200, undefined, { definitionId, sourceId });
+  await seedFrames(200, undefined, { insightId });
+  const publish = async (fetchedAt: number) => {
+    const value = publication(sourceId, tableId, insightId, fetchedAt);
+    value.sources = tables.flatMap(
+      (id) => publication(sourceId, id, insightId, fetchedAt).sources,
+    );
+    const before = (await frames()).length;
+    await t.mutation(internal.host.publishMaterialization, {
+      workspaceId: "w",
+      value,
+    });
+    // One new frame per table and one for the insight.
+    return before + tables.length + 1 - (await frames()).length;
+  };
+  expect(await publish(1)).toBe(FRAME_BATCH);
+  // Tables late in the loop, and the insight after them, get their turn.
+  for (let fetchedAt = 2; fetchedAt <= 5; fetchedAt++)
+    expect(await publish(fetchedAt)).toBeLessThanOrEqual(FRAME_BATCH);
+  expect(await frames()).toHaveLength(2 * (tables.length + 1));
+}, 60_000);
+
+it("shares one frame budget across every delete in a batch and reclaims the rest", async () => {
+  vi.useFakeTimers();
+  const { sourceId, tableId } = await seed();
+  // No deleted artifact owns this frame: only the last table's pointer names it.
+  const [linked] = await seedFrames(1);
+  const tables = [
+    tableId,
+    await addTable(sourceId),
+    await addTable(sourceId, linked!),
+  ];
+  for (const definitionId of tables)
+    await seedFrames(200, undefined, { definitionId });
+  const total = (await frames()).length;
+
+  // A draft grows one batch at a time but rewrites all it staged each time.
+  let draftId: string | undefined;
+  for (const id of tables)
+    ({ draftId } = await user().mutation(api.app.draftBatch, {
+      commands: [remove(id)],
+      ...(draftId ? { draftId } : {}),
+    }));
+  const staged = await t.run((ctx) => ctx.db.query("draftChanges").collect());
+  expect(staged.filter((c) => c.table === "dataFrames")).toHaveLength(
+    FRAME_BATCH,
+  );
+  await user().mutation(api.app.discardDraft, { draftId: draftId! });
+
+  await user().mutation(api.app.commitBatch, { commands: tables.map(remove) });
+  expect(await frames()).toHaveLength(total - FRAME_BATCH);
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await frames()).toEqual([]);
+  expect(await claim(linked!)).toBe("claimable");
+}, 60_000);
+
+it("deletes an unfinished chart with more results than one budget and reclaims the rest", async () => {
+  vi.useFakeTimers();
+  const { tableId } = await seed();
+  const reportId = crypto.randomUUID();
+  await user().mutation(api.app.commitBatch, {
+    commands: [cmd("CreateDashboard", { id: reportId, name: "Report" })],
+  });
+  const chart = await user().mutation(api.charts.start, {
+    reportId,
+    tableId,
+    name: "Chart",
+  });
+  await seedFrames(FRAME_BATCH + 10, undefined, { insightId: chart.insightId });
+  await user().mutation(api.charts.discard, { ...chart, revision: 1 });
+  expect(await t.run((ctx) => ctx.db.query("insights").collect())).toEqual([]);
+  expect(await frames()).toHaveLength(10);
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await frames()).toEqual([]);
+}, 60_000);
+
+it("clears only the remote table when a local import shares its frame", async () => {
+  const { sourceId, tableId } = await seed();
+  const shared = await refresh(sourceId, tableId, null, 1);
+  const localSourceId = crypto.randomUUID(),
+    localTableId = crypto.randomUUID();
+  await user().mutation(api.app.commitBatch, {
+    commands: [
+      cmd("CreateDataSource", {
+        id: localSourceId,
+        name: "Files",
+        type: "local",
+      }),
+      cmd("CreateDataTable", {
+        id: localTableId,
+        dataSourceId: localSourceId,
+        name: "Import",
+        table: "import.csv",
+        dataFrameId: shared,
+      }),
+    ],
+  });
+  const clear = (table: string, expectedDataFrameId: string, ws = "w") =>
+    t.mutation(internal.host.clearTableCachedData, {
+      workspaceId: ws,
+      tableId: table,
+      expectedDataFrameId,
+    });
+  const pointer = async (id: string) =>
+    (await user().query(api.app.getDataTable, { id }))?.dataFrameId ?? null;
+
+  await expect(clear(localTableId, shared)).rejects.toThrow("fetched again");
+  await expect(clear(tableId, shared, "other")).rejects.toThrow("not found");
+  // A refresh landed after the caller read the table.
+  expect(await clear(tableId, crypto.randomUUID())).toBe(false);
+  expect(await pointer(tableId)).toBe(shared);
+
+  expect(await clear(tableId, shared)).toBe(true);
+  expect(await pointer(tableId)).toBeNull();
+  expect(await pointer(localTableId)).toBe(shared);
+  expect((await frames()).map((frame) => frame.id)).toEqual([shared]);
+  expect(await claim(shared)).toBe("not queued");
+
+  // A frame nothing else uses goes, and its blob is queued.
+  const own = await refresh(sourceId, tableId, null, 2);
+  expect(await clear(tableId, own)).toBe(true);
+  expect((await frames()).some((frame) => frame.id === own)).toBe(false);
+  expect(await claim(own)).toBe("claimable");
+});

@@ -65,6 +65,18 @@ export const removeDataFrame = mutation({
   },
 });
 
+export const clearTableCachedData = mutation({
+  args: { tableId: v.string(), expectedDataFrameId: v.string() },
+  returns: v.boolean(),
+  handler: async (ctx, args): Promise<boolean> => {
+    const workspaceId = await requireOwner(ctx);
+    return ctx.runMutation(internal.host.clearTableCachedData, {
+      ...args,
+      workspaceId,
+    });
+  },
+});
+
 /** Clears one batch; see `internal.host.clearAllData` for the `complete` contract. */
 export const clearAllData = mutation({
   args: {},

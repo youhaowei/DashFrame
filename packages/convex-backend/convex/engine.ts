@@ -32,7 +32,7 @@ import {
   runtimeControlsSchema,
   reportingSchema,
 } from "./insightCodec";
-import type { Graph } from "./graph";
+import type { Graph, Where } from "./graph";
 function str(value: Json | undefined, label: string): string {
   if (typeof value !== "string" || !value)
     throw new Error(`${label} must be a non-empty string`);
@@ -1680,21 +1680,31 @@ async function removeNode(
   // Frames are reached only through their owner indexes, never by scanning the
   // table: a frame belongs to an insight (insightId), a data source (sourceId),
   // or a data table (definitionId), or is pointed at by a table (dataFrameId).
+  // The whole batch shares one frame budget; what it has no room for is
+  // reclaimed after the delete commits.
   const frames = new Map<string, ArtifactRow>();
-  const collect = (rows: ArtifactRow[]) => {
-    for (const frame of rows) frames.set(frame.id, frame);
+  const budget = graph.frameBudget;
+  const take = (frame: ArtifactRow) => {
+    if (budget.frames <= 0 || frames.has(frame.id)) return;
+    budget.frames--;
+    frames.set(frame.id, frame);
   };
-  if (table === "insights")
-    collect(await graph.scan("dataFrames", { insightId: id }));
-  if (table === "dataSources")
-    collect(await graph.scan("dataFrames", { sourceId: id }));
+  const collect = async (where: Where) => {
+    if (budget.frames <= 0) return;
+    (await graph.oldestFrames(where, budget.frames)).forEach(take);
+  };
+  if (table === "insights") await collect({ insightId: id });
+  if (table === "dataSources") await collect({ sourceId: id });
   for (const key of deletedTables) {
-    collect(await graph.scan("dataFrames", { definitionId: key }));
+    await collect({ definitionId: key });
     const linked = (await graph.get("dataTables", key)).dataFrameId;
-    if (linked) {
-      const frame = await graph.find("dataFrames", linked);
-      if (frame) frames.set(frame.id, frame);
+    if (!linked || frames.has(linked)) continue;
+    if (budget.frames <= 0) {
+      graph.deferredFrames.add(linked);
+      continue;
     }
+    const frame = await graph.find("dataFrames", linked);
+    if (frame) take(frame);
   }
   for (const frame of frames.values()) {
     if (

@@ -4,10 +4,9 @@ import {
   enqueueCleanup,
   resources,
   scanWorkspaceReferenceRows,
-  WORKSPACE_REFERENCE_TABLES,
-  type WorkspaceReferenceTable,
 } from "./cleanup";
-import { LIMIT } from "./graph";
+import { type FrameBudget, LIMIT } from "./graph";
+import { getDocumentSize } from "convex/values";
 import { isResourceReferenceScanCapError } from "./model";
 
 type FrameDoc = Doc<"dataFrames">;
@@ -17,75 +16,150 @@ export function byFreshness(a: FrameDoc, b: FrameDoc): number {
     (b.lastRefreshedAt ?? b.createdAt) - (a.lastRefreshedAt ?? a.createdAt)
   );
 }
+/** What a frame belongs to: an insight, a data table, or a data source. */
+export type FrameOwner =
+  | { insightId: string }
+  | { definitionId: string }
+  | { sourceId: string };
+/** One owner's frames through its index, oldest first. */
+export function ownerFrames(
+  ctx: QueryCtx,
+  workspaceId: string,
+  owner: FrameOwner,
+) {
+  const frames = ctx.db.query("dataFrames");
+  if ("insightId" in owner)
+    return frames.withIndex("by_workspaceId_and_insightId", (q) =>
+      q.eq("workspaceId", workspaceId).eq("insightId", owner.insightId),
+    );
+  if ("definitionId" in owner)
+    return frames.withIndex("by_workspaceId_and_definitionId", (q) =>
+      q.eq("workspaceId", workspaceId).eq("definitionId", owner.definitionId),
+    );
+  return frames.withIndex("by_workspaceId_and_sourceId", (q) =>
+    q.eq("workspaceId", workspaceId).eq("sourceId", owner.sourceId),
+  );
+}
 /**
- * Every frame one owner holds, through the owner's index. `null` when the
- * history exceeds the remaining scan budget. Keep an incomplete history
- * intact so the write can still commit. Frames can still be deleted from
- * the Data Frames page.
+ * Every frame one owner holds. `null` when the history exceeds the remaining
+ * scan budget, so a caller that needs all of it can leave it intact.
  */
 export async function frameHistory(
   ctx: QueryCtx,
   workspaceId: string,
-  owner: { insightId: string } | { definitionId: string },
+  owner: FrameOwner,
   limit = LIMIT,
 ): Promise<FrameDoc[] | null> {
-  const rows = await (
-    "insightId" in owner
-      ? ctx.db
-          .query("dataFrames")
-          .withIndex("by_workspaceId_and_insightId", (q) =>
-            q.eq("workspaceId", workspaceId).eq("insightId", owner.insightId),
-          )
-      : ctx.db
-          .query("dataFrames")
-          .withIndex("by_workspaceId_and_definitionId", (q) =>
-            q
-              .eq("workspaceId", workspaceId)
-              .eq("definitionId", owner.definitionId),
-          )
-  ).take(limit + 1);
+  const rows = await ownerFrames(ctx, workspaceId, owner).take(limit + 1);
   return rows.length > limit ? null : rows;
+}
+/** The referenced frame ids, or null when the reference scan hits its cap. */
+async function referencedOrCapped(ctx: QueryCtx, workspaceId: string) {
+  try {
+    return await referencedFrameIds(ctx, workspaceId);
+  } catch (error) {
+    if (!isResourceReferenceScanCapError(error)) throw error;
+    return null;
+  }
 }
 /**
  * Prune a frame history down to the frames `keep` names plus anything another
  * artifact, an open draft, or a pending host batch still references. Pruned
  * frames leave the table and their blobs go to the cleanup outbox, which
  * re-checks references before reclaiming. If the reference scan hits its cap
- * nothing is pruned: a leak is recoverable, a lost live frame is not. Returns
- * the ids of the frames that remain.
+ * nothing is pruned and the result is null: a leak is recoverable, a lost live
+ * frame is not. Otherwise returns the ids of the frames that must stay. Frames
+ * past the budget stay too but are not in it, so a caller that deletes their
+ * owner must schedule the rest.
  */
 export async function pruneFrames(
   ctx: MutationCtx,
   workspaceId: string,
   rows: readonly FrameDoc[],
   keep: (frame: FrameDoc) => boolean,
-): Promise<Set<string>> {
-  const retained = new Set<string>(),
-    candidates: FrameDoc[] = [];
+  budget: FrameBudget,
+): Promise<Set<string> | null> {
+  if (rows.every(keep)) return new Set(rows.map((frame) => frame.id));
+  const referenced = await referencedOrCapped(ctx, workspaceId);
+  if (!referenced) return null;
+  const retained = new Set<string>();
   for (const frame of rows)
-    if (keep(frame)) retained.add(frame.id);
-    else candidates.push(frame);
-  if (!candidates.length) return retained;
-  let referenced: ReadonlySet<string>;
-  try {
-    referenced = await externallyReferencedFrameIds(
-      ctx,
-      workspaceId,
-      candidates,
-    );
-  } catch (error) {
-    if (!isResourceReferenceScanCapError(error)) throw error;
-    for (const frame of candidates) retained.add(frame.id);
-    return retained;
-  }
-  for (const frame of candidates) {
-    if (referenced.has(frame.id)) {
-      retained.add(frame.id);
-      continue;
+    if (keep(frame) || isReferenced(frame, referenced)) retained.add(frame.id);
+    else if (budget.frames > 0) {
+      budget.frames--;
+      await retireFrame(ctx, workspaceId, frame);
     }
-    await retireFrame(ctx, workspaceId, frame);
-  }
   return retained;
+}
+/**
+ * The same rules for a history of any length: retire an owner's oldest frames
+ * while the transaction's budget lasts. Frames that stay are read past, and
+ * there are no more of them than `keep` and the capped reference scan name, so
+ * a call with budget left makes progress.
+ * `rest` says whether frames remain to prune: `more` for the next call, or
+ * `deferred` when the reference scan hit its cap and nothing was pruned.
+ */
+export async function pruneOwnerFrames(
+  ctx: MutationCtx,
+  workspaceId: string,
+  owner: FrameOwner,
+  keep: (frame: FrameDoc) => boolean,
+  budget: FrameBudget,
+): Promise<{ retired: Set<string>; rest: "none" | "more" | "deferred" }> {
+  if (budget.frames <= 0 || budget.bytes <= 0)
+    return { retired: new Set(), rest: "more" };
+  const retiring: FrameDoc[] = [];
+  let referenced: ReadonlySet<string> | null = null;
+  let rest: "none" | "more" = "none";
+  for await (const frame of ownerFrames(ctx, workspaceId, owner)) {
+    if (keep(frame)) continue;
+    referenced ??= await referencedOrCapped(ctx, workspaceId);
+    if (!referenced) return { retired: new Set(), rest: "deferred" };
+    if (isReferenced(frame, referenced)) continue;
+    if (budget.frames <= 0 || budget.bytes <= 0) {
+      rest = "more";
+      break;
+    }
+    budget.frames--;
+    budget.bytes -= getDocumentSize(frame);
+    retiring.push(frame);
+  }
+  for (const frame of retiring) await retireFrame(ctx, workspaceId, frame);
+  return { retired: new Set(retiring.map((frame) => frame.id)), rest };
+}
+/**
+ * Retire frames their tables no longer point at, unless an existing insight
+ * owns them or anything else still references them. Returns false when the
+ * reference scan hit its cap and every frame stayed. Pass no more ids than the
+ * budget holds.
+ */
+export async function retireDetachedFrames(
+  ctx: MutationCtx,
+  workspaceId: string,
+  frameIds: readonly string[],
+  budget: FrameBudget,
+): Promise<boolean> {
+  const detached: FrameDoc[] = [];
+  for (const frameId of frameIds) {
+    const frame = await ctx.db
+      .query("dataFrames")
+      .withIndex("by_workspaceId_and_id", (q) =>
+        q.eq("workspaceId", workspaceId).eq("id", frameId),
+      )
+      .unique();
+    if (!frame) continue;
+    const { insightId } = frame;
+    const owner = insightId
+      ? await ctx.db
+          .query("insights")
+          .withIndex("by_workspaceId_and_id", (q) =>
+            q.eq("workspaceId", workspaceId).eq("id", insightId),
+          )
+          .unique()
+      : null;
+    if (!owner) detached.push(frame);
+  }
+  return !!(await pruneFrames(ctx, workspaceId, detached, () => false, budget));
 }
 async function retireFrame(
   ctx: MutationCtx,
@@ -114,9 +188,6 @@ function isUnmarkedSessionFrame(frame: FrameDoc): boolean {
 
 /** Frames one expiry transaction handles; the host drains their blobs before the next. */
 export const EXPIRY_BATCH = 25;
-const EXPIRY_REFERENCE_TABLES = WORKSPACE_REFERENCE_TABLES.filter(
-  (table) => table !== "dataFrames",
-);
 /**
  * Retire one batch of ephemeral frames created before `createdBefore`, oldest
  * first, keeping any that a table, insight, visualization, dashboard, draft, or
@@ -125,12 +196,10 @@ const EXPIRY_REFERENCE_TABLES = WORKSPACE_REFERENCE_TABLES.filter(
  *
  * Ephemeral frames from older hosts expire by the same rules. Those that stay,
  * because they are referenced or too recent, get the `serverSession` lifecycle
- * here, so that one sweep takes them all out of the durable frames' scan cap.
+ * here.
  *
- * Frame rows are not searched for references, so no number of frames can block
- * expiry. A frame row can only name another frame's blob, and the cleanup
- * outbox re-checks that before reclaiming it. Any other table over the scan cap
- * throws: the host reports it and retries on its next sweep.
+ * A table over the reference scan cap throws: the host reports it and retries
+ * on its next sweep.
  */
 export async function expireSessionFrames(
   ctx: MutationCtx,
@@ -172,13 +241,8 @@ export async function expireSessionFrames(
       frame._creationTime < createdBefore &&
       (markedIds.has(frame._id) || unmarkedIds.has(frame._id)),
   );
-  const referenced = await externallyReferencedFrameIds(
-    ctx,
-    workspaceId,
-    expired,
-    EXPIRY_REFERENCE_TABLES,
-  );
-  const retired = expired.filter((frame) => !referenced.has(frame.id));
+  const referenced = await referencedFrameIds(ctx, workspaceId);
+  const retired = expired.filter((frame) => !isReferenced(frame, referenced));
   for (const frame of retired) await retireFrame(ctx, workspaceId, frame);
   for (const frame of batch)
     if (unmarkedIds.has(frame._id) && !retired.includes(frame))
@@ -193,59 +257,25 @@ export async function expireSessionFrames(
     : batch[batch.length - 1]!._creationTime;
 }
 
-export async function externallyReferencedFrameIds(
+/**
+ * Every frame id and blob key named outside the frames themselves. Frame rows
+ * are not searched, so no number of frames can block pruning or expiry: a
+ * frame row can only name another frame's blob, and the cleanup outbox
+ * re-checks that before reclaiming it.
+ */
+export async function referencedFrameIds(
   ctx: QueryCtx,
   workspaceId: string,
-  candidates: readonly { id: string; storage?: unknown }[],
-  tables?: readonly WorkspaceReferenceTable[],
-) {
+): Promise<ReadonlySet<string>> {
   const referenced = new Set<string>();
-  const candidateIds = new Set(candidates.map((candidate) => candidate.id));
-  const candidatesByResourceId = new Map<string, Set<string>>();
-  for (const candidate of candidates) {
-    const storage =
-      candidate.storage &&
-      typeof candidate.storage === "object" &&
-      !Array.isArray(candidate.storage)
-        ? (candidate.storage as Record<string, unknown>)
-        : null;
-    const resourceIds = [
-      candidate.id,
-      ...(storage?.type === "file" && typeof storage.key === "string"
-        ? [storage.key]
-        : []),
-    ];
-    for (const resourceId of resourceIds) {
-      const frameIds = candidatesByResourceId.get(resourceId) ?? new Set();
-      frameIds.add(candidate.id);
-      candidatesByResourceId.set(resourceId, frameIds);
-    }
-  }
-  const add = (rows: unknown[]) => {
-    for (const resource of resources(rows).values()) {
-      if (resource.kind !== "frame") continue;
-      for (const frameId of candidatesByResourceId.get(resource.resourceId) ??
-        [])
-        referenced.add(frameId);
-    }
-  };
-
-  const scanned = await scanWorkspaceReferenceRows(
-    ctx,
-    workspaceId,
-    (table, rows) =>
-      table === "dataFrames"
-        ? rows.map((row) => {
-            if (!row || typeof row !== "object" || Array.isArray(row))
-              return row;
-            const object = row as Record<string, unknown>;
-            return typeof object.id === "string" && candidateIds.has(object.id)
-              ? { ...object, storage: undefined }
-              : row;
-          })
-        : rows,
-    tables,
-  );
-  for (const { rows } of scanned) add(rows);
+  for (const { rows } of await scanWorkspaceReferenceRows(ctx, workspaceId))
+    for (const resource of resources(rows).values())
+      if (resource.kind === "frame") referenced.add(resource.resourceId);
   return referenced;
+}
+function isReferenced(frame: FrameDoc, referenced: ReadonlySet<string>) {
+  if (referenced.has(frame.id)) return true;
+  for (const { kind, resourceId } of resources(frame.storage).values())
+    if (kind === "frame" && referenced.has(resourceId)) return true;
+  return false;
 }

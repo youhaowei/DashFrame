@@ -22,7 +22,6 @@ export type PaletteActionId =
   | "add-data-source"
   | "go-reports"
   | "go-data-sources"
-  | "go-data-frames"
   | "go-drafts"
   | "go-settings";
 
@@ -127,7 +126,6 @@ const ACTIONS: PaletteItem[] = [
   action("add-data-source", "Add data source", ["import", "connect"]),
   action("go-reports", "Go to Reports", []),
   action("go-data-sources", "Go to Data sources", []),
-  action("go-data-frames", "Go to Data frames", ["frames", "cache"]),
   action("go-drafts", "Go to Drafts", []),
   action("go-settings", "Go to Settings", [
     "preferences",

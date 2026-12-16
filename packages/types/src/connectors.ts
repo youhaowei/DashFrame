@@ -37,6 +37,17 @@ export interface ConnectorFormField {
   rows?: number;
 }
 
+/**
+ * Source kinds whose tables DashFrame can fetch again on request, so their
+ * cached rows may be cleared. A local file's rows are its only copy, and a
+ * Convex source writes its own rows from a live subscription.
+ */
+export const REFETCHABLE_SOURCE_KINDS = [
+  "googleAnalytics",
+  "notion",
+  "postgres",
+] as const;
+
 export interface ConnectorCatalogEntry {
   id: string;
   name: string;

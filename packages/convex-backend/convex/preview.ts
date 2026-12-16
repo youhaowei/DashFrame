@@ -314,7 +314,8 @@ function edge(
  * commands ran: a delete cascade must still report the rows it removes as
  * orphaned. Read through indexes where one exists. User-authored tables are
  * bounded scans (cached per graph); frames are reached through their owning
- * insight, source, table definition, direct table link, or parent artifact.
+ * insight, source, table definition, direct table link, or parent artifact,
+ * one batch per owner like the delete itself.
  */
 async function neighbours(
   graph: Graph,
@@ -322,8 +323,11 @@ async function neighbours(
 ): Promise<[ArtifactTable, ArtifactRow][]> {
   const out = new Map<string, [ArtifactTable, ArtifactRow]>();
   const add = async (table: ArtifactTable, where?: Where) => {
-    for (const row of await graph.scanBaseline(table, where))
-      out.set(graphKey(table, row.id), [table, row]);
+    const rows =
+      table === "dataFrames" && where
+        ? await graph.oldestFramesBaseline(where)
+        : await graph.scanBaseline(table, where);
+    for (const row of rows) out.set(graphKey(table, row.id), [table, row]);
   };
   for (const table of artifactTables)
     if (table === "dataFrames") {

@@ -1,5 +1,8 @@
 import { localFileConnector } from "@dashframe/connector-local";
-import type { ConnectorCatalogEntry } from "@dashframe/types";
+import {
+  REFETCHABLE_SOURCE_KINDS,
+  type ConnectorCatalogEntry,
+} from "@dashframe/types";
 import { describe, expect, it } from "vite-plus/test";
 
 import { getConnectorCatalog, LOCAL_CATALOG_ENTRY } from "./connector-catalog";
@@ -20,6 +23,18 @@ describe("LOCAL_CATALOG_ENTRY drift guard", () => {
       localFileConnector.getFormFields(),
     );
   });
+});
+
+it("lets exactly the remote connectors clear their cached data", async () => {
+  const entries = await getConnectorCatalog({
+    getServerEndpoint: () => "http://127.0.0.1:4000",
+  });
+  expect(
+    entries
+      .filter(({ sourceType }) => sourceType === "remote-api")
+      .map(({ id }) => id)
+      .sort(),
+  ).toEqual([...REFETCHABLE_SOURCE_KINDS]);
 });
 
 describe("connector catalog OAuth availability", () => {

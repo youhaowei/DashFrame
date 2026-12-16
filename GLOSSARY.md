@@ -81,6 +81,10 @@ A per-device holding place, in the navigation, for items the user carries to ano
 
 Not a model type: the shelf lives in local storage, per project.
 
+### Cached result
+
+Not a user-facing artifact. A data frame (`DataFrame`, `dataFrameId`) is the internal materialized result DuckDB reads for tables, insights, pagination, and MCP tools. Users see it only as a table's rows and its **Clear cached data** action on remote tables; never add a page, list, or navigation entry for frames.
+
 ## Workbench
 
 The authoring layout: a central work canvas with configuration panes on either side. “Workbench” names the layout, not a saved artifact or model type. Pane responsibilities are defined in [DESIGN.md](DESIGN.md#workbench).

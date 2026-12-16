@@ -96,6 +96,18 @@ export async function removeDataFrame(id: UUID): Promise<void> {
   await requestHost("removeDataFrameEntry", { id });
 }
 
+/** Resolves false when the table was cleared or refreshed in the meantime. */
+export async function clearTableCachedData(
+  tableId: UUID,
+  expectedDataFrameId: UUID,
+): Promise<boolean> {
+  const { cleared } = await requestHost("clearTableCachedData", {
+    tableId,
+    expectedDataFrameId,
+  });
+  return cleared;
+}
+
 export async function clearAllData(): Promise<void> {
   await requestHost("clearAllData", {});
 }

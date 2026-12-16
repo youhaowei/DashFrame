@@ -35,7 +35,6 @@ export const CONVEX_MUTATION_NAMES = [
   "publishDraft",
   "discardDraft",
   "reviseDraft",
-  "updateDataFrameEntry",
 ] as const;
 const queries = new Set<string>(CONVEX_QUERY_NAMES);
 const mutations = new Set<string>(CONVEX_MUTATION_NAMES);

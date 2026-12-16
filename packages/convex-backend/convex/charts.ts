@@ -2,6 +2,7 @@ import { COMMAND_PATHS, cmd } from "@dashframe/types";
 import { ConvexError, v } from "convex/values";
 import { mutation, type MutationCtx } from "./_generated/server";
 import { execute } from "./engine";
+import { frameBudget } from "./graph";
 import {
   openGraph,
   persist,
@@ -106,7 +107,7 @@ export const discard = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const { graph, insight } = await current(ctx, args);
-    await retireCharts(ctx, graph.workspaceId, [insight]);
+    await retireCharts(ctx, graph.workspaceId, [insight], frameBudget());
     return null;
   },
 });
@@ -136,6 +137,7 @@ export const retireUnowned = mutation({
       ctx,
       who.workspaceId,
       rows.slice(0, RETIRE_BATCH).map(rowValue),
+      frameBudget(),
     );
     return rows.length > RETIRE_BATCH;
   },

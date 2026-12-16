@@ -10,6 +10,23 @@ import { clean, stable } from "./values";
  * scanned whole at all (see `Graph.scan`).
  */
 export const LIMIT = 1000;
+/**
+ * How many frames one transaction deletes, over every owner it touches. Each
+ * costs a few index reads, so this stays well inside Convex's 4,096 per
+ * transaction.
+ */
+export const FRAME_BATCH = 250;
+const FRAME_BATCH_BYTES = 4 * 1024 * 1024;
+/**
+ * What is left of `FRAME_BATCH` in this transaction. Create one per transaction
+ * and pass it to every owner pruned there: a fresh one per table or command
+ * multiplies the batch by their number.
+ */
+export type FrameBudget = { frames: number; bytes: number };
+export const frameBudget = (): FrameBudget => ({
+  frames: FRAME_BATCH,
+  bytes: FRAME_BATCH_BYTES,
+});
 
 /** Index-backed selector for `Graph.scan`: the owner fields the artifact indexes cover. */
 export type Where = {
@@ -65,12 +82,23 @@ export class Graph {
   private readonly loaded = new Map<ArtifactTable, Set<string>>();
   private readonly scanned = new Set<string>();
   private readonly hiddenSources = new Set<string>();
+  /** Shared by every command that runs against this graph, and by `persist`. */
+  readonly frameBudget = frameBudget();
+  /**
+   * Frames a deleted table pointed at that the budget had no room for. Their
+   * owner may be another artifact or none, so `persist` schedules them by id.
+   */
+  readonly deferredFrames = new Set<string>();
   constructor(
     private readonly ctx: QueryCtx,
     readonly workspaceId: string,
     private readonly overlay: Overlay = new Map(),
     readonly owner?: string,
-  ) {}
+  ) {
+    // A draft batch rewrites every frame deletion earlier batches staged.
+    for (const [key, row] of overlay)
+      if (!row && splitKey(key)[0] === "dataFrames") this.frameBudget.frames--;
+  }
 
   private async canonical(
     table: ArtifactTable,
@@ -184,11 +212,33 @@ export class Graph {
     await this.load("insights", {}, false);
     return this.hiddenSources.has(id);
   }
-  /** Load one index range (or a whole user-authored table) into the graph, once. */
-  private async load(table: ArtifactTable, where: Where, whole: boolean) {
-    const cacheKey = `${table}|${whole}|${stable(where)}`;
+  /**
+   * The oldest `limit` frames of one owner, for a delete and its preview.
+   * Unlike `scan` it never refuses a long history: `persist` schedules the
+   * frames a delete leaves behind.
+   */
+  async oldestFrames(where: Where, limit: number) {
+    await this.load("dataFrames", where, false, limit);
+    return this.collect("dataFrames", where, (key) => this.current.get(key));
+  }
+  /** The same selection as `oldestFrames`, as `scanBaseline` reads it. */
+  async oldestFramesBaseline(where: Where) {
+    await this.load("dataFrames", where, false, FRAME_BATCH);
+    return this.collect("dataFrames", where, (key) => this.baselineLoaded(key));
+  }
+  /**
+   * Load one index range (or a whole user-authored table) into the graph, once.
+   * A range over LIMIT is refused, unless the caller asked for its first `first`.
+   */
+  private async load(
+    table: ArtifactTable,
+    where: Where,
+    whole: boolean,
+    first?: number,
+  ) {
+    const cacheKey = `${table}|${whole}|${stable(where)}|${first ?? ""}`;
     if (this.scanned.has(cacheKey)) return;
-    const docs = await this.select(table, where, whole);
+    const docs = await this.select(table, where, whole, first ?? LIMIT + 1);
     if (docs.length > LIMIT) throw new ConvexError(capMessage(table));
     for (const doc of docs) {
       if (!canRead(doc, this.owner)) {
@@ -221,7 +271,12 @@ export class Graph {
     }
     return out;
   }
-  private select(table: ArtifactTable, where: Where, whole: boolean) {
+  private select(
+    table: ArtifactTable,
+    where: Where,
+    whole: boolean,
+    take: number,
+  ) {
     const q = this.ctx.db.query(table),
       ws = this.workspaceId;
     if (where.dataSourceId !== undefined)
@@ -229,31 +284,31 @@ export class Graph {
         .withIndex("by_workspaceId_and_dataSourceId", (q) =>
           q.eq("workspaceId", ws).eq("dataSourceId", where.dataSourceId),
         )
-        .take(LIMIT + 1);
+        .take(take);
     if (where.insightId !== undefined)
       return q
         .withIndex("by_workspaceId_and_insightId", (q) =>
           q.eq("workspaceId", ws).eq("insightId", where.insightId),
         )
-        .take(LIMIT + 1);
+        .take(take);
     if (where.sourceId !== undefined)
       return q
         .withIndex("by_workspaceId_and_sourceId", (q) =>
           q.eq("workspaceId", ws).eq("sourceId", where.sourceId),
         )
-        .take(LIMIT + 1);
+        .take(take);
     if (where.definitionId !== undefined)
       return q
         .withIndex("by_workspaceId_and_definitionId", (q) =>
           q.eq("workspaceId", ws).eq("definitionId", where.definitionId),
         )
-        .take(LIMIT + 1);
+        .take(take);
     if (where.dataFrameId !== undefined)
       return q
         .withIndex("by_workspaceId_and_dataFrameId", (q) =>
           q.eq("workspaceId", ws).eq("dataFrameId", where.dataFrameId),
         )
-        .take(LIMIT + 1);
+        .take(take);
     if (where.parentArtifactId !== undefined)
       return q
         .withIndex("by_workspaceId_and_parentArtifactId", (q) =>
@@ -261,14 +316,14 @@ export class Graph {
             .eq("workspaceId", ws)
             .eq("parentArtifactId", where.parentArtifactId),
         )
-        .take(LIMIT + 1);
+        .take(take);
     if (table === "dataFrames" && !whole)
       throw new Error(
         "Data frames are never scanned whole; select them through an index",
       );
     return q
       .withIndex("by_workspaceId_and_id", (q) => q.eq("workspaceId", ws))
-      .take(LIMIT + 1);
+      .take(take);
   }
 
   /** Snapshot the working state so `changesSince` can attribute later edits. */
@@ -346,7 +401,7 @@ export function canRead(row: ArtifactRow, owner?: string) {
 
 export function capMessage(table: ArtifactTable): string {
   return table === "dataFrames"
-    ? `Workspace exceeds ${LIMIT} dataFrames; delete frames from the Data Frames page`
+    ? `Workspace exceeds ${LIMIT} cached results; clear cached data on remote tables, or delete tables and insights you no longer use`
     : `Workspace exceeds ${LIMIT} ${table}; pagination required`;
 }
 function matches(row: ArtifactRow, where: Where): boolean {

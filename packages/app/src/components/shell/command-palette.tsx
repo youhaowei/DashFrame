@@ -215,9 +215,6 @@ export function CommandPalette() {
             case "go-data-sources":
               await navigate({ to: "/data-sources" } as never);
               return;
-            case "go-data-frames":
-              await navigate({ to: "/data-frames" } as never);
-              return;
             case "go-drafts":
               await navigate({ to: "/drafts" } as never);
               return;

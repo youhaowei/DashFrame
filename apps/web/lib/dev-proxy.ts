@@ -3,9 +3,9 @@
  *
  * Vite treats a proxy key as a *prefix* unless it starts with `^`, in which
  * case the key is a regular expression matched against `req.url`. A plain
- * `"/data"` key therefore also captures the SPA routes `/data-sources` and
- * `/data-frames`, which the API answers with a bare `404 Not Found` — so a
- * direct load or reload of those URLs never reaches the app. The regex key
+ * `"/data"` key therefore also captures the SPA route `/data-sources`, which
+ * the API answers with a bare `404 Not Found` — so a direct load or reload of
+ * that URL never reaches the app. The regex key
  * below matches only the real API surface.
  *
  * `req.url` carries the query string, and the API router is mounted at `/data`

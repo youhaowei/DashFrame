@@ -29,7 +29,6 @@ const cases = {
   },
   publishDraft: { args: { draftId } },
   reviseDraft: { args: { draftId, expectedLogSignature: "missing", ops: [] } },
-  updateDataFrameEntry: { args: { id: draftId, updates: {} } },
 } satisfies {
   [K in MutationName]: {
     args: FunctionArgs<(typeof api.app)[K]>;

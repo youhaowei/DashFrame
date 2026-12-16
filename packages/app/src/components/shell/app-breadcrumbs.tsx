@@ -30,7 +30,6 @@ export interface AppBreadcrumb {
 export const APP_SECTIONS = {
   reports: { label: "Reports", to: "/dashboards" },
   dataSources: { label: "Data sources", to: "/data-sources" },
-  dataFrames: { label: "Data frames", to: "/data-frames" },
   drafts: { label: "Drafts", to: "/drafts" },
   settings: { label: "Settings", to: "/settings" },
 } as const satisfies Record<string, Required<AppBreadcrumb>>;

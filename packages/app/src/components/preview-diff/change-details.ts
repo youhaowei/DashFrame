@@ -17,7 +17,8 @@ export const KIND_LABELS: Record<ArtifactKind, string> = {
   dataSource: "Data source",
   dataTable: "Table",
   insight: "Insight",
-  dataFrame: "Data frame",
+  // Frames are internal cached results, not artifacts users browse.
+  dataFrame: "Cached result",
   visualization: "Chart",
   dashboard: "Report",
 };
@@ -27,7 +28,7 @@ export const KIND_PLURALS: Record<ArtifactKind, string> = {
   dataSource: "data sources",
   dataTable: "tables",
   insight: "insights",
-  dataFrame: "data frames",
+  dataFrame: "cached results",
   visualization: "charts",
   dashboard: "reports",
 };

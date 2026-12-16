@@ -49,6 +49,7 @@ const {
   mockInitialFetch,
   mockStartChart,
   mockNavigate,
+  mockClearTableCachedData,
 } = vi.hoisted(() => ({
   mockUseDataSources: vi.fn(),
   mockUseDataTables: vi.fn(),
@@ -64,6 +65,7 @@ const {
   mockInitialFetch: vi.fn(),
   mockStartChart: vi.fn(),
   mockNavigate: vi.fn(),
+  mockClearTableCachedData: vi.fn().mockResolvedValue(true),
 }));
 
 vi.mock("convex/react", async (importOriginal) => ({
@@ -134,6 +136,10 @@ vi.mock("@/components/dashboards/ReportPickerDialog", () => ({
         </button>
       </div>
     ) : null,
+}));
+
+vi.mock("@/lib/data-access/data-frames", () => ({
+  clearTableCachedData: mockClearTableCachedData,
 }));
 
 vi.mock("@/hooks/useDataFrameData", () => ({
@@ -572,6 +578,39 @@ describe("DataSourcePageContent — table actions", () => {
     );
 
     screen.getByRole("dialog", { name: "Chart Orders" });
+  });
+
+  it("offers Clear cached data only on a remote table, after confirmation", async () => {
+    const user = userEvent.setup();
+    const openMenu = () =>
+      user.click(screen.getByRole("button", { name: "More table actions" }));
+
+    // A local file's frame is its only copy of the import: never offered.
+    givenSource(FILE_SOURCE, [ORDERS]);
+    const { unmount } = render(<Page />);
+    await openMenu();
+    await screen.findByRole("menuitem", { name: /Delete table/ });
+    expect(
+      screen.queryByRole("menuitem", { name: /Clear cached data/ }),
+    ).toBeNull();
+    unmount();
+
+    givenSource(POSTGRES_SOURCE, [ORDERS]);
+    render(<Page />);
+    await openMenu();
+    await user.click(
+      await screen.findByRole("menuitem", { name: /Clear cached data/ }),
+    );
+    expect(screen.getByRole("alertdialog").textContent).toContain(
+      "fetches them again from Warehouse",
+    );
+    await user.click(screen.getByRole("button", { name: "Clear cached data" }));
+    await waitFor(() =>
+      expect(mockClearTableCachedData).toHaveBeenCalledWith(
+        ORDERS.id,
+        FRAME_ID,
+      ),
+    );
   });
 
   it("deletes the open table only after confirmation", async () => {

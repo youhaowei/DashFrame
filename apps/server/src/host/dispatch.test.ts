@@ -69,7 +69,6 @@ const registeredFunctions = {
   publishDraft: app.publishDraft,
   discardDraft: app.discardDraft,
   reviseDraft: app.reviseDraft,
-  updateDataFrameEntry: app.updateDataFrameEntry,
 };
 
 // The generated API is a lazy proxy, so check the actual registered exports.
