@@ -182,6 +182,7 @@ function referenceQuery(
 /**
  * Ephemeral frames name no resource but their own blob, so they are left out:
  * counting them let a burst of previews exhaust the cap and stop all pruning.
+ * Unmarked ones from older hosts count until the first expiry sweep reaches them.
  * `canClaim` still reads every frame before a blob is reclaimed.
  */
 function cappedReferenceQuery(

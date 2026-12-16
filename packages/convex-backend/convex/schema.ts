@@ -151,11 +151,18 @@ export default defineSchema({
   dataSources: artifactTable(),
   dataTables: artifactTable(),
   // `lifecycle.kind` is "serverSession" on ephemeral results and absent on
-  // every durable frame, so either set reads as its own index range.
-  dataFrames: artifactTable().index("by_workspaceId_and_lifecycle", [
-    "workspaceId",
-    "analysis.lifecycle.kind",
-  ]),
+  // every durable frame, so either set reads as its own index range. Ephemeral
+  // results from older hosts lack it too; expiry finds those by name.
+  dataFrames: artifactTable()
+    .index("by_workspaceId_and_lifecycle", [
+      "workspaceId",
+      "analysis.lifecycle.kind",
+    ])
+    .index("by_workspaceId_and_name_and_lifecycle", [
+      "workspaceId",
+      "name",
+      "analysis.lifecycle.kind",
+    ]),
   insights: artifactTable()
     .index("by_report_owner", [
       "workspaceId",

@@ -7,10 +7,13 @@ import type { DataFrameStorage } from "@dashframe/engine";
 
 import type { HostContext } from "./context";
 import { createHostMetadata } from "./convex-metadata";
+import { withFrameSweeps } from "./hosted-frame-sweeps";
+import { HostedWorkspacePool } from "./hosted-workspace-pool";
 import {
   HostResourceCleanup,
   SESSION_FRAME_SWEEP_INTERVAL_MS,
   SESSION_FRAME_TTL_MS,
+  SWEEP_CHECK_INTERVAL_MS,
 } from "./resource-cleanup";
 
 const modules = import.meta.glob(
@@ -23,7 +26,10 @@ let context: Pick<HostContext, "dataFrameStorage"> & {
 };
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-01-01T00:00:00Z") });
+  vi.useFakeTimers({
+    toFake: ["Date", "setInterval", "clearInterval"],
+    now: new Date("2026-01-01T00:00:00Z"),
+  });
   native = convexTest(schema, modules);
   files = new Set();
   context = {
@@ -106,4 +112,41 @@ it("still reclaims queued resources when expiry fails, and retries with the same
   advance(SESSION_FRAME_SWEEP_INTERVAL_MS);
   await cleanup.run();
   expect([...files]).toEqual([]);
+});
+
+it("sweeps a hosted workspace that is only read, every hour, until the pool closes it", async () => {
+  const close = vi.fn(async () => undefined);
+  const pool = new HostedWorkspacePool(1, async () =>
+    withFrameSweeps(
+      {
+        resources: {
+          dataFrameStorage: context.dataFrameStorage!,
+          getEngine: async () => ({ unregisterTable: async () => undefined }),
+        } as unknown as Parameters<typeof withFrameSweeps>[0]["resources"],
+        close,
+      },
+      context.metadata,
+    ),
+  );
+  const expire = vi.spyOn(context.metadata, "expireServerSessionFrames");
+  const read = (workspaceId: string) =>
+    pool.run(workspaceId, "owner", async () => undefined);
+  // More than one batch, so a single check has to continue past the first.
+  await preview(30);
+  advance(SESSION_FRAME_TTL_MS + 1);
+  await read("w");
+  vi.advanceTimersByTime(SWEEP_CHECK_INTERVAL_MS);
+  await vi.waitFor(() => expect(files.size).toBe(0));
+  expect(expire).toHaveBeenCalledTimes(2);
+
+  await preview();
+  advance(SESSION_FRAME_TTL_MS + 1);
+  vi.advanceTimersByTime(SWEEP_CHECK_INTERVAL_MS);
+  await vi.waitFor(() => expect(files.size).toBe(0));
+  expect(expire).toHaveBeenCalledTimes(3);
+
+  expect(vi.getTimerCount()).toBe(1);
+  await pool.close();
+  expect(close).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
 });

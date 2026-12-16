@@ -9,7 +9,7 @@ import type { HostContext } from "./context";
 import type { HostMetadata, LocalRecoveryMetadata } from "./metadata";
 import type { HostedLifecycleMetadata } from "./hosted-convex-lifecycle";
 
-type CleanupMetadata = Pick<
+export type CleanupMetadata = Pick<
   HostMetadata,
   "listCleanup" | "claimCleanup" | "ackCleanup" | "expireServerSessionFrames"
 > &
@@ -21,10 +21,11 @@ type CleanupMetadata = Pick<
       >
   );
 
-type CleanupContext = Pick<
-  HostContext,
-  "vault" | "dataFrameStorage" | "dataPlaneRuntime"
-> & {
+type CleanupContext = Pick<HostContext, "vault" | "dataFrameStorage"> & {
+  dataPlaneRuntime?: Pick<
+    NonNullable<HostContext["dataPlaneRuntime"]>,
+    "unregisterTable"
+  >;
   metadata: CleanupMetadata;
 };
 
@@ -35,6 +36,10 @@ type CleanupContext = Pick<
  */
 export const SESSION_FRAME_TTL_MS = 24 * 60 * 60 * 1000;
 export const SESSION_FRAME_SWEEP_INTERVAL_MS = 60 * 60 * 1000;
+/** A hosted workspace checks this often, in memory, whether a sweep is due. */
+export const SWEEP_CHECK_INTERVAL_MS = 60 * 1000;
+/** Batches one check may expire; a longer backlog resumes at the next check. */
+const SWEEP_BATCHES_PER_CHECK = 40;
 
 interface FrameSweep {
   dueAt: number;
@@ -118,6 +123,28 @@ export class HostResourceCleanup {
   start(): void {
     this.timer = setInterval(() => this.run(), 1000);
     this.timer.unref();
+  }
+  /**
+   * Run only while a frame sweep is due. A hosted workspace drains its outbox
+   * on writes, so polling the backend every second, as `start` does, would be
+   * waste; but a workspace that is only read must still expire its frames.
+   */
+  startFrameSweeps(): void {
+    this.timer = setInterval(() => this.sweepFrames(), SWEEP_CHECK_INTERVAL_MS);
+    this.timer.unref();
+  }
+  private async sweepFrames(): Promise<void> {
+    if (this.active) return;
+    for (
+      let batch = 0;
+      batch < SWEEP_BATCHES_PER_CHECK && !this.closed && this.sweepIsDue();
+      batch++
+    )
+      await this.run();
+  }
+  private sweepIsDue(): boolean {
+    const storage = this.ctx.dataFrameStorage;
+    return !!storage && Date.now() >= (frameSweeps.get(storage)?.dueAt ?? 0);
   }
   run(): Promise<void> {
     if (this.closed) return Promise.resolve();

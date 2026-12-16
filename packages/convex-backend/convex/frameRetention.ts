@@ -96,16 +96,36 @@ async function retireFrame(
   await ctx.db.delete(frame._id);
 }
 
+/** The name every ephemeral result gets. */
+export const SESSION_FRAME_NAME = "Live fetch";
+/**
+ * Older hosts wrote ephemeral results without a lifecycle. The generated name
+ * on a frame bound to nothing identifies them; a table can also be called
+ * "Live fetch", but its frames carry a definition and a source.
+ */
+function isUnmarkedSessionFrame(frame: FrameDoc): boolean {
+  return (
+    frame.name === SESSION_FRAME_NAME &&
+    !frame.insightId &&
+    !frame.definitionId &&
+    !frame.sourceId
+  );
+}
+
 /** Frames one expiry transaction handles; the host drains their blobs before the next. */
 export const EXPIRY_BATCH = 25;
 const EXPIRY_REFERENCE_TABLES = WORKSPACE_REFERENCE_TABLES.filter(
   (table) => table !== "dataFrames",
 );
 /**
- * Retire one batch of `serverSession` frames created before `createdBefore`,
- * oldest first, keeping any that a table, insight, visualization, dashboard,
- * draft, or pending host batch references. Returns the creation time to resume
- * after, or null once the range is exhausted.
+ * Retire one batch of ephemeral frames created before `createdBefore`, oldest
+ * first, keeping any that a table, insight, visualization, dashboard, draft, or
+ * pending host batch references. Returns the creation time to resume after, or
+ * null once the range is exhausted.
+ *
+ * Ephemeral frames from older hosts expire by the same rules. Those that stay,
+ * because they are referenced or too recent, get the `serverSession` lifecycle
+ * here, so that one sweep takes them all out of the durable frames' scan cap.
  *
  * Frame rows are not searched for references, so no number of frames can block
  * expiry. A frame row can only name another frame's blob, and the cleanup
@@ -118,7 +138,7 @@ export async function expireSessionFrames(
   createdBefore: number,
   resumeAfter: number,
 ): Promise<number | null> {
-  const expired = await ctx.db
+  const marked = await ctx.db
     .query("dataFrames")
     .withIndex("by_workspaceId_and_lifecycle", (q) =>
       q
@@ -128,18 +148,49 @@ export async function expireSessionFrames(
         .lt("_creationTime", createdBefore),
     )
     .take(EXPIRY_BATCH);
-  if (!expired.length) return null;
+  const unmarked = await ctx.db
+    .query("dataFrames")
+    .withIndex("by_workspaceId_and_name_and_lifecycle", (q) =>
+      q
+        .eq("workspaceId", workspaceId)
+        .eq("name", SESSION_FRAME_NAME)
+        .eq("analysis.lifecycle.kind", undefined)
+        .gt("_creationTime", resumeAfter),
+    )
+    .take(EXPIRY_BATCH);
+  // Both ranges are in creation order, so one resume point serves them both.
+  const batch = [...marked, ...unmarked]
+    .sort((a, b) => a._creationTime - b._creationTime)
+    .slice(0, EXPIRY_BATCH);
+  if (!batch.length) return null;
+  const unmarkedIds = new Set(
+    unmarked.filter(isUnmarkedSessionFrame).map((frame) => frame._id),
+  );
+  const markedIds = new Set(marked.map((frame) => frame._id));
+  const expired = batch.filter(
+    (frame) =>
+      frame._creationTime < createdBefore &&
+      (markedIds.has(frame._id) || unmarkedIds.has(frame._id)),
+  );
   const referenced = await externallyReferencedFrameIds(
     ctx,
     workspaceId,
     expired,
     EXPIRY_REFERENCE_TABLES,
   );
-  for (const frame of expired)
-    if (!referenced.has(frame.id)) await retireFrame(ctx, workspaceId, frame);
-  return expired.length < EXPIRY_BATCH
+  const retired = expired.filter((frame) => !referenced.has(frame.id));
+  for (const frame of retired) await retireFrame(ctx, workspaceId, frame);
+  for (const frame of batch)
+    if (unmarkedIds.has(frame._id) && !retired.includes(frame))
+      await ctx.db.patch(frame._id, {
+        analysis: {
+          ...(frame.analysis as Record<string, unknown> | null | undefined),
+          lifecycle: { kind: "serverSession" },
+        },
+      });
+  return batch.length < EXPIRY_BATCH
     ? null
-    : expired[expired.length - 1]!._creationTime;
+    : batch[batch.length - 1]!._creationTime;
 }
 
 export async function externallyReferencedFrameIds(

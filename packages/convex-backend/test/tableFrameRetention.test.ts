@@ -328,7 +328,11 @@ it("still publishes a saved result when the insight already holds more than 1000
 }, 60_000);
 
 const ephemeral = { lifecycle: { kind: "serverSession" } };
-async function seedFrames(count: number, analysis?: typeof ephemeral) {
+async function seedFrames(
+  count: number,
+  analysis?: typeof ephemeral,
+  row: { name?: string; definitionId?: string; sourceId?: null } = {},
+) {
   const ids = Array.from({ length: count }, () => crypto.randomUUID());
   await t.run(async (ctx) => {
     for (const id of ids)
@@ -341,10 +345,18 @@ async function seedFrames(count: number, analysis?: typeof ephemeral) {
         storage: { type: "file", key: id },
         fieldIds: [],
         ...(analysis ? { analysis } : {}),
+        ...row,
       });
   });
   return ids;
 }
+const frames = () =>
+  t.run((ctx) =>
+    ctx.db
+      .query("dataFrames")
+      .withIndex("by_workspaceId_and_id", (q) => q.eq("workspaceId", "w"))
+      .take(5000),
+  );
 
 it("keeps pruning table refreshes while more than 1000 ephemeral frames exist", async () => {
   const { sourceId, tableId } = await seed();
@@ -389,13 +401,6 @@ it("expires old unreferenced ephemeral frames however many frames the workspace 
       }),
     ],
   });
-  const frames = () =>
-    t.run((ctx) =>
-      ctx.db
-        .query("dataFrames")
-        .withIndex("by_workspaceId_and_id", (q) => q.eq("workspaceId", "w"))
-        .take(5000),
-    );
   const createdBefore = (await frames()).find(
     (frame) => frame.id === fresh,
   )!._creationTime;
@@ -408,5 +413,48 @@ it("expires old unreferenced ephemeral frames however many frames the workspace 
     });
   expect((await frames()).map((frame) => frame.id).sort()).toEqual(
     [...durable, ...referenced, fresh!].sort(),
+  );
+}, 60_000);
+
+it("expires unmarked Live fetch frames from older hosts and frees the scan cap they filled", async () => {
+  const { sourceId, tableId } = await seed();
+  const legacy = { name: "Live fetch", sourceId: null };
+  const [held] = await seedFrames(1, undefined, legacy);
+  // A table may be called "Live fetch" too; its frames are durable.
+  const bound = await seedFrames(EXPIRY_BATCH, undefined, {
+    name: "Live fetch",
+    definitionId: crypto.randomUUID(),
+  });
+  await seedFrames(1001, undefined, legacy);
+  const recent = await seedFrames(1001, undefined, legacy);
+  await t.run((ctx) =>
+    ctx.db.insert("visualizations", {
+      workspaceId: "w",
+      id: crypto.randomUUID(),
+      revision: 1,
+      name: "Holder",
+      createdAt: 1,
+      dataFrameId: held!,
+    }),
+  );
+  const createdBefore = (await frames()).find(
+    (frame) => frame.id === recent[0],
+  )!._creationTime;
+  let resumeAfter: number | null = 0;
+  while (resumeAfter !== null)
+    resumeAfter = await t.mutation(internal.host.expireServerSessionFrames, {
+      workspaceId: "w",
+      createdBefore,
+      resumeAfter,
+    });
+  expect((await frames()).map((frame) => frame.id).sort()).toEqual(
+    [held!, ...bound, ...recent].sort(),
+  );
+  // The recent ones are still there, yet a refresh prunes again.
+  const first = await refresh(sourceId, tableId, null, 1),
+    second = await refresh(sourceId, tableId, first, 2),
+    third = await refresh(sourceId, tableId, second, 3);
+  expect((await tableFrames(tableId)).map((f) => f.id).sort()).toEqual(
+    [second, third].sort(),
   );
 }, 60_000);

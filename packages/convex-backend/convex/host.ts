@@ -33,6 +33,7 @@ import {
   expireSessionFrames,
   frameHistory,
   pruneFrames,
+  SESSION_FRAME_NAME,
 } from "./frameRetention";
 import { LIMIT, canRead } from "./graph";
 import { validateMetric } from "./engine";
@@ -1001,7 +1002,7 @@ export const publishMaterialization = internalMutation({
         name:
           target.kind === "saved"
             ? `Insight ${target.insightId}`
-            : "Live fetch",
+            : SESSION_FRAME_NAME,
         ...(target.kind === "saved" ? { insightId: target.insightId } : {}),
         columnCount: result.fieldIds.length,
         analysis: {
