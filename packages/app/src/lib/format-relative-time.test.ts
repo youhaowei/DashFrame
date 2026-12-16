@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   formatRelativeTime,
+  formatRecentTime,
   formatRelativeTimeWithVerb,
 } from "./format-relative-time";
 
@@ -33,5 +34,25 @@ describe("formatRelativeTime", () => {
     expect(
       formatRelativeTimeWithVerb("refreshed", now, now + 2 * 3_600_000),
     ).toBe("—");
+  });
+});
+
+describe("formatRecentTime", () => {
+  // Local wall-clock times, so calendar days do not depend on the runner's zone.
+  const now = new Date(2026, 11, 16, 9, 0).getTime();
+
+  it("stays relative within a day, then names the calendar day", () => {
+    expect(formatRecentTime(now, now - 5 * 60_000)).toBe("5m ago");
+    // 20 hours back crosses midnight but is still under a day.
+    expect(formatRecentTime(now, now - 20 * 3_600_000)).toBe("20h ago");
+    expect(formatRecentTime(now, new Date(2026, 11, 15, 1, 0).getTime())).toBe(
+      "Yesterday",
+    );
+    expect(formatRecentTime(now, new Date(2026, 10, 28, 9, 0).getTime())).toBe(
+      "Nov 28",
+    );
+    expect(formatRecentTime(now, new Date(2025, 10, 28, 9, 0).getTime())).toBe(
+      "Nov 28, 2025",
+    );
   });
 });

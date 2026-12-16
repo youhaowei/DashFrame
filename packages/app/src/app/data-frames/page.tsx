@@ -18,7 +18,7 @@ import {
 import {
   formatAbsoluteDate,
   formatAbsoluteDateTime,
-  formatRelativeTimeWithVerb,
+  formatRecentTime,
 } from "@/lib/format-relative-time";
 import { useConfirmDialogStore } from "@/lib/stores/confirm-dialog-store";
 import { api } from "@dashframe/convex-backend/api";
@@ -77,18 +77,6 @@ function resolveDefinitionName(
   return dataTableNameById.get(definitionId) ?? "Unknown table";
 }
 
-/** "800 rows × 7 cols"; unknown counts stay "?". */
-function formatDimensions(entry: DataFrameEntry): string {
-  const rows = entry.rowCount;
-  const cols = entry.columnCount;
-  return `${countText(rows, "row")} × ${countText(cols, "col")}`;
-}
-
-function countText(count: number | undefined, noun: string): string {
-  const word = count === 1 ? noun : noun + "s";
-  return `${count === undefined ? "?" : count.toLocaleString("en-US")} ${word}`;
-}
-
 /** The name the host gives an insight's saved result: `Insight <id>`. */
 function isGeneratedInsightFrameName(entry: DataFrameEntry): boolean {
   return !!entry.insightId && entry.name === `Insight ${entry.insightId}`;
@@ -97,9 +85,8 @@ function isGeneratedInsightFrameName(entry: DataFrameEntry): boolean {
 /** What produced a frame, in the reader's terms. */
 interface FrameProvenance {
   name: string;
+  /** One short line: where the frame's rows came from. */
   source: string;
-  /** What the insight computes; null when it cannot be told truthfully. */
-  definition: string | null;
 }
 
 /**
@@ -120,20 +107,33 @@ export function isLiveFetchFrame(entry: DataFrameEntry): boolean {
   );
 }
 
-/**
- * Metrics, then how many filters, e.g. "Revenue, Orders · 2 filters". Legacy
- * insights can lack metrics or filters (stored as null), so neither is assumed.
- */
-function summarizeInsightDefinition(insight: Insight): string {
-  const parts: string[] = [];
-  const metrics = Array.isArray(insight.metrics)
-    ? insight.metrics.map((metric) => metric?.name).filter(Boolean)
-    : [];
-  parts.push(metrics.length > 0 ? metrics.join(", ") : "No metrics");
-  const filters = Array.isArray(insight.filters) ? insight.filters.length : 0;
-  if (filters > 0)
-    parts.push(`${filters} ${filters === 1 ? "filter" : "filters"}`);
-  return parts.join(" · ");
+const CONNECTOR_LABELS: Record<string, string> = {
+  local: "Local",
+  rest: "REST",
+  postgres: "Postgres",
+  notion: "Notion",
+  convex: "Convex",
+};
+
+/** The connector a live fetch read from, e.g. "Notion"; "Live fetch" when unknown. */
+function liveFetchSource(entry: DataFrameEntry): string {
+  const kind = (
+    entry.analysis as
+      | { provenance?: { connectorKind?: unknown } }
+      | null
+      | undefined
+  )?.provenance?.connectorKind;
+  if (typeof kind !== "string" || !kind) return "Live fetch";
+  return CONNECTOR_LABELS[kind] ?? kind.charAt(0).toUpperCase() + kind.slice(1);
+}
+
+/** "Warehouse / Orders" for a table-backed frame. */
+function tableFrameSource(
+  sourceName: string | null,
+  tableName: string | null,
+): string {
+  if (sourceName && tableName) return `${sourceName} / ${tableName}`;
+  return sourceName ?? tableName ?? "Direct load";
 }
 
 function insightFrameProvenance(
@@ -147,38 +147,26 @@ function insightFrameProvenance(
 ): FrameProvenance {
   const frameName = (fallback: string) =>
     isGeneratedInsightFrameName(entry) ? fallback : entry.name;
-  if (loading)
-    return {
-      name: frameName("Insight result"),
-      source: "…",
-      definition: "…",
-    };
+  if (loading) return { name: frameName("Insight result"), source: "…" };
   if (insightsUnavailable)
-    return {
-      name: frameName("Insight result"),
-      source: "From Insight",
-      definition: null,
-    };
+    return { name: frameName("Insight result"), source: "Insight" };
   if (!insight)
     return {
       name: frameName("Result of a deleted insight"),
       source: "Deleted insight",
-      definition: null,
     };
   // Only the insight's current result — refreshed at or after the insight's
   // last edit — was computed from what the insight reads and computes now.
   if (entry.currentInsightResult !== true)
     return {
       name: frameName(`${insight.name} (previous result)`),
-      source: `Previous result of insight “${insight.name}”`,
-      definition: null,
+      source: `Previous result · ${insight.name}`,
     };
   const refreshedAt = entry.lastRefreshedAt ?? entry.createdAt;
   if (typeof insight.updatedAt === "number" && insight.updatedAt > refreshedAt)
     return {
       name: frameName(insight.name),
-      source: `Result of insight “${insight.name}” (edited since refresh)`,
-      definition: null,
+      source: `Insight · ${insight.name} (edited)`,
     };
   return {
     name: frameName(insight.name),
@@ -188,11 +176,10 @@ function insightFrameProvenance(
       tableName,
       insightName,
     ),
-    definition: summarizeInsightDefinition(insight),
   };
 }
 
-/** "Insight “X” on table “Orders”"; legacy insights may have no source. */
+/** "Insight · Orders": what the insight reads; legacy insights may have no source. */
 function describeInsightSource(
   insight: Insight,
   tablesUnavailable: boolean,
@@ -200,15 +187,12 @@ function describeInsightSource(
   insightName: (id: string) => string | undefined,
 ): string {
   const source = insight.source as Insight["source"] | null | undefined;
-  if (!source?.sourceId) return `Insight “${insight.name}”`;
-  const missingTable = tablesUnavailable
-    ? "unavailable table"
-    : "deleted table";
-  const upstream =
-    source.sourceType === "dataTable"
-      ? `table “${tableName(source.sourceId) ?? missingTable}”`
-      : `insight “${insightName(source.sourceId) ?? "deleted insight"}”`;
-  return `Insight “${insight.name}” on ${upstream}`;
+  if (!source?.sourceId) return "Insight";
+  if (source.sourceType !== "dataTable")
+    return `Insight · ${insightName(source.sourceId) ?? "Deleted insight"}`;
+  const table = tableName(source.sourceId);
+  if (table) return `Insight · ${table}`;
+  return tablesUnavailable ? "Insight" : "Insight · Deleted table";
 }
 
 export default function DataFramesPage() {
@@ -347,80 +331,78 @@ export default function DataFramesPage() {
     const provenance = provenanceOf(entry);
     const liveFetch = isLiveFetchFrame(entry);
     const name = provenance?.name ?? entry.name;
-    const sourceName = resolveSourceName(
-      entry.sourceId,
-      isLoadingDataSources,
-      dataSourceNameById,
-    );
-    const tableName = resolveDefinitionName(
-      entry.definitionId,
-      isLoadingDataTables,
-      dataTableNameById,
-    );
     const source =
       provenance?.source ??
-      (liveFetch ? "Workbench preview" : (sourceName ?? "Direct load"));
-    const definition = provenance ? provenance.definition : null;
+      (liveFetch
+        ? liveFetchSource(entry)
+        : tableFrameSource(
+            resolveSourceName(
+              entry.sourceId,
+              isLoadingDataSources,
+              dataSourceNameById,
+            ),
+            resolveDefinitionName(
+              entry.definitionId,
+              isLoadingDataTables,
+              dataTableNameById,
+            ),
+          ));
     const refreshedAt = entry.lastRefreshedAt;
+    const updatedTitle = `Created ${formatAbsoluteDate(entry.createdAt)}${
+      refreshedAt ? ` · refreshed ${formatAbsoluteDateTime(refreshedAt)}` : ""
+    }`;
 
     return (
-      <li
+      <tr
         key={entry.id}
-        className="group relative flex min-w-0 items-start gap-2.5 rounded-md px-2 py-2 transition-colors duration-150 hover:bg-neutral-bg-muted focus-within:bg-neutral-bg-muted motion-reduce:transition-none dark:hover:bg-neutral-fg/[0.05] dark:focus-within:bg-neutral-fg/[0.05]"
+        className="group border-b border-neutral-border-subtle transition-colors duration-150 last:border-b-0 hover:bg-neutral-bg-muted focus-within:bg-neutral-bg-muted motion-reduce:transition-none dark:hover:bg-neutral-fg/[0.05] dark:focus-within:bg-neutral-fg/[0.05]"
       >
-        <TableIcon
-          aria-hidden
-          className="mt-0.5 h-4 w-4 shrink-0 text-neutral-fg-subtle"
-        />
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-baseline gap-2 text-[13px] leading-5">
-            <h2 className="min-w-0 truncate font-medium text-neutral-fg">
-              {name}
-            </h2>
-            {liveFetch && (
-              <Badge variant="soft" color="secondary" className="shrink-0">
-                Temporary
-              </Badge>
-            )}
-            <span className="shrink-0 text-xs tabular-nums text-neutral-fg-subtle">
-              {formatDimensions(entry)}
-            </span>
+        <td className="py-2 pr-4 pl-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <TableIcon
+              aria-hidden
+              className="h-4 w-4 shrink-0 text-neutral-fg-subtle"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="flex min-w-0 items-center gap-2">
+                <span
+                  data-slot="frame-name"
+                  className="min-w-0 truncate font-medium text-neutral-fg"
+                  title={name}
+                >
+                  {name}
+                </span>
+                {liveFetch && (
+                  <Badge variant="soft" color="secondary" className="shrink-0">
+                    Temporary
+                  </Badge>
+                )}
+              </div>
+              {/* Narrow windows fold the Source column under the name. */}
+              <div
+                aria-hidden
+                className="truncate text-xs text-neutral-fg-subtle sm:hidden"
+                title={source}
+              >
+                {source}
+              </div>
+            </div>
           </div>
-          <p
-            data-slot="frame-provenance"
-            className="mt-0.5 text-xs leading-4 break-words text-neutral-fg-subtle"
-          >
-            <span className="text-neutral-fg-subtle">Source </span>
-            <span className="text-neutral-fg/80">{source}</span>
-            {!provenance && tableName && (
-              <>
-                <span aria-hidden="true"> · </span>
-                <span className="text-neutral-fg-subtle">Table </span>
-                <span className="text-neutral-fg/80">{tableName}</span>
-              </>
-            )}
-            {definition && (
-              <>
-                <span aria-hidden="true"> · </span>
-                <span className="text-neutral-fg-subtle">Definition </span>
-                <span className="text-neutral-fg/80">{definition}</span>
-              </>
-            )}
-          </p>
-        </div>
-        <span
-          className="mt-0.5 shrink-0 pr-8 text-xs leading-4 tabular-nums text-neutral-fg-subtle"
-          title={`Created ${formatAbsoluteDate(entry.createdAt)}${
-            refreshedAt
-              ? ` · refreshed ${formatAbsoluteDateTime(refreshedAt)}`
-              : ""
-          }`}
+        </td>
+        <td
+          data-slot="frame-source"
+          className="hidden truncate py-2 pr-4 text-neutral-fg-subtle sm:table-cell"
+          title={source}
         >
-          {refreshedAt
-            ? formatRelativeTimeWithVerb("Refreshed", now, refreshedAt)
-            : `Created ${formatAbsoluteDate(entry.createdAt)}`}
-        </span>
-        <div className="absolute top-1.5 right-1.5">
+          {source}
+        </td>
+        <td
+          className="py-2 pr-1 text-right whitespace-nowrap tabular-nums text-neutral-fg-subtle"
+          title={updatedTitle}
+        >
+          {formatRecentTime(now, refreshedAt ?? entry.createdAt)}
+        </td>
+        <td className="py-1 pr-1 text-right">
           <DropdownMenu>
             <RoutedCardActionMenuTrigger />
             <DropdownMenuContent align="end">
@@ -436,8 +418,8 @@ export default function DataFramesPage() {
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-        </div>
-      </li>
+        </td>
+      </tr>
     );
   };
 
@@ -505,9 +487,34 @@ export default function DataFramesPage() {
       }
     >
       {filteredDataFrames.length > 0 ? (
-        <ul className="-mx-2 flex flex-col">
-          {filteredDataFrames.map(renderDataFrameRow)}
-        </ul>
+        <table className="-mx-2 w-[calc(100%+1rem)] table-fixed border-collapse text-[13px] leading-5">
+          <colgroup>
+            <col />
+            <col className="hidden w-[38%] sm:table-column" />
+            <col className="w-24" />
+            <col className="w-10" />
+          </colgroup>
+          <thead>
+            <tr className="border-b border-neutral-border text-left text-xs text-neutral-fg-subtle">
+              <th scope="col" className="py-1.5 pr-4 pl-2 font-medium">
+                Name
+              </th>
+              <th
+                scope="col"
+                className="hidden py-1.5 pr-4 font-medium sm:table-cell"
+              >
+                Source
+              </th>
+              <th scope="col" className="py-1.5 pr-1 text-right font-medium">
+                Updated
+              </th>
+              <th scope="col">
+                <span className="sr-only">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>{filteredDataFrames.map(renderDataFrameRow)}</tbody>
+        </table>
       ) : (
         <ArtifactEmptyState
           title={

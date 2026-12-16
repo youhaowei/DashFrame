@@ -38,12 +38,14 @@ export function formatRelativeTimeWithVerb(
 let cachedTimeZone: string | undefined;
 let cachedAbsoluteDate: Intl.DateTimeFormat | undefined;
 let cachedAbsoluteDateTime: Intl.DateTimeFormat | undefined;
+let cachedMonthDay: Intl.DateTimeFormat | undefined;
 
 function getLocalFormatters() {
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   if (
     !cachedAbsoluteDate ||
     !cachedAbsoluteDateTime ||
+    !cachedMonthDay ||
     cachedTimeZone !== timeZone
   ) {
     cachedTimeZone = timeZone;
@@ -61,8 +63,17 @@ function getLocalFormatters() {
       minute: "2-digit",
       timeZone,
     });
+    cachedMonthDay = new Intl.DateTimeFormat("en-US", {
+      month: "short",
+      day: "numeric",
+      timeZone,
+    });
   }
-  return { date: cachedAbsoluteDate, dateTime: cachedAbsoluteDateTime };
+  return {
+    date: cachedAbsoluteDate,
+    dateTime: cachedAbsoluteDateTime,
+    monthDay: cachedMonthDay,
+  };
 }
 
 /** An app timestamp (epoch ms) as a local calendar date: "Dec 9, 2026". */
@@ -79,4 +90,33 @@ export function formatAbsoluteDateTime(timestamp: number): string {
   return Number.isNaN(date.getTime())
     ? "—"
     : getLocalFormatters().dateTime.format(date);
+}
+
+const DAY_MS = 86_400_000;
+
+function localDayStart(timestamp: number): number {
+  const date = new Date(timestamp);
+  return new Date(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate(),
+  ).getTime();
+}
+
+/**
+ * A compact "when" for list cells: "5m ago" / "3h ago" within a day, then
+ * "Yesterday", then "Nov 28" (with the year once it is not this year's).
+ */
+export function formatRecentTime(now: number, timestamp: number): string {
+  const relative = formatRelativeTime(now, timestamp);
+  if (relative === "—" || now - timestamp < DAY_MS) return relative;
+  const days = Math.round(
+    (localDayStart(now) - localDayStart(timestamp)) / DAY_MS,
+  );
+  if (days === 1) return "Yesterday";
+  const sameYear =
+    new Date(now).getFullYear() === new Date(timestamp).getFullYear();
+  return sameYear
+    ? getLocalFormatters().monthDay.format(new Date(timestamp))
+    : formatAbsoluteDate(timestamp);
 }

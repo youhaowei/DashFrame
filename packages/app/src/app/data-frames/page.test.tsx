@@ -93,10 +93,16 @@ async function openFrameMenu(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("button", { name: "More options" }));
 }
 
-/** Each row's provenance line: "Source … · Definition …". */
+/** Each row's Source cell, e.g. "Warehouse / Orders". */
 function provenanceLines() {
-  return [...document.querySelectorAll('[data-slot="frame-provenance"]')].map(
-    (line) => line.textContent ?? "",
+  return [...document.querySelectorAll('[data-slot="frame-source"]')].map(
+    (cell) => cell.textContent ?? "",
+  );
+}
+
+function frameNames() {
+  return [...document.querySelectorAll('[data-slot="frame-name"]')].map(
+    (cell) => cell.textContent ?? "",
   );
 }
 
@@ -160,7 +166,7 @@ describe("DataFramesPage", () => {
     expect(frameNamesInDocument(names)).toEqual(["Beta", "Alpha", "Gamma"]);
   });
 
-  it("names an insight's saved result after the insight and what it computes", () => {
+  it("names an insight's saved result after the insight and what it reads", () => {
     const insightId = "9ee70e6d-9d21-4837-8718-ba422f5752a5";
     const goneId = "0b1c2d3e-0000-4000-8000-000000000000";
     configureQueries({
@@ -211,15 +217,12 @@ describe("DataFramesPage", () => {
     screen.getByText("Revenue by region");
     screen.getByText("Kept name");
     screen.getByText("Result of a deleted insight");
-    expect(
-      provenanceLines().filter(
-        (line) =>
-          line ===
-          "Source Insight “Revenue by region” on table “Orders” · Definition Revenue, Orders · 1 filter",
-      ),
-    ).toHaveLength(2);
-    // A deleted insight's definition is unknown, so the row shows no Definition.
-    expect(provenanceLines()).toContain("Source Deleted insight");
+    expect(provenanceLines()).toEqual([
+      // Sorted by name: Kept name, Result of a deleted insight, Revenue by region.
+      "Insight · Orders",
+      "Deleted insight",
+      "Insight · Orders",
+    ]);
   });
 
   it("labels an insight's earlier result as such, not with its current definition", () => {
@@ -249,11 +252,8 @@ describe("DataFramesPage", () => {
     render(<DataFramesPage />);
 
     screen.getByText("Revenue by region (previous result)");
-    expect(provenanceLines()).toEqual([
-      "Source Previous result of insight “Revenue by region”",
-    ]);
-    expect(document.body.textContent).not.toContain("Revenue ·");
-    expect(document.body.textContent).not.toContain("table “Orders”");
+    expect(provenanceLines()).toEqual(["Previous result · Revenue by region"]);
+    expect(document.body.textContent).not.toContain("Orders");
   });
 
   it("describes a legacy insight's result without metrics or a source", () => {
@@ -281,9 +281,7 @@ describe("DataFramesPage", () => {
     });
     render(<DataFramesPage />);
 
-    expect(provenanceLines()).toEqual([
-      "Source Insight “Old question” · Definition No metrics",
-    ]);
+    expect(provenanceLines()).toEqual(["Insight"]);
   });
 
   it("does not attribute a newly edited insight definition to an older refreshed frame", () => {
@@ -315,10 +313,8 @@ describe("DataFramesPage", () => {
     });
     render(<DataFramesPage />);
 
-    expect(provenanceLines()).toEqual([
-      "Source Result of insight “Revenue by region” (edited since refresh)",
-    ]);
-    expect(document.body.textContent).not.toContain("table “Orders”");
+    expect(provenanceLines()).toEqual(["Insight · Revenue by region (edited)"]);
+    expect(document.body.textContent).not.toContain("Orders");
   });
 
   it("hides live fetches until asked, and counts them", async () => {
@@ -330,7 +326,10 @@ describe("DataFramesPage", () => {
           name: "Live fetch",
           sourceId: undefined,
           definitionId: undefined,
-          analysis: { lifecycle: { kind: "serverSession" } },
+          analysis: {
+            lifecycle: { kind: "serverSession" },
+            provenance: { connectorKind: "notion", bindingVersion: "v1" },
+          },
         }),
         // Written by an older host, before frames carried a lifecycle.
         makeFrame({
@@ -344,13 +343,18 @@ describe("DataFramesPage", () => {
     const user = userEvent.setup();
     render(<DataFramesPage />);
 
-    expect(screen.queryByText("Live fetch")).toBeNull();
-    expect(provenanceLines()).toEqual(["Source Warehouse · Table Orders"]);
+    expect(frameNames()).toEqual(["Sales data"]);
+    expect(provenanceLines()).toEqual(["Warehouse / Orders"]);
     const toggle = screen.getByRole("button", { name: "Show live fetches 2" });
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
 
     await user.click(toggle);
-    expect(screen.getAllByText("Live fetch")).toHaveLength(2);
+    expect(frameNames()).toEqual(["Live fetch", "Live fetch", "Sales data"]);
+    expect(provenanceLines()).toEqual([
+      "Notion",
+      "Live fetch",
+      "Warehouse / Orders",
+    ]);
     expect(toggle.getAttribute("aria-pressed")).toBe("true");
   });
 
