@@ -6,7 +6,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Alert,
+  AlertDescription,
 } from "@wystack/ui-react";
+import { AlertCircleIcon } from "@wystack/ui-react/icons";
 
 /** The steps of a draft, pinned by count and (when preview loaded) log signature. */
 export interface DraftSteps {
@@ -80,12 +83,12 @@ export function DiscardDraftDialog({
           </DialogDescription>
         </DialogHeader>
         {warning && (
-          <p
-            role="alert"
-            className="rounded-md bg-palette-warning/10 p-3 text-sm text-neutral-fg"
-          >
-            {warning}
-          </p>
+          <Alert color="warning" className="isolate">
+            <AlertCircleIcon aria-hidden />
+            <AlertDescription className="text-neutral-fg">
+              {warning}
+            </AlertDescription>
+          </Alert>
         )}
         <DialogFooter>
           <Button label="Cancel" variant="outline" onClick={onCancel} />

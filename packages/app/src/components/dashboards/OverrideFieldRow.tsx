@@ -309,13 +309,12 @@ export function OverrideFieldRow({
             </span>
           )}
           {state.type === "pinned" && !isEditing && (
-            <button
-              type="button"
+            <Button
+              variant="link"
+              label={`${formatOperator(operator)} ${formatFilterValue(state.filter)}`}
               onClick={startEditing}
-              className="truncate text-left text-xs text-neutral-fg-subtle underline-offset-2 hover:underline"
-            >
-              {formatOperator(operator)} {formatFilterValue(state.filter)}
-            </button>
+              className="block h-auto min-w-0 truncate rounded-sm p-0 text-left text-xs font-normal text-neutral-fg-subtle underline-offset-2"
+            />
           )}
           {state.type === "cleared" && (
             <span className="text-xs text-neutral-fg-subtle">

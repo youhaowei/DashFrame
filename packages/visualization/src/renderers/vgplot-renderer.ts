@@ -1277,7 +1277,7 @@ function renderIncompleteEncoding(
     height: 100%;
     padding: 24px;
     text-align: center;
-    color: var(--muted-foreground, #6b7280);
+    color: var(--neutral-fg-subtle);
   `;
 
   // Create SVG icon

@@ -15,8 +15,12 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
+  Alert,
+  AlertDescription,
+  AlertTitle,
 } from "@wystack/ui-react";
-import { useEffect, useRef, useState } from "react";
+import { AlertCircleIcon } from "@wystack/ui-react/icons";
+import { useEffect, useId, useRef, useState } from "react";
 
 interface AccessCredentialsDialogProps {
   open: boolean;
@@ -36,6 +40,7 @@ export function AccessCredentialsDialog({
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<"endpoint" | "credential" | null>(null);
   const issuedCredentials = credentials.data ?? [];
+  const issuedTitleId = useId();
   // Live mirror of `open` so an in-flight issuance can tell whether the dialog
   // was closed before it resolved (the async closure captures a stale `open`).
   const openRef = useRef(open);
@@ -177,26 +182,37 @@ export function AccessCredentialsDialog({
           </section>
 
           {issued && (
-            <section className="space-y-2 rounded-lg border border-palette-warning/40 bg-palette-warning/10 p-3">
-              <h3 className="text-sm font-semibold">
+            // A labelled group, not a live region: Alert defaults to
+            // role="alert", which would read the plaintext secret aloud.
+            // Only the non-sensitive notice is announced.
+            <Alert
+              color="warning"
+              role="group"
+              aria-labelledby={issuedTitleId}
+              className="isolate"
+            >
+              <AlertCircleIcon aria-hidden />
+              <AlertTitle id={issuedTitleId} className="text-neutral-fg">
                 Copy this credential now
-              </h3>
-              <p className="text-xs text-neutral-fg-subtle">
-                DashFrame stores its verifier in the secret vault. This value
-                cannot be shown again.
-              </p>
-              <div className="flex items-center gap-2">
-                <code className="min-w-0 flex-1 break-all rounded bg-neutral-bg px-2 py-2 text-xs">
-                  {issued.accessCredential}
-                </code>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  label={copied === "credential" ? "Copied" : "Copy"}
-                  onClick={() => copy("credential", issued.accessCredential)}
-                />
-              </div>
-            </section>
+              </AlertTitle>
+              <AlertDescription className="gap-2">
+                <p role="status" className="text-xs">
+                  DashFrame stores its verifier in the secret vault. This value
+                  cannot be shown again.
+                </p>
+                <div className="flex w-full items-center gap-2">
+                  <code className="min-w-0 flex-1 break-all rounded bg-neutral-bg px-2 py-2 text-xs">
+                    {issued.accessCredential}
+                  </code>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    label={copied === "credential" ? "Copied" : "Copy"}
+                    onClick={() => copy("credential", issued.accessCredential)}
+                  />
+                </div>
+              </AlertDescription>
+            </Alert>
           )}
 
           <section className="space-y-3">

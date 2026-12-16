@@ -298,14 +298,13 @@ export function WorkspaceWelcome({ session }: { session: WelcomeSession }) {
         </div>
 
         <div className="mt-7 text-center">
-          <button
-            type="button"
+          <Button
+            variant="link"
+            label={creating ? "Creating…" : "Create a blank dashboard"}
             disabled={busy}
             onClick={createBlank}
-            className="rounded-sm text-[13px] leading-5 text-neutral-fg-subtle underline decoration-neutral-fg/25 underline-offset-4 transition-colors hover:text-neutral-fg hover:decoration-neutral-fg/60 focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none"
-          >
-            {creating ? "Creating…" : "Create a blank dashboard"}
-          </button>
+            className="inline-flex h-auto rounded-sm p-0 text-[13px] leading-5 font-normal text-neutral-fg-subtle underline decoration-neutral-fg/25 hover:text-neutral-fg hover:decoration-neutral-fg/60"
+          />
         </div>
       </div>
 

@@ -23,6 +23,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  LoadingState,
 } from "@wystack/ui-react";
 import {
   CheckIcon,
@@ -124,11 +125,7 @@ function CentreMessage({
 }
 
 function CentreLoading({ label }: { label: string }) {
-  return (
-    <div className="flex h-full items-center justify-center">
-      <p className="text-sm text-neutral-fg-subtle">{label}</p>
-    </div>
-  );
+  return <LoadingState title={label} className="h-full" />;
 }
 
 /**

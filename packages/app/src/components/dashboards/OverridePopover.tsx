@@ -945,12 +945,14 @@ export function OverridePopover({
     <Popover>
       <PopoverTrigger
         render={
-          <button
-            type="button"
-            aria-label="Chart settings on this report"
+          <Button
+            variant="ghost"
+            iconOnly
+            label="Chart settings on this report"
             className={cn(
-              "relative flex h-6 w-6 shrink-0 items-center justify-center rounded-md p-0 text-neutral-fg transition-colors hover:bg-neutral-bg/80",
-              overridePresent && "text-palette-primary",
+              "relative size-6 shrink-0 p-0",
+              overridePresent &&
+                "text-palette-primary hover:text-palette-primary",
             )}
           >
             <SettingsIcon className="h-3.5 w-3.5" />
@@ -960,7 +962,7 @@ export function OverridePopover({
                 className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-palette-primary"
               />
             )}
-          </button>
+          </Button>
         }
       />
 

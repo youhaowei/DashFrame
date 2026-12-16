@@ -32,6 +32,7 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  Button,
 } from "@wystack/ui-react";
 import { ArrowDown, ArrowUp, Sigma } from "lucide-react";
 import {
@@ -333,14 +334,16 @@ export function SortSection({
                 icon={option?.icon ?? <Sigma className="h-3.5 w-3.5" />}
                 title={label}
                 trailing={
-                  <button
-                    type="button"
-                    className="grid h-5 w-5 shrink-0 place-items-center rounded bg-neutral-bg text-neutral-fg-subtle hover:text-neutral-fg focus-visible:ring-2 focus-visible:ring-palette-primary focus-visible:outline-none"
-                    aria-label={
+                  <Button
+                    variant="ghost"
+                    iconOnly
+                    icon={ascending ? ArrowUp : ArrowDown}
+                    label={
                       ascending
                         ? "Ascending; switch to descending"
                         : "Descending; switch to ascending"
                     }
+                    className="size-5 shrink-0 rounded bg-neutral-bg p-0 text-neutral-fg-subtle hover:bg-neutral-bg hover:text-neutral-fg [&_svg]:size-3.5"
                     onClick={() =>
                       onChange(
                         sorts.map((sort, sortIndex) =>
@@ -353,13 +356,7 @@ export function SortSection({
                         ),
                       )
                     }
-                  >
-                    {ascending ? (
-                      <ArrowUp aria-hidden className="h-3.5 w-3.5" />
-                    ) : (
-                      <ArrowDown aria-hidden className="h-3.5 w-3.5" />
-                    )}
-                  </button>
+                  />
                 }
                 removeLabel={`Remove sort ${label}`}
                 onRemove={() =>
@@ -397,13 +394,13 @@ export function SortSection({
                 >
                   {pivotError}
                   {onPivotRetry && (
-                    <button
-                      type="button"
-                      className="ml-2 underline"
+                    <Button
+                      variant="link"
+                      color="danger"
+                      label="Retry pivot columns"
+                      className="ml-2 inline-flex h-auto p-0 text-xs underline"
                       onClick={onPivotRetry}
-                    >
-                      Retry pivot columns
-                    </button>
+                    />
                   )}
                 </p>
               )}

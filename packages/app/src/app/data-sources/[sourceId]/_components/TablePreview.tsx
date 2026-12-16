@@ -4,7 +4,7 @@ import {
   VirtualTable,
   type VirtualTableColumnConfig,
 } from "@dashframe/ui";
-import { Button, Spinner, cn } from "@wystack/ui-react";
+import { Button, LoadingState, cn } from "@wystack/ui-react";
 import { useEffect, useRef, type ReactNode } from "react";
 import { columnDecimalFormatter } from "@/lib/cell-formatter";
 import { formatColumnValue } from "./ColumnInspector";
@@ -98,22 +98,18 @@ export function TablePreview({
   // A table whose data has not been stored yet is not an empty table.
   if (!hasFrame) {
     return (
-      <CenteredStatus>
-        <Spinner size="sm" />
-        <p className="text-sm text-neutral-fg-subtle">Preparing this table…</p>
-      </CenteredStatus>
+      <LoadingState
+        size="sm"
+        title="Preparing this table…"
+        className="h-full"
+      />
     );
   }
 
   // Both views read the preview rows, so its loading and failure states come
   // before either: a failed preview must not read as a list without samples.
   if (preview.isLoading) {
-    return (
-      <CenteredStatus>
-        <Spinner size="sm" />
-        <p className="text-sm text-neutral-fg-subtle">Loading rows…</p>
-      </CenteredStatus>
-    );
+    return <LoadingState size="sm" title="Loading rows…" className="h-full" />;
   }
 
   // A failed load is not an empty table. Checked before the rows because the
@@ -152,7 +148,7 @@ export function TablePreview({
                   onClick={() => onSelectField(field.id)}
                   className={cn(
                     "grid w-full grid-cols-[minmax(0,2fr)_5rem_minmax(0,3fr)] items-center gap-3 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors duration-150 motion-reduce:transition-none",
-                    "hover:bg-neutral-bg-subtle focus-visible:ring-2 focus-visible:ring-palette-primary focus-visible:outline-none",
+                    "hover:bg-neutral-bg-subtle focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:outline-none",
                     selected && "bg-neutral-bg-muted hover:bg-neutral-bg-muted",
                   )}
                 >

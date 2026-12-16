@@ -54,6 +54,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  LoadingState,
 } from "@wystack/ui-react";
 import {
   ChartIcon,
@@ -436,11 +437,7 @@ export default function DashboardDetailContent({
 
   // Show loading state until we have the dashboard (or any fetch is in progress)
   if (isLoading || isFetching || visualizationsLoading || !dashboard) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <p className="text-sm text-neutral-fg-subtle">Loading report...</p>
-      </div>
-    );
+    return <LoadingState title="Loading report..." className="h-full" />;
   }
 
   const addItem = async (

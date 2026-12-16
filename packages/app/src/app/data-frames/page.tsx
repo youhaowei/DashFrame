@@ -41,6 +41,8 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  LoadingState,
+  Badge,
 } from "@wystack/ui-react";
 import { DeleteIcon, TableIcon } from "@wystack/ui-react/icons";
 import { useMemo, useState } from "react";
@@ -376,9 +378,9 @@ export default function DataFramesPage() {
               {name}
             </h2>
             {liveFetch && (
-              <span className="shrink-0 rounded-sm bg-neutral-bg-muted px-1.5 text-[11px] font-medium text-neutral-fg-subtle dark:bg-neutral-fg/[0.06]">
+              <Badge variant="soft" color="secondary" className="shrink-0">
                 Temporary
-              </span>
+              </Badge>
             )}
             <span className="shrink-0 text-xs tabular-nums text-neutral-fg-subtle">
               {formatDimensions(entry)}
@@ -441,11 +443,7 @@ export default function DataFramesPage() {
 
   // Show loading state
   if (isLoading) {
-    return (
-      <div className="flex flex-1 items-center justify-center">
-        <p className="text-neutral-fg-subtle">Loading data frames...</p>
-      </div>
-    );
+    return <LoadingState title="Loading data frames..." className="flex-1" />;
   }
 
   return (
@@ -460,21 +458,19 @@ export default function DataFramesPage() {
       tools={
         <>
           {liveFetchCount > 0 && (
-            <button
-              type="button"
-              aria-pressed={showLiveFetches}
+            <Button
+              variant="ghost"
+              size="sm"
+              label="Show live fetches"
+              active={showLiveFetches}
               onClick={() => setShowLiveFetches((value) => !value)}
-              className={`inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-palette-primary motion-reduce:transition-none ${
-                showLiveFetches
-                  ? "bg-neutral-bg-emphasis text-neutral-fg"
-                  : "text-neutral-fg-subtle hover:bg-neutral-bg-muted hover:text-neutral-fg"
-              }`}
+              className="h-7 gap-1.5 px-2"
             >
               Show live fetches
               <span className="text-xs tabular-nums text-neutral-fg-subtle">
                 {liveFetchCount}
               </span>
-            </button>
+            </Button>
           )}
           <div className="flex items-center gap-2 text-[13px] text-neutral-fg-subtle">
             <span>Sort</span>

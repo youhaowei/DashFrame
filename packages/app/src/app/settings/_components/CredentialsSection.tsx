@@ -19,7 +19,14 @@ import type {
   UUID,
 } from "@dashframe/types";
 import { Link } from "@tanstack/react-router";
-import { Button, Input } from "@wystack/ui-react";
+import {
+  Button,
+  Input,
+  Spinner,
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@wystack/ui-react";
 import { AlertCircleIcon, CheckIcon, CopyIcon } from "@wystack/ui-react/icons";
 import { useEffect, useRef, useState } from "react";
 
@@ -95,19 +102,14 @@ export function CredentialsSection() {
 function SecretKeyMissing() {
   const [copied, setCopied] = useCopied();
   return (
-    <div
-      role="status"
-      className="flex gap-2.5 rounded-[var(--inner-radius)] bg-palette-warning/10 p-3 text-sm"
-    >
-      <AlertCircleIcon
-        aria-hidden
-        className="mt-0.5 size-4 shrink-0 text-palette-warning"
-      />
-      <div className="min-w-0 flex-1">
-        <p className="font-semibold text-neutral-fg">
-          Credentials are unavailable: no secret key configured
-        </p>
-        <p className="mt-0.5 mb-2.5 text-neutral-fg-subtle">
+    // A standing condition, not an interruption: announce it politely.
+    <Alert color="warning" role="status" className="isolate">
+      <AlertCircleIcon aria-hidden />
+      <AlertTitle className="line-clamp-none text-neutral-fg">
+        Credentials are unavailable: no secret key configured
+      </AlertTitle>
+      <AlertDescription>
+        <p className="mb-1.5">
           The host stores credentials and data-source sign-ins encrypted with a
           secret key. Set{" "}
           <code className="font-mono text-xs">DASHFRAME_SECRET_KEY</code> (a
@@ -115,7 +117,7 @@ function SecretKeyMissing() {
           <code className="font-mono text-xs">DASHFRAME_SECRET_KEY_FILE</code>,
           then restart the host. This command generates a key:
         </p>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2">
           <Input
             readOnly
             value={SECRET_KEY_COMMAND}
@@ -132,8 +134,8 @@ function SecretKeyMissing() {
             onClick={() => setCopied(SECRET_KEY_COMMAND)}
           />
         </div>
-      </div>
-    </div>
+      </AlertDescription>
+    </Alert>
   );
 }
 
@@ -196,7 +198,12 @@ function CredentialRows({
   onRevoke: (id: UUID) => Promise<void>;
 }) {
   if (loading)
-    return <p className="text-sm text-neutral-fg-subtle">Loading…</p>;
+    return (
+      <p className="flex items-center gap-2 text-sm text-neutral-fg-subtle">
+        <Spinner size="sm" aria-hidden />
+        Loading…
+      </p>
+    );
   if (failed)
     return (
       <SettingsLoadError

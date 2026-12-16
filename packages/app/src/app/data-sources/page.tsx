@@ -41,6 +41,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   ErrorState,
+  LoadingState,
 } from "@wystack/ui-react";
 import {
   DatabaseIcon,
@@ -307,11 +308,7 @@ export default function DataSourcesPage({
     (dataTablesQuery.isError && dataTablesQuery.data === undefined);
 
   if (isInitialLoading) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <p className="text-sm text-neutral-fg-subtle">Loading data sources…</p>
-      </div>
-    );
+    return <LoadingState title="Loading data sources…" className="h-full" />;
   }
 
   if (hasInitialError) {

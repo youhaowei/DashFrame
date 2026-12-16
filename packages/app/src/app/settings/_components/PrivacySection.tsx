@@ -17,6 +17,7 @@ import {
   SettingsLoadError,
   SettingsSection,
 } from "./SettingsSection";
+import { Spinner } from "@wystack/ui-react";
 
 export interface SensitivityCounts {
   sensitive: number;
@@ -134,7 +135,12 @@ function ClassificationRollup({
   if (failed)
     return <SettingsLoadError message="Couldn't load field classification." />;
   if (rows === undefined)
-    return <p className="text-sm text-neutral-fg-subtle">Loading…</p>;
+    return (
+      <p className="flex items-center gap-2 text-sm text-neutral-fg-subtle">
+        <Spinner size="sm" aria-hidden />
+        Loading…
+      </p>
+    );
   if (rows.length === 0)
     return (
       <p className="text-sm text-neutral-fg-subtle">
@@ -160,7 +166,7 @@ function ClassificationRollup({
             actions={
               <Link
                 to={`/data-sources/${row.source.id}` as never}
-                className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-neutral-fg transition-colors duration-150 hover:bg-neutral-bg-muted focus-visible:ring-2 focus-visible:ring-palette-primary focus-visible:outline-none motion-reduce:transition-none dark:hover:bg-neutral-fg/[0.06]"
+                className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-neutral-fg transition-colors duration-150 hover:bg-neutral-bg-muted focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:outline-none motion-reduce:transition-none dark:hover:bg-neutral-fg/[0.06]"
                 aria-label={`Review fields in ${row.source.name}`}
               >
                 Review

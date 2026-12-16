@@ -772,7 +772,7 @@ export default function JoinConfigureContent({
                     key={pair.columnName}
                     type="button"
                     onClick={() => applySuggestion(pair)}
-                    className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md bg-neutral-bg-subtle px-2 text-[13px] text-neutral-fg transition-colors duration-150 outline-none hover:bg-neutral-bg-muted focus-visible:ring-2 focus-visible:ring-palette-primary motion-reduce:transition-none dark:bg-neutral-fg/[0.05] dark:hover:bg-neutral-fg/[0.08]"
+                    className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md bg-neutral-bg-subtle px-2 text-[13px] text-neutral-fg transition-colors duration-150 outline-none hover:bg-neutral-bg-muted focus-visible:ring-2 focus-visible:ring-neutral-ring motion-reduce:transition-none dark:bg-neutral-fg/[0.05] dark:hover:bg-neutral-fg/[0.08]"
                   >
                     <span className="font-medium">
                       {pair.leftField.columnName ?? pair.leftField.name}
@@ -1010,7 +1010,7 @@ export default function JoinConfigureContent({
  * hairline well stays, and the placeholder is only muted text.
  */
 const SOLID_SELECT_TRIGGER =
-  "h-8 text-[13px] data-[placeholder]:not-focus-visible:outline-none data-[placeholder]:not-focus-visible:ring-[0.5px] focus-visible:ring-palette-primary";
+  "h-8 text-[13px] data-[placeholder]:not-focus-visible:outline-none data-[placeholder]:not-focus-visible:ring-[0.5px] focus-visible:ring-neutral-ring";
 
 // ============================================================================
 // Table Preview Section Component

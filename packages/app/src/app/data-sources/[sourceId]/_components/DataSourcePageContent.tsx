@@ -54,6 +54,7 @@ import {
   DropdownMenuTrigger,
   Input,
   Toggle,
+  LoadingState,
 } from "@wystack/ui-react";
 import {
   DashboardIcon,
@@ -587,11 +588,7 @@ function SourceUnavailable({
   onOpenDataSources: () => void;
 }) {
   if (pending) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <p className="text-sm text-neutral-fg-subtle">Loading data source…</p>
-      </div>
-    );
+    return <LoadingState title="Loading data source…" className="h-full" />;
   }
   return (
     <div className="flex h-full items-center justify-center">
@@ -634,11 +631,7 @@ function NoTableCentre({
   onOpenDataSources: () => void;
 }) {
   if (tablesStatus === "loading") {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <p className="text-sm text-neutral-fg-subtle">Loading tables…</p>
-      </div>
-    );
+    return <LoadingState title="Loading tables…" className="h-full" />;
   }
   if (tablesStatus === "error") {
     return (

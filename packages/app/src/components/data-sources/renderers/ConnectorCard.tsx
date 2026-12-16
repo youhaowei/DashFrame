@@ -120,7 +120,7 @@ export function ConnectorCard({
           type="button"
           onClick={onToggle}
           aria-expanded={expanded}
-          className="flex w-full items-center gap-3 rounded-[var(--inner-radius)] px-3 py-2.5 text-left transition-colors duration-150 outline-none hover:bg-neutral-bg-subtle focus-visible:ring-2 focus-visible:ring-palette-primary motion-reduce:transition-none dark:hover:bg-neutral-fg/[0.05]"
+          className="flex w-full items-center gap-3 rounded-[var(--inner-radius)] px-3 py-2.5 text-left transition-colors duration-150 outline-none hover:bg-neutral-bg-subtle focus-visible:ring-2 focus-visible:ring-neutral-ring motion-reduce:transition-none dark:hover:bg-neutral-fg/[0.05]"
         >
           {identity}
           <Chevron className="h-4 w-4 shrink-0 text-neutral-fg-subtle" />
@@ -167,7 +167,7 @@ export function ConnectorCard({
                 onFileSelect?.(dropped);
               }}
               className={cn(
-                "flex cursor-pointer flex-col items-center justify-center gap-1 rounded-[var(--inner-radius)] border border-dashed px-6 py-7 text-center text-[13px] transition-colors duration-150 has-focus-visible:ring-2 has-focus-visible:ring-palette-primary motion-reduce:transition-none",
+                "flex cursor-pointer flex-col items-center justify-center gap-1 rounded-[var(--inner-radius)] border border-dashed px-6 py-7 text-center text-[13px] transition-colors duration-150 has-focus-visible:ring-2 has-focus-visible:ring-neutral-ring motion-reduce:transition-none",
                 dragging
                   ? "border-palette-primary bg-neutral-bg-muted"
                   : "border-neutral-border hover:bg-neutral-bg-muted dark:hover:bg-neutral-fg/[0.05]",
