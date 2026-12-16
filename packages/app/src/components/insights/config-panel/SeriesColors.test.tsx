@@ -3,11 +3,20 @@ import type { SeriesColor } from "@dashframe/types";
 import * as ui from "@dashframe/ui";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
+import type { ReactElement } from "react";
 import { SeriesColors } from "./SeriesColors";
 
 beforeEach(() => {
   vi.stubGlobal("PointerEvent", MouseEvent);
 });
+
+// Load the series inside act so its effects flush before any click. findBy*
+// can return the trigger after the load commits but before React flushes the
+// effects (setImmediate in Node, which can lose to RTL's setTimeout(0) under
+// load), and Base UI then drops the click.
+async function renderLoaded(element: ReactElement) {
+  return act(async () => render(element));
+}
 
 function connectorFor(values: unknown[]) {
   return {
@@ -31,8 +40,8 @@ it("picks palette colors from the popover and resets one to its default", async 
       />
     </ChartEngineProvider>
   );
-  const view = render(panel());
-  fireEvent.click(await view.findByRole("button", { name: "Color for B" }));
+  const view = await renderLoaded(panel());
+  fireEvent.click(view.getByRole("button", { name: "Color for B" }));
   expect(
     (
       await screen.findByRole<HTMLButtonElement>("button", {
@@ -70,8 +79,8 @@ it("previews custom color drags across rerenders and commits only a native chang
       />
     </ChartEngineProvider>
   );
-  const view = render(panel());
-  const trigger = await view.findByRole("button", { name: "Color for B" });
+  const view = await renderLoaded(panel());
+  const trigger = view.getByRole("button", { name: "Color for B" });
   fireEvent.click(trigger);
   const picker =
     await screen.findByLabelText<HTMLInputElement>("Custom color for B");
@@ -113,8 +122,7 @@ it("reorders visible series, including (Empty), without losing filtered categori
       ),
     );
   };
-  const view = render(panel(["B", "missing"]));
-  await view.findByRole("button", { name: "Color for B" });
+  const view = await renderLoaded(panel(["B", "missing"]));
   // SortableList drops the drag overlay for a falsy id, so "" needs a prefix.
   expect(sortableList.mock.calls.at(-1)![0].items.map((i) => i.id)).toEqual([
     "series:B",
@@ -135,7 +143,7 @@ it("reorders visible series, including (Empty), without losing filtered categori
 });
 
 it("keeps numeric series in value order without drag handles", async () => {
-  const view = render(
+  const view = await renderLoaded(
     <ChartEngineProvider connector={connectorFor([2, 10])}>
       <SeriesColors
         frameId="orders"
@@ -147,7 +155,6 @@ it("keeps numeric series in value order without drag handles", async () => {
       />
     </ChartEngineProvider>,
   );
-  await view.findByRole("button", { name: "Color for 10" });
   expect(
     view
       .getAllByRole("button", { name: /^Color for / })
