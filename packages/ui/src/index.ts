@@ -58,12 +58,6 @@ export {
   type JoinTypeIconProps,
 } from "./components/JoinTypeIcon";
 
-export {
-  ItemSelector,
-  type ItemSelectorProps,
-  type SelectableItem,
-} from "./components/ItemSelector";
-
 // Chart icons (static SVG representations of chart types)
 // NOTE: DotIcon is renamed to ChartDotIcon to avoid conflict with @wystack/ui-react/icons DotIcon
 export {
