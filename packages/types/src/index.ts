@@ -110,6 +110,7 @@ export type {
 export {
   fixedRuntimeIds,
   isUnmodifiedDraft,
+  literalOperand,
   runtimeFilterValueProblem,
 } from "./insights";
 export type { RuntimeFilterValueProblem } from "./insights";

@@ -462,19 +462,56 @@ describe("VisualizationDisplay — declared runtime controls", () => {
         runtime: { filters: { status: cleared ? null : "paused" } },
       });
     }
+  });
+
+  it("sends a boolean control as text only to a boolean column saved as text", () => {
     // The filter editor saves a boolean column's value as text, while a
-    // boolean control sends a boolean: the tile sends it in the saved kind,
-    // or the host would refuse it and keep the saved "true" predicate.
-    const textBoolean = {
-      ...insight,
-      filters: [{ ...savedFilter, value: "true" }],
-    } as Insight;
-    for (const value of [true, false]) {
-      expect(
-        resolveDashboardRuntime(textBoolean, [dataTable], {
-          filters: [{ field: "status", operator: "eq", value }],
-        }),
-      ).toEqual({ runtime: { filters: { status: String(value) } } });
+    // boolean control sends a boolean.  On a boolean column the tile sends it
+    // as text, or the host would refuse it and keep the saved "true"
+    // predicate; on any other column the host refuses it and the tile runs
+    // its saved filter.
+    const typedTable = {
+      id: "t1",
+      fields: [
+        { id: "field-paid", name: "Paid", columnName: "paid", type: "boolean" },
+        { id: "field-note", name: "Note", columnName: "note", type: "string" },
+        { id: "field-due", name: "Due", columnName: "due", type: "date" },
+      ],
+    } as never;
+    const wrapped = (v: string) => ({ kind: "value", v });
+    // [case, saved field, control's column, saved value, runs as text]
+    const cases: [string, string, string, unknown, boolean][] = [
+      ["boolean", "paid", "paid", "true", true],
+      ["boolean, wrapped operand", "paid", "paid", wrapped("true"), true],
+      [
+        "boolean, alias",
+        fieldIdToColumnAlias("field-paid"),
+        "paid",
+        "true",
+        true,
+      ],
+      ["text", "note", "note", "yes", false],
+      ["text holding true", "note", "note", "true", false],
+      ["date", "due", "due", "2026-01-02", false],
+      ["date, wrapped operand", "due", "due", wrapped("2026-01-02"), false],
+      ["untyped true", "unlisted", "unlisted", "TRUE", true],
+      ["untyped date", "unlisted", "unlisted", "2026-01-02", false],
+    ];
+    for (const [label, field, column, value, runs] of cases) {
+      const saved = {
+        ...insight,
+        filters: [{ ...savedFilter, field, value }],
+      } as Insight;
+      for (const control of [true, false])
+        expect({
+          label,
+          ...resolveDashboardRuntime(saved, [typedTable], {
+            filters: [{ field: column, operator: "eq", value: control }],
+          }),
+        }).toEqual({
+          label,
+          runtime: { filters: runs ? { status: String(control) } : {} },
+        });
     }
   });
 

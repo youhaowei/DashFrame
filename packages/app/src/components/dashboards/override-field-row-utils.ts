@@ -73,7 +73,8 @@ export function resolveFilterRow(
   if (!held) return onField.length === 1 ? onField[0] : undefined;
   // An id may name a declared filter on another field; that is not this row's.
   const running = resolveOverrideRuntimeFilter(insight, fields, held);
-  if (running && !filterOverrideRuns(insight, running, held)) return undefined;
+  if (running && !filterOverrideRuns(insight, running, held, fields))
+    return undefined;
   return onField.find((candidate) => candidate.declaration === running);
 }
 
