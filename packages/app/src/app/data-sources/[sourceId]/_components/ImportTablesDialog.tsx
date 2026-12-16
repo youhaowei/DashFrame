@@ -14,6 +14,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  Spinner,
 } from "@wystack/ui-react";
 import { useEffect, useState } from "react";
 
@@ -134,7 +135,12 @@ function ImportTablesBody({
     });
 
   if (state.status === "loading") {
-    return <p className="text-sm text-neutral-fg-subtle">Loading…</p>;
+    return (
+      <p className="flex items-center gap-2 text-sm text-neutral-fg-subtle">
+        <Spinner size="sm" aria-hidden />
+        Loading…
+      </p>
+    );
   }
   if (state.status === "sign-in-expired") {
     return (

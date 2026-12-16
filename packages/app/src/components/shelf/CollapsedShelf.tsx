@@ -66,7 +66,7 @@ export function CollapsedShelf({ className }: { className?: string }) {
         title="Shelf"
         data-shelf-badge
         className={cn(
-          "relative grid h-7 w-7 place-items-center rounded-md text-neutral-fg-subtle transition-colors hover:bg-neutral-bg-subtle hover:text-neutral-fg focus-visible:ring-2 focus-visible:ring-palette-primary focus-visible:outline-none motion-reduce:transition-none",
+          "relative grid h-7 w-7 place-items-center rounded-md text-neutral-fg-subtle transition-colors hover:bg-neutral-bg-subtle hover:text-neutral-fg focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:outline-none motion-reduce:transition-none",
           over && "bg-neutral-bg-subtle text-neutral-fg",
           className,
         )}

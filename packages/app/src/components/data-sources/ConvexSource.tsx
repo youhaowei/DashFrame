@@ -60,7 +60,7 @@ export function ConvexSource({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex w-full items-center gap-3 rounded-[var(--inner-radius)] px-3 py-2.5 text-left hover:bg-neutral-bg-subtle focus-visible:ring-2 focus-visible:ring-palette-primary"
+        className="flex w-full items-center gap-3 rounded-[var(--inner-radius)] px-3 py-2.5 text-left hover:bg-neutral-bg-subtle focus-visible:ring-2 focus-visible:ring-neutral-ring"
       >
         <DatabaseIcon className="size-5" />
         <span className="min-w-0 flex-1">

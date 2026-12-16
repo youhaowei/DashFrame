@@ -54,7 +54,7 @@ import type {
 import { buildVisualizationUpdateCommands } from "@dashframe/types";
 import { VirtualTable, type VirtualTableColumnConfig } from "@dashframe/ui";
 
-import { cn, ErrorState } from "@wystack/ui-react";
+import { cn, ErrorState, Button } from "@wystack/ui-react";
 import {
   useCallback,
   useEffect,
@@ -287,15 +287,14 @@ export function InsightResultTable({
       <div className="flex h-8 shrink-0 items-center justify-between gap-3 px-2 text-xs text-neutral-fg-subtle">
         <span className="truncate">{summary}</span>
         {onToggleCollapsed && (
-          <button
-            type="button"
+          <Button
+            variant="link"
+            label={collapsed ? "Show" : "Hide"}
             onClick={onToggleCollapsed}
             aria-expanded={!collapsed}
             aria-label={collapsed ? "Show result table" : "Hide result table"}
-            className="shrink-0 rounded-sm px-1 underline-offset-2 transition-colors hover:text-neutral-fg hover:underline focus-visible:ring-2 focus-visible:ring-palette-primary focus-visible:outline-none"
-          >
-            {collapsed ? "Show" : "Hide"}
-          </button>
+            className="h-auto shrink-0 rounded-sm px-1 text-xs font-normal text-neutral-fg-subtle underline-offset-2 hover:text-neutral-fg"
+          />
         )}
       </div>
       <div

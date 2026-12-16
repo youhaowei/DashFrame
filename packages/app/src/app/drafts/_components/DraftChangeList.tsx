@@ -9,7 +9,7 @@ import {
 import { previewFailureSummary } from "@/components/preview-diff/user-facing-errors";
 import type { PreviewDiff } from "@dashframe/types";
 import { OverlayScrollArea } from "@dashframe/ui";
-import { Badge, Button, cn } from "@wystack/ui-react";
+import { Badge, Button, cn, Alert, AlertDescription } from "@wystack/ui-react";
 import { AlertCircleIcon } from "@wystack/ui-react/icons";
 import {
   describePath,
@@ -76,24 +76,20 @@ export function DraftChangeList({
     <OverlayScrollArea className="min-h-0 flex-1">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-2 p-1">
         {alert && (
-          <div
-            role="alert"
-            className="flex items-start gap-2 rounded-[var(--inner-radius)] bg-palette-warning/10 px-3 py-2.5 text-neutral-fg"
-          >
-            <AlertCircleIcon
-              aria-hidden
-              className="mt-0.5 size-4 shrink-0 text-palette-warning"
-            />
-            <p className="min-w-0 flex-1 text-sm font-medium">{alert}</p>
-            {reviewError && (
-              <Button
-                variant="ghost"
-                size="sm"
-                label="Reload"
-                onClick={onRetry}
-              />
-            )}
-          </div>
+          <Alert color="warning" className="isolate">
+            <AlertCircleIcon aria-hidden />
+            <AlertDescription className="flex items-center gap-2 text-neutral-fg">
+              <p className="min-w-0 flex-1 font-medium">{alert}</p>
+              {reviewError && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  label="Reload"
+                  onClick={onRetry}
+                />
+              )}
+            </AlertDescription>
+          </Alert>
         )}
 
         <ul aria-label="Changes" className="flex flex-col gap-1.5">
@@ -191,7 +187,7 @@ function ChangeButton({
       onClick={onSelect}
       className={cn(
         "flex w-full flex-col gap-1 rounded-[var(--inner-radius)] px-3 py-2 text-left",
-        "focus-visible:ring-2 focus-visible:ring-palette-primary focus-visible:outline-none",
+        "focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:outline-none",
       )}
     >
       {change.type === "node" ? (

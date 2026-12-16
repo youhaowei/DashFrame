@@ -33,6 +33,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  Button,
 } from "@wystack/ui-react";
 import { ChevronDownIcon } from "@wystack/ui-react/icons";
 import { useMutation } from "convex/react";
@@ -365,7 +366,7 @@ function SuggestionCard({
         aria-label={title}
         aria-describedby={ruleId}
         // Flat: the thumbnail is the card's one well; hover fills the card.
-        className="flex min-w-0 flex-1 flex-col gap-1.5 rounded-lg p-1.5 pb-2 text-left transition-colors duration-150 hover:bg-neutral-bg-muted focus-visible:ring-2 focus-visible:ring-palette-primary focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60 motion-reduce:transition-none"
+        className="flex min-w-0 flex-1 flex-col gap-1.5 rounded-lg p-1.5 pb-2 text-left transition-colors duration-150 hover:bg-neutral-bg-muted focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60 motion-reduce:transition-none"
       >
         <span className="block h-[74px] rounded-md bg-neutral-bg-subtle px-2 py-1.5 shadow-[0_0_0_0.5px_var(--neutral-border)]">
           {points.status === "ready" && (
@@ -389,14 +390,13 @@ function SuggestionCard({
         // A sibling of the card, not inside it: a button cannot hold another.
         <div className="absolute inset-x-1.5 top-1.5 flex h-[74px] flex-col items-center justify-center gap-1 text-xs text-neutral-fg-subtle">
           <span>Preview unavailable</span>
-          <button
-            type="button"
+          <Button
+            variant="link"
+            label="Retry"
             onClick={points.retry}
             aria-label={`Retry the preview of ${title}`}
-            className="rounded-sm px-1.5 py-0.5 text-neutral-fg underline-offset-2 transition-colors duration-150 hover:underline focus-visible:ring-2 focus-visible:ring-palette-primary focus-visible:outline-none motion-reduce:transition-none"
-          >
-            Retry
-          </button>
+            className="h-auto rounded-sm px-1.5 py-0.5 text-xs font-normal text-neutral-fg underline-offset-2"
+          />
         </div>
       )}
     </div>
@@ -473,7 +473,7 @@ function ColumnHeader({
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={`${label} column actions`}
-        className="group/header flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 font-medium text-neutral-fg-subtle transition-colors duration-150 hover:bg-neutral-bg-emphasis hover:text-neutral-fg focus-visible:bg-neutral-bg-emphasis focus-visible:text-neutral-fg focus-visible:ring-2 focus-visible:ring-palette-primary focus-visible:outline-none data-[popup-open]:bg-neutral-bg-emphasis data-[popup-open]:text-neutral-fg motion-reduce:transition-none"
+        className="group/header flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 font-medium text-neutral-fg-subtle transition-colors duration-150 hover:bg-neutral-bg-emphasis hover:text-neutral-fg focus-visible:bg-neutral-bg-emphasis focus-visible:text-neutral-fg focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:outline-none data-[popup-open]:bg-neutral-bg-emphasis data-[popup-open]:text-neutral-fg motion-reduce:transition-none"
       >
         {content}
         <ChevronDownIcon

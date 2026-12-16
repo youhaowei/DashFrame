@@ -70,6 +70,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
   Input,
+  LoadingState,
 } from "@wystack/ui-react";
 import {
   AlertCircleIcon,
@@ -694,11 +695,7 @@ export default function DashboardsPage() {
   );
 
   if (dashboardsLoading || visualizationsLoading) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <p className="text-sm text-neutral-fg-subtle">Loading reports...</p>
-      </div>
-    );
+    return <LoadingState title="Loading reports..." className="h-full" />;
   }
 
   // Grid view: actionable reports first, only when there are some.

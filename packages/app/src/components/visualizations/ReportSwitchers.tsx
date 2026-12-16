@@ -70,15 +70,18 @@ export function ReportSelectionMenu({
     >
       <PopoverTrigger
         render={
-          <button
-            type="button"
-            className="rounded-md bg-neutral-bg-subtle px-3 py-2 text-xs transition-colors hover:bg-neutral-bg-muted"
-          >
-            {/* A count only means something when several can be picked. */}
-            {maximum > 1
-              ? `${label} · ${selected.length} of ${options.length}`
-              : label}
-          </button>
+          <Button
+            variant="outline"
+            color="secondary"
+            size="sm"
+            // A count only means something when several can be picked.
+            label={
+              maximum > 1
+                ? `${label} · ${selected.length} of ${options.length}`
+                : label
+            }
+            className="text-xs"
+          />
         }
       />
       <PopoverContent

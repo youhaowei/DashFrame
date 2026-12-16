@@ -15,7 +15,11 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
+  Alert,
+  AlertDescription,
+  AlertTitle,
 } from "@wystack/ui-react";
+import { AlertCircleIcon } from "@wystack/ui-react/icons";
 import { useEffect, useRef, useState } from "react";
 
 interface AccessCredentialsDialogProps {
@@ -177,26 +181,27 @@ export function AccessCredentialsDialog({
           </section>
 
           {issued && (
-            <section className="space-y-2 rounded-lg border border-palette-warning/40 bg-palette-warning/10 p-3">
-              <h3 className="text-sm font-semibold">
-                Copy this credential now
-              </h3>
-              <p className="text-xs text-neutral-fg-subtle">
-                DashFrame stores its verifier in the secret vault. This value
-                cannot be shown again.
-              </p>
-              <div className="flex items-center gap-2">
-                <code className="min-w-0 flex-1 break-all rounded bg-neutral-bg px-2 py-2 text-xs">
-                  {issued.accessCredential}
-                </code>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  label={copied === "credential" ? "Copied" : "Copy"}
-                  onClick={() => copy("credential", issued.accessCredential)}
-                />
-              </div>
-            </section>
+            <Alert color="warning" className="isolate">
+              <AlertCircleIcon aria-hidden />
+              <AlertTitle>Copy this credential now</AlertTitle>
+              <AlertDescription className="gap-2">
+                <p className="text-xs">
+                  DashFrame stores its verifier in the secret vault. This value
+                  cannot be shown again.
+                </p>
+                <div className="flex w-full items-center gap-2">
+                  <code className="min-w-0 flex-1 break-all rounded bg-neutral-bg px-2 py-2 text-xs">
+                    {issued.accessCredential}
+                  </code>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    label={copied === "credential" ? "Copied" : "Copy"}
+                    onClick={() => copy("credential", issued.accessCredential)}
+                  />
+                </div>
+              </AlertDescription>
+            </Alert>
           )}
 
           <section className="space-y-3">
