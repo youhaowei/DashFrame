@@ -197,6 +197,18 @@ export const ackCleanup = mutation({
   },
 });
 
+export const expireServerSessionFrames = mutation({
+  args: { createdBefore: v.number(), resumeAfter: v.optional(v.number()) },
+  returns: v.union(v.number(), v.null()),
+  handler: async (ctx, args): Promise<number | null> => {
+    const { workspaceId } = await requireOwner(ctx);
+    return ctx.runMutation(internal.host.expireServerSessionFrames, {
+      ...args,
+      workspaceId,
+    });
+  },
+});
+
 /** Owner-authorized host startup recovery. The host mints owner metadata even
  * when a verified service is the first caller. */
 export const listRecoverableHostBatches = query({

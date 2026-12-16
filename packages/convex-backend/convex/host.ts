@@ -28,7 +28,13 @@ import {
 } from "./values";
 import { publicationMetadata } from "./publication";
 import { artifactTables } from "./model";
-import { byFreshness, frameHistory, pruneFrames } from "./frameRetention";
+import {
+  byFreshness,
+  expireSessionFrames,
+  frameHistory,
+  pruneFrames,
+  SESSION_FRAME_NAME,
+} from "./frameRetention";
 import { LIMIT, canRead } from "./graph";
 import { validateMetric } from "./engine";
 import type { Doc } from "./_generated/dataModel";
@@ -996,7 +1002,7 @@ export const publishMaterialization = internalMutation({
         name:
           target.kind === "saved"
             ? `Insight ${target.insightId}`
-            : "Live fetch",
+            : SESSION_FRAME_NAME,
         ...(target.kind === "saved" ? { insightId: target.insightId } : {}),
         columnCount: result.fieldIds.length,
         analysis: {
@@ -1165,6 +1171,22 @@ export const listDataFrames = internalQuery({
       });
     return framePage(result);
   },
+});
+/** Expire one batch of ephemeral frames; the host passes the result back as `resumeAfter`. */
+export const expireServerSessionFrames = internalMutation({
+  args: {
+    ...workspace,
+    createdBefore: v.number(),
+    resumeAfter: v.optional(v.number()),
+  },
+  returns: v.union(v.number(), v.null()),
+  handler: (ctx, args) =>
+    expireSessionFrames(
+      ctx,
+      args.workspaceId,
+      args.createdBefore,
+      args.resumeAfter ?? 0,
+    ),
 });
 export const removeDataFrame = internalMutation({
   args: { ...workspace, id: v.string() },

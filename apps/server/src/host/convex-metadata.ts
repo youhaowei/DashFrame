@@ -73,6 +73,11 @@ export function createHostMetadata(
           typeof internal.host.ackCleanup
         >,
       ),
+    expireServerSessionFrames: (input) =>
+      client.mutation(internal.host.expireServerSessionFrames, {
+        workspaceId,
+        ...input,
+      }),
 
     beginLocalImport: (input) =>
       client.mutation(internal.host.beginLocalImport, {

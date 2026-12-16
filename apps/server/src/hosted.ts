@@ -28,7 +28,9 @@ import { createHostedConnectorSessionStore } from "./connector-setup/hosted-sess
 import { loadSecretKeyring, readSecureKeyFile } from "./secret-file-backend";
 import { createHostedApplication } from "./host/hosted-application";
 import { createHostedAdmissionService } from "./host/hosted-admission-service";
+import { createHostedLifecycleMetadata } from "./host/hosted-convex-lifecycle";
 import { createHostedSourceMetadata } from "./host/hosted-convex-source-operations";
+import { withFrameSweeps } from "./host/hosted-frame-sweeps";
 import { createHostedTokenIssuer } from "./host/hosted-token-issuer";
 import { createHostedWorkOSSession } from "./host/hosted-workos-session";
 import { HostedWorkspacePool } from "./host/hosted-workspace-pool";
@@ -39,6 +41,7 @@ import { sweep as sweepConnectorSetupSessions } from "./connector-setup/session-
 import { retryConvexMutation } from "./host/retry-convex-mutation";
 
 const HOSTED_WS_MAX_PAYLOAD_BYTES = 16 * 1024 * 1024;
+const SWEEP_TOKEN_LIFETIME_MS = 60_000;
 
 function guardApplication(
   application: ApplicationOperations,
@@ -153,6 +156,7 @@ export async function createHostedServerSurface(options: {
   googleOAuth?: ReturnType<typeof readOptionalGoogleOAuthConfig>;
   open: (
     workspaceId: string,
+    ownerId: string,
   ) => ReturnType<
     Awaited<ReturnType<typeof createHostedWorkspaceResourceFactory>>
   >;
@@ -173,7 +177,26 @@ export async function createHostedServerSurface(options: {
     googleOAuth,
     open,
   } = options;
-  const pool = new HostedWorkspacePool(8, open);
+  const pool = new HostedWorkspacePool(8, async (workspaceId, ownerId) =>
+    withFrameSweeps(
+      await open(workspaceId, ownerId),
+      createHostedLifecycleMetadata({
+        deploymentUrl,
+        allowInsecureLoopbackForTests: options.allowInsecureLoopbackForTests,
+        // Sweeps outlive the request that opened the workspace, so each call
+        // mints its own owner token; the backend re-checks admission every time.
+        getToken: async () =>
+          tokens.metadata(
+            {
+              kind: "user",
+              userId: ownerId,
+              expiresAt: Date.now() + SWEEP_TOKEN_LIFETIME_MS,
+            },
+            workspaceId,
+          ).token,
+      }),
+    ),
+  );
   const recovered = new WeakMap<object, Promise<void>>();
   const app = new Hono();
   const { upgradeWebSocket, injectWebSocket, wss } = createNodeWebSocket({

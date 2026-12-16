@@ -3,6 +3,7 @@ import { convexTest } from "convex-test";
 import type { FunctionArgs } from "convex/server";
 import schema from "../convex/schema";
 import { api, internal } from "../convex/_generated/api";
+import { EXPIRY_BATCH } from "../convex/frameRetention";
 import { listAll } from "./listAll";
 import { cmd } from "@dashframe/types";
 
@@ -324,4 +325,136 @@ it("still publishes a saved result when the insight already holds more than 1000
       )
       .map((f) => f.id),
   ).toEqual([value.result.id]);
+}, 60_000);
+
+const ephemeral = { lifecycle: { kind: "serverSession" } };
+async function seedFrames(
+  count: number,
+  analysis?: typeof ephemeral,
+  row: { name?: string; definitionId?: string; sourceId?: null } = {},
+) {
+  const ids = Array.from({ length: count }, () => crypto.randomUUID());
+  await t.run(async (ctx) => {
+    for (const id of ids)
+      await ctx.db.insert("dataFrames", {
+        workspaceId: "w",
+        id,
+        revision: 1,
+        name: "Frame",
+        createdAt: 1,
+        storage: { type: "file", key: id },
+        fieldIds: [],
+        ...(analysis ? { analysis } : {}),
+        ...row,
+      });
+  });
+  return ids;
+}
+const frames = () =>
+  t.run((ctx) =>
+    ctx.db
+      .query("dataFrames")
+      .withIndex("by_workspaceId_and_id", (q) => q.eq("workspaceId", "w"))
+      .take(5000),
+  );
+
+it("keeps pruning table refreshes while more than 1000 ephemeral frames exist", async () => {
+  const { sourceId, tableId } = await seed();
+  await seedFrames(1001, ephemeral);
+  const first = await refresh(sourceId, tableId, null, 1),
+    second = await refresh(sourceId, tableId, first, 2),
+    third = await refresh(sourceId, tableId, second, 3);
+  expect((await tableFrames(tableId)).map((f) => f.id).sort()).toEqual(
+    [second, third].sort(),
+  );
+}, 60_000);
+
+it("expires old unreferenced ephemeral frames however many frames the workspace holds", async () => {
+  const { sourceId } = await seed();
+  const durable = await seedFrames(1001);
+  // The referenced frames are the oldest and fill the first batch, so expiry
+  // must move past them rather than read the same batch again.
+  const referenced = await seedFrames(EXPIRY_BATCH, ephemeral);
+  await seedFrames(1001, ephemeral);
+  const [fresh] = await seedFrames(1, ephemeral);
+  const [drafted, ...held] = referenced;
+  await t.run(async (ctx) => {
+    const tables = ["dataTables", "insights", "visualizations"] as const;
+    for (const [index, dataFrameId] of held.entries())
+      await ctx.db.insert(tables[index % tables.length]!, {
+        workspaceId: "w",
+        id: crypto.randomUUID(),
+        revision: 1,
+        name: "Holder",
+        createdAt: 1,
+        dataFrameId,
+      });
+  });
+  await user().mutation(api.app.draftBatch, {
+    commands: [
+      cmd("CreateDataTable", {
+        id: crypto.randomUUID(),
+        dataSourceId: sourceId,
+        name: "Drafted",
+        table: "drafted",
+        dataFrameId: drafted!,
+      }),
+    ],
+  });
+  const createdBefore = (await frames()).find(
+    (frame) => frame.id === fresh,
+  )!._creationTime;
+  let resumeAfter: number | null = 0;
+  while (resumeAfter !== null)
+    resumeAfter = await t.mutation(internal.host.expireServerSessionFrames, {
+      workspaceId: "w",
+      createdBefore,
+      resumeAfter,
+    });
+  expect((await frames()).map((frame) => frame.id).sort()).toEqual(
+    [...durable, ...referenced, fresh!].sort(),
+  );
+}, 60_000);
+
+it("expires unmarked Live fetch frames from older hosts and frees the scan cap they filled", async () => {
+  const { sourceId, tableId } = await seed();
+  const legacy = { name: "Live fetch", sourceId: null };
+  const [held] = await seedFrames(1, undefined, legacy);
+  // A table may be called "Live fetch" too; its frames are durable.
+  const bound = await seedFrames(EXPIRY_BATCH, undefined, {
+    name: "Live fetch",
+    definitionId: crypto.randomUUID(),
+  });
+  await seedFrames(1001, undefined, legacy);
+  const recent = await seedFrames(1001, undefined, legacy);
+  await t.run((ctx) =>
+    ctx.db.insert("visualizations", {
+      workspaceId: "w",
+      id: crypto.randomUUID(),
+      revision: 1,
+      name: "Holder",
+      createdAt: 1,
+      dataFrameId: held!,
+    }),
+  );
+  const createdBefore = (await frames()).find(
+    (frame) => frame.id === recent[0],
+  )!._creationTime;
+  let resumeAfter: number | null = 0;
+  while (resumeAfter !== null)
+    resumeAfter = await t.mutation(internal.host.expireServerSessionFrames, {
+      workspaceId: "w",
+      createdBefore,
+      resumeAfter,
+    });
+  expect((await frames()).map((frame) => frame.id).sort()).toEqual(
+    [held!, ...bound, ...recent].sort(),
+  );
+  // The recent ones are still there, yet a refresh prunes again.
+  const first = await refresh(sourceId, tableId, null, 1),
+    second = await refresh(sourceId, tableId, first, 2),
+    third = await refresh(sourceId, tableId, second, 3);
+  expect((await tableFrames(tableId)).map((f) => f.id).sort()).toEqual(
+    [second, third].sort(),
+  );
 }, 60_000);

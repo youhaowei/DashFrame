@@ -217,7 +217,7 @@ describe("Insight presentation requests", () => {
     expect(execute).toHaveBeenCalledWith({
       context,
       insight: expect.not.objectContaining({ presentation: expect.anything() }),
-      target: { kind: "saved", insightId },
+      target: { kind: "ephemeral" },
     });
   });
 
@@ -876,6 +876,72 @@ describe("runInsight", () => {
     );
     expect((result as { message: string }).message).not.toContain("fetch_data");
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["no runtime", "saved", undefined],
+    ["an empty runtime", "saved", { filters: {} }],
+    ["a filter at its saved value", "saved", { filters: { region: "US" } }],
+    ["a changed filter", "ephemeral", { filters: { region: "CA" } }],
+    ["a cleared filter", "ephemeral", { filters: { region: null } }],
+    [
+      "a sort",
+      "ephemeral",
+      { sort: [{ fieldId: countryFieldId, direction: "asc" }] },
+    ],
+    ["a limit", "ephemeral", { limit: 5 }],
+  ])("publishes a run with %s as %s", async (_case, kind, runtime) => {
+    const insightId = crypto.randomUUID();
+    const execute = vi.fn(
+      async (_args: { target: unknown }): Promise<InsightFetchResult> => ({
+        status: "ready",
+        dataFrameId: "frame",
+        schema: [],
+        rowCount: 0,
+        definitionFingerprint: "fingerprint",
+        provenance: { connectorKind: "notion", bindingVersion: "v1" },
+        fetchedAt: 123,
+      }),
+    );
+    const context = fetchContext();
+    context.metadata.getInsight = async () =>
+      ({
+        id: insightId,
+        name: "Saved",
+        createdAt: 0,
+        definition: {
+          source: { sourceType: "dataTable", sourceId: "table-1" },
+          selectedFields: [countryFieldId],
+          metrics: [],
+          filters: [
+            {
+              id: "region-filter",
+              field: countryFieldId,
+              operator: "eq",
+              value: "US",
+            },
+          ],
+          runtimeControls: {
+            filters: [
+              {
+                key: "region",
+                filterId: "region-filter",
+                label: "Region",
+                allowClear: true,
+              },
+            ],
+            sort: { allowedFieldIds: [countryFieldId], maxKeys: 1 },
+            limit: { min: 1, max: 100 },
+          },
+        },
+      }) as never;
+    const { runInsight } = createDataFetchFunctions(execute);
+    expect(await runInsight(context, { insightId, runtime })).toMatchObject({
+      status: "ready",
+    });
+    expect(execute.mock.calls.map(([args]) => args.target)).toEqual([
+      kind === "saved" ? { kind, insightId } : { kind },
+    ]);
   });
 });
 
