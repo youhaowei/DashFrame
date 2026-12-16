@@ -11,10 +11,22 @@ import { clean, stable } from "./values";
  */
 export const LIMIT = 1000;
 /**
- * How many frames one transaction deletes. Each costs a few index reads, so
- * this stays well inside Convex's 4,096 per transaction.
+ * How many frames one transaction deletes, over every owner it touches. Each
+ * costs a few index reads, so this stays well inside Convex's 4,096 per
+ * transaction.
  */
 export const FRAME_BATCH = 250;
+const FRAME_BATCH_BYTES = 4 * 1024 * 1024;
+/**
+ * What is left of `FRAME_BATCH` in this transaction. Create one per transaction
+ * and pass it to every owner pruned there: a fresh one per table or command
+ * multiplies the batch by their number.
+ */
+export type FrameBudget = { frames: number; bytes: number };
+export const frameBudget = (): FrameBudget => ({
+  frames: FRAME_BATCH,
+  bytes: FRAME_BATCH_BYTES,
+});
 
 /** Index-backed selector for `Graph.scan`: the owner fields the artifact indexes cover. */
 export type Where = {
@@ -70,12 +82,23 @@ export class Graph {
   private readonly loaded = new Map<ArtifactTable, Set<string>>();
   private readonly scanned = new Set<string>();
   private readonly hiddenSources = new Set<string>();
+  /** Shared by every command that runs against this graph, and by `persist`. */
+  readonly frameBudget = frameBudget();
+  /**
+   * Frames a deleted table pointed at that the budget had no room for. Their
+   * owner may be another artifact or none, so `persist` schedules them by id.
+   */
+  readonly deferredFrames = new Set<string>();
   constructor(
     private readonly ctx: QueryCtx,
     readonly workspaceId: string,
     private readonly overlay: Overlay = new Map(),
     readonly owner?: string,
-  ) {}
+  ) {
+    // A draft batch rewrites every frame deletion earlier batches staged.
+    for (const [key, row] of overlay)
+      if (!row && splitKey(key)[0] === "dataFrames") this.frameBudget.frames--;
+  }
 
   private async canonical(
     table: ArtifactTable,
@@ -194,7 +217,7 @@ export class Graph {
    * Unlike `scan` it never refuses a long history: `persist` schedules the
    * frames a delete leaves behind.
    */
-  async oldestFrames(where: Where, limit = FRAME_BATCH) {
+  async oldestFrames(where: Where, limit: number) {
     await this.load("dataFrames", where, false, limit);
     return this.collect("dataFrames", where, (key) => this.current.get(key));
   }

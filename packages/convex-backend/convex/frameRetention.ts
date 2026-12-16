@@ -5,7 +5,7 @@ import {
   resources,
   scanWorkspaceReferenceRows,
 } from "./cleanup";
-import { FRAME_BATCH, LIMIT } from "./graph";
+import { type FrameBudget, LIMIT } from "./graph";
 import { getDocumentSize } from "convex/values";
 import { isResourceReferenceScanCapError } from "./model";
 
@@ -67,29 +67,35 @@ async function referencedOrCapped(ctx: QueryCtx, workspaceId: string) {
  * artifact, an open draft, or a pending host batch still references. Pruned
  * frames leave the table and their blobs go to the cleanup outbox, which
  * re-checks references before reclaiming. If the reference scan hits its cap
- * nothing is pruned: a leak is recoverable, a lost live frame is not. Returns
- * the ids of the frames that remain.
+ * nothing is pruned and the result is null: a leak is recoverable, a lost live
+ * frame is not. Otherwise returns the ids of the frames that must stay. Frames
+ * past the budget stay too but are not in it, so a caller that deletes their
+ * owner must schedule the rest.
  */
 export async function pruneFrames(
   ctx: MutationCtx,
   workspaceId: string,
   rows: readonly FrameDoc[],
   keep: (frame: FrameDoc) => boolean,
-): Promise<Set<string>> {
+  budget: FrameBudget,
+): Promise<Set<string> | null> {
   if (rows.every(keep)) return new Set(rows.map((frame) => frame.id));
   const referenced = await referencedOrCapped(ctx, workspaceId);
+  if (!referenced) return null;
   const retained = new Set<string>();
   for (const frame of rows)
-    if (!referenced || keep(frame) || isReferenced(frame, referenced))
-      retained.add(frame.id);
-    else await retireFrame(ctx, workspaceId, frame);
+    if (keep(frame) || isReferenced(frame, referenced)) retained.add(frame.id);
+    else if (budget.frames > 0) {
+      budget.frames--;
+      await retireFrame(ctx, workspaceId, frame);
+    }
   return retained;
 }
-const PRUNE_BYTES = 4 * 1024 * 1024;
 /**
- * The same rules for a history of any length: retire one batch of an owner's
- * oldest frames. Frames that stay are read past, and there are no more of them
- * than `keep` and the capped reference scan name, so every call makes progress.
+ * The same rules for a history of any length: retire an owner's oldest frames
+ * while the transaction's budget lasts. Frames that stay are read past, and
+ * there are no more of them than `keep` and the capped reference scan name, so
+ * a call with budget left makes progress.
  * `rest` says whether frames remain to prune: `more` for the next call, or
  * `deferred` when the reference scan hit its cap and nothing was pruned.
  */
@@ -98,54 +104,62 @@ export async function pruneOwnerFrames(
   workspaceId: string,
   owner: FrameOwner,
   keep: (frame: FrameDoc) => boolean,
+  budget: FrameBudget,
 ): Promise<{ retired: Set<string>; rest: "none" | "more" | "deferred" }> {
+  if (budget.frames <= 0 || budget.bytes <= 0)
+    return { retired: new Set(), rest: "more" };
   const retiring: FrameDoc[] = [];
   let referenced: ReadonlySet<string> | null = null;
-  let bytes = PRUNE_BYTES;
   let rest: "none" | "more" = "none";
   for await (const frame of ownerFrames(ctx, workspaceId, owner)) {
     if (keep(frame)) continue;
     referenced ??= await referencedOrCapped(ctx, workspaceId);
     if (!referenced) return { retired: new Set(), rest: "deferred" };
     if (isReferenced(frame, referenced)) continue;
-    if (retiring.length === FRAME_BATCH || bytes <= 0) {
+    if (budget.frames <= 0 || budget.bytes <= 0) {
       rest = "more";
       break;
     }
-    bytes -= getDocumentSize(frame);
+    budget.frames--;
+    budget.bytes -= getDocumentSize(frame);
     retiring.push(frame);
   }
   for (const frame of retiring) await retireFrame(ctx, workspaceId, frame);
   return { retired: new Set(retiring.map((frame) => frame.id)), rest };
 }
 /**
- * Retire a frame its table no longer points at, unless an existing insight
- * owns it or anything else still references it. When the reference scan hits
- * its cap the frame stays, and the table's next refresh prunes it.
+ * Retire frames their tables no longer point at, unless an existing insight
+ * owns them or anything else still references them. Returns false when the
+ * reference scan hit its cap and every frame stayed. Pass no more ids than the
+ * budget holds.
  */
-export async function retireDetachedFrame(
+export async function retireDetachedFrames(
   ctx: MutationCtx,
   workspaceId: string,
-  frameId: string,
-) {
-  const frame = await ctx.db
-    .query("dataFrames")
-    .withIndex("by_workspaceId_and_id", (q) =>
-      q.eq("workspaceId", workspaceId).eq("id", frameId),
-    )
-    .unique();
-  if (!frame) return;
-  const { insightId } = frame;
-  if (insightId) {
-    const owner = await ctx.db
-      .query("insights")
+  frameIds: readonly string[],
+  budget: FrameBudget,
+): Promise<boolean> {
+  const detached: FrameDoc[] = [];
+  for (const frameId of frameIds) {
+    const frame = await ctx.db
+      .query("dataFrames")
       .withIndex("by_workspaceId_and_id", (q) =>
-        q.eq("workspaceId", workspaceId).eq("id", insightId),
+        q.eq("workspaceId", workspaceId).eq("id", frameId),
       )
       .unique();
-    if (owner) return;
+    if (!frame) continue;
+    const { insightId } = frame;
+    const owner = insightId
+      ? await ctx.db
+          .query("insights")
+          .withIndex("by_workspaceId_and_id", (q) =>
+            q.eq("workspaceId", workspaceId).eq("id", insightId),
+          )
+          .unique()
+      : null;
+    if (!owner) detached.push(frame);
   }
-  await pruneFrames(ctx, workspaceId, [frame], () => false);
+  return !!(await pruneFrames(ctx, workspaceId, detached, () => false, budget));
 }
 async function retireFrame(
   ctx: MutationCtx,

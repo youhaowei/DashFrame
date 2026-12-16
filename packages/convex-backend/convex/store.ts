@@ -15,6 +15,7 @@ import {
   graphKey,
   trackInsightSources,
   type Change,
+  type FrameBudget,
   type Overlay,
 } from "./graph";
 import {
@@ -124,11 +125,16 @@ export async function persist(
   for (const { table, id, value } of diff)
     if (!value && isFrameOwner(table))
       await reclaimDeletedOwner(ctx, workspaceId, table, id);
+  if (graph.deferredFrames.size)
+    await ctx.scheduler.runAfter(0, internal.host.reclaimDetachedFrames, {
+      workspaceId,
+      frameIds: [...graph.deferredFrames],
+    });
   // See references written by this very batch. All writes and cleanup jobs
   // roll back together if retirement fails.
   const tables = new Set(diff.map((c) => c.table));
   if (retiring.length) {
-    await retireCharts(ctx, workspaceId, retiring);
+    await retireCharts(ctx, workspaceId, retiring, graph.frameBudget);
     tables.add("insights");
   }
   return [...tables];
@@ -145,8 +151,8 @@ export const frameOwner = (table: FrameOwnerTable, id: string) =>
 const isFrameOwner = (table: ArtifactTable): table is FrameOwnerTable =>
   Object.hasOwn(frameOwners, table);
 /**
- * A delete takes one batch of its frames with it. Nothing else reaches the
- * frames of an owner that is gone, so schedule the rest in this transaction.
+ * A delete takes the frames its transaction has budget for with it. Nothing
+ * else reaches the frames of an owner that is gone, so schedule the rest here.
  */
 async function reclaimDeletedOwner(
   ctx: MutationCtx,
@@ -168,6 +174,7 @@ export async function retireCharts(
   ctx: MutationCtx,
   workspaceId: string,
   rows: ArtifactRow[],
+  budget: FrameBudget,
 ) {
   // definition is a JSON record, so Convex cannot index its nested source.
   // Include hidden dependents once per batch. On overflow only unmark.
@@ -213,12 +220,16 @@ export async function retireCharts(
     workspaceId,
     frames,
     (frame) => !!frame.sourceId || !!frame.definitionId,
+    budget,
   );
   for (const frame of frames)
-    if (retained.has(frame.id)) candidates.delete(frame.insightId!);
+    if (!retained || retained.has(frame.id))
+      candidates.delete(frame.insightId!);
   for (const change of changes)
     if (candidates.has(change.id)) change.value = null;
   await writeChanges(ctx, workspaceId, changes);
+  for (const id of candidates)
+    await reclaimDeletedOwner(ctx, workspaceId, "insights", id);
 }
 
 async function writeChanges(

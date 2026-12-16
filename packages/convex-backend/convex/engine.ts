@@ -32,7 +32,7 @@ import {
   runtimeControlsSchema,
   reportingSchema,
 } from "./insightCodec";
-import { FRAME_BATCH, type Graph, type Where } from "./graph";
+import type { Graph, Where } from "./graph";
 function str(value: Json | undefined, label: string): string {
   if (typeof value !== "string" || !value)
     throw new Error(`${label} must be a non-empty string`);
@@ -1680,23 +1680,31 @@ async function removeNode(
   // Frames are reached only through their owner indexes, never by scanning the
   // table: a frame belongs to an insight (insightId), a data source (sourceId),
   // or a data table (definitionId), or is pointed at by a table (dataFrameId).
-  // Histories past one batch are reclaimed after the delete commits.
+  // The whole batch shares one frame budget; what it has no room for is
+  // reclaimed after the delete commits.
   const frames = new Map<string, ArtifactRow>();
+  const budget = graph.frameBudget;
+  const take = (frame: ArtifactRow) => {
+    if (budget.frames <= 0 || frames.has(frame.id)) return;
+    budget.frames--;
+    frames.set(frame.id, frame);
+  };
   const collect = async (where: Where) => {
-    const room = FRAME_BATCH - frames.size;
-    if (room <= 0) return;
-    for (const frame of await graph.oldestFrames(where, room))
-      frames.set(frame.id, frame);
+    if (budget.frames <= 0) return;
+    (await graph.oldestFrames(where, budget.frames)).forEach(take);
   };
   if (table === "insights") await collect({ insightId: id });
   if (table === "dataSources") await collect({ sourceId: id });
   for (const key of deletedTables) {
     await collect({ definitionId: key });
     const linked = (await graph.get("dataTables", key)).dataFrameId;
-    if (linked) {
-      const frame = await graph.find("dataFrames", linked);
-      if (frame) frames.set(frame.id, frame);
+    if (!linked || frames.has(linked)) continue;
+    if (budget.frames <= 0) {
+      graph.deferredFrames.add(linked);
+      continue;
     }
+    const frame = await graph.find("dataFrames", linked);
+    if (frame) take(frame);
   }
   for (const frame of frames.values()) {
     if (

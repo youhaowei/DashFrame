@@ -33,10 +33,16 @@ import {
   expireSessionFrames,
   ownerFrames,
   pruneOwnerFrames,
-  retireDetachedFrame,
+  retireDetachedFrames,
   SESSION_FRAME_NAME,
 } from "./frameRetention";
-import { LIMIT, canRead } from "./graph";
+import {
+  canRead,
+  FRAME_BATCH,
+  type FrameBudget,
+  frameBudget,
+  LIMIT,
+} from "./graph";
 import { validateMetric } from "./engine";
 import type { Doc } from "./_generated/dataModel";
 import { ConvexError, v } from "convex/values";
@@ -198,8 +204,8 @@ async function endBulkRun(
  * the table now points at and the one it pointed at before (one-step rollback,
  * and the row that keeps the superseded blob named until cleanup confirms it).
  * `pruneOwnerFrames` adds anything another artifact or an open draft still
- * references. A longer history from before retention existed shrinks by one
- * batch per refresh.
+ * references. A longer history from before retention existed shrinks by what
+ * the transaction's budget allows per refresh.
  */
 async function retainTableFrames(
   ctx: MutationCtx,
@@ -207,24 +213,28 @@ async function retainTableFrames(
   definitionId: string,
   currentFrameId: string,
   previousFrameId: string | null,
+  budget: FrameBudget,
 ) {
   await pruneOwnerFrames(
     ctx,
     workspaceId,
     { definitionId },
     (frame) => frame.id === currentFrameId || frame.id === previousFrameId,
+    budget,
   );
 }
 /**
  * Bound a saved insight's results the same way: keep the previous current
  * result (one-step rollback) and whatever else is still referenced, and clear
  * the current-result flag on what remains so the frame being published is the
- * only current one. A longer history shrinks by one batch per publication.
+ * only current one. A longer history shrinks by the budget its source tables
+ * left over.
  */
 async function retainInsightFrames(
   ctx: MutationCtx,
   workspaceId: string,
   insightId: string,
+  budget: FrameBudget,
 ) {
   const isCurrent = (frame: Doc<"dataFrames">) =>
     !!frame.analysis && record(frame.analysis).currentInsightResult === true;
@@ -250,6 +260,7 @@ async function retainInsightFrames(
     workspaceId,
     { insightId },
     (frame) => frame.id === previousFrameId,
+    budget,
   );
   for (const frame of newest)
     if (isCurrent(frame) && !retired.has(frame.id)) await clearCurrent(frame);
@@ -847,6 +858,7 @@ export const commitImportedFrame = internalMutation({
       args.dataTableId,
       String(args.frameRow.id),
       args.expectedDataFrameId,
+      frameBudget(),
     );
     await ctx.db.insert("operations", {
       workspaceId: args.workspaceId,
@@ -896,6 +908,7 @@ export const publishMaterialization = internalMutation({
     const fetchedAt = value.fetchedAt;
     if (typeof fetchedAt !== "number")
       throw new Error("Invalid fetch timestamp");
+    const budget = frameBudget();
     for (const item of sources) {
       const { source, frame } = item,
         binding = source.table;
@@ -979,13 +992,19 @@ export const publishMaterialization = internalMutation({
         binding.id,
         frame.id,
         table.dataFrameId ?? null,
+        budget,
       );
     }
     if (target.kind !== "transient" && target.kind !== "refresh") {
       if (target.kind === "saved") {
         if (!(await find(ctx, args.workspaceId, "insights", target.insightId)))
           throw new Error("Insight unavailable");
-        await retainInsightFrames(ctx, args.workspaceId, target.insightId);
+        await retainInsightFrames(
+          ctx,
+          args.workspaceId,
+          target.insightId,
+          budget,
+        );
       }
       await putFrame(ctx, args.workspaceId, {
         id: result.id,
@@ -1238,7 +1257,13 @@ export const clearTableCachedData = internalMutation({
       revision: table.revision + 1,
       updatedAt: Date.now(),
     });
-    await retireDetachedFrame(ctx, workspaceId, expectedDataFrameId);
+    // On a capped reference scan the frame stays; the next refresh prunes it.
+    await retireDetachedFrames(
+      ctx,
+      workspaceId,
+      [expectedDataFrameId],
+      frameBudget(),
+    );
     return true;
   },
 });
@@ -1267,12 +1292,37 @@ export const reclaimOwnerFrames = internalMutation({
       workspaceId,
       frameOwner(table, id),
       () => false,
+      frameBudget(),
     );
     if (rest !== "none")
       await ctx.scheduler.runAfter(
         rest === "more" ? 0 : RECLAIM_RETRY_MS,
         internal.host.reclaimOwnerFrames,
         args,
+      );
+    return null;
+  },
+});
+/**
+ * Reclaim the frames deleted tables pointed at that their delete had no budget
+ * for, one batch per transaction. Frames something else still uses stay.
+ */
+export const reclaimDetachedFrames = internalMutation({
+  args: { ...workspace, frameIds: v.array(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, { workspaceId, frameIds }): Promise<null> => {
+    const scanned = await retireDetachedFrames(
+      ctx,
+      workspaceId,
+      frameIds.slice(0, FRAME_BATCH),
+      frameBudget(),
+    );
+    const rest = scanned ? frameIds.slice(FRAME_BATCH) : frameIds;
+    if (rest.length)
+      await ctx.scheduler.runAfter(
+        scanned ? 0 : RECLAIM_RETRY_MS,
+        internal.host.reclaimDetachedFrames,
+        { workspaceId, frameIds: rest },
       );
     return null;
   },
