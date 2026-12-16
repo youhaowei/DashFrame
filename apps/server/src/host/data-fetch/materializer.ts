@@ -449,17 +449,20 @@ async function materializeOnce(
 
     const pendingSources: PublishMaterialization["sources"] = [];
     const tables = new Map<UUID, DataTable>();
+    // Frames are immutable per id: a table already loaded under that id holds
+    // the same bytes, so only an unloaded generation needs importing.
+    const reused: SourceGeneration[] = [];
     for (const source of sources) {
       activeTable = source.table.id;
       if (source.existingFrameId) {
         assertPersistedSourceRefreshable(args.target);
-        await registerStoredFrame(
+        await registerUnloadedFrame(
           storage,
           runtime,
-          dependencies.tableName(source.existingFrameId),
-          source.existingFrameId,
-          transfer.signal,
-          source.arrow,
+          dependencies,
+          source,
+          transfer,
+          reused,
         );
         tables.set(source.table.id, source.table);
         recordExistingSourceGeneration(publishedSourceGenerations, source);
@@ -524,16 +527,19 @@ async function materializeOnce(
     if (!sql) throw new Error("FETCH_COMPILE_FAILED");
     const resultId = dependencies.uuid();
     created.push({ id: resultId, registered: false });
-    const result = await saveResult({
-      dependencies,
-      storage,
-      runtime,
-      insight: args.insight,
-      tables,
-      sql,
-      resultId,
-      transfer,
-    });
+    const result = await saveResultReloadingEvicted(
+      {
+        dependencies,
+        storage,
+        runtime,
+        insight: args.insight,
+        tables,
+        sql,
+        resultId,
+        transfer,
+      },
+      reused,
+    );
     // Keep upstream's conservative cleanup for wrappers that register then
     // discard a result when a request is cancelled.
     created.at(-1)!.registered = true;
@@ -836,6 +842,74 @@ export async function registerStoredFrame(
     // The load above is the slow part; a caller that gave up during it must
     // not still have a table registered on its behalf afterwards.
     await runtime.registerArrowTable(name, bytes, signal);
+  }
+}
+
+function registerExistingFrame(
+  storage: DataFrameStorage,
+  runtime: HostDataPlaneRuntime,
+  dependencies: InsightMaterializerDependencies,
+  source: SourceGeneration,
+  transfer: TransferBudget,
+): Promise<void> {
+  const id = source.existingFrameId!;
+  return registerStoredFrame(
+    storage,
+    runtime,
+    dependencies.tableName(id),
+    id,
+    transfer.signal,
+    source.arrow,
+  );
+}
+
+/** Imports a stored generation unless loaded; records it in `reused` if so. */
+async function registerUnloadedFrame(
+  storage: DataFrameStorage,
+  runtime: HostDataPlaneRuntime,
+  dependencies: InsightMaterializerDependencies,
+  source: SourceGeneration,
+  transfer: TransferBudget,
+  reused: SourceGeneration[],
+): Promise<void> {
+  if (runtime.hasTable(dependencies.tableName(source.existingFrameId!)))
+    reused.push(source);
+  else
+    await registerExistingFrame(
+      storage,
+      runtime,
+      dependencies,
+      source,
+      transfer,
+    );
+}
+
+/**
+ * Cleanup may drop a reused table between its `hasTable` check and the query.
+ * Re-import whatever was evicted and retry exactly once.
+ */
+async function saveResultReloadingEvicted(
+  args: Parameters<typeof saveResult>[0],
+  reused: readonly SourceGeneration[],
+): Promise<PendingFrame> {
+  try {
+    return await saveResult(args);
+  } catch (error) {
+    const { dependencies, storage, runtime, transfer } = args;
+    const evicted = reused.filter(
+      (source) =>
+        !runtime.hasTable(dependencies.tableName(source.existingFrameId!)),
+    );
+    if (!evicted.length || transfer.signal.aborted) throw error;
+    for (const source of evicted)
+      await registerExistingFrame(
+        storage,
+        runtime,
+        dependencies,
+        source,
+        transfer,
+      );
+    return saveResult(args);
   }
 }
 

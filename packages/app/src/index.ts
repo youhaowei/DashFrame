@@ -17,6 +17,7 @@ export {
   createAppRuntime,
   type AppRuntime,
   type AppRuntimeConfig,
+  type InsightPriority,
 } from "./data/runtime";
 
 export {

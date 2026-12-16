@@ -325,50 +325,36 @@ export async function fetchPostgresBinding(
   );
 }
 
+type LocalFrame = {
+  id: UUID;
+  fieldIds: string[];
+  fields: Field[];
+  rowCount: number;
+};
+
+/**
+ * Proves the table's current local/Convex generation is a stored frame owned by
+ * this binding's source and table, without reading its bytes.
+ */
+export async function verifyLocalBinding(
+  ctx: HostContext,
+  binding: SourceBinding,
+): Promise<LocalFrame> {
+  return withLocalBindingErrors(() => verifiedLocalFrame(ctx, binding));
+}
+
 /** Reads only the table's prepared, server-owned current source generation. */
 export async function fetchLocalBinding(
   ctx: HostContext,
   binding: SourceBinding,
 ): Promise<LiveSourceResult> {
-  if (
-    !(
-      (binding.connectorKind === "convex" &&
-        binding.sourceBindingVersion === "convex-v1") ||
-      (binding.connectorKind === "local" &&
-        binding.sourceBindingVersion === SOURCE_BINDING_VERSION)
-    ) ||
-    !binding.table.dataFrameId ||
-    !ctx.dataFrameStorage
-  )
-    throw new Error("TARGET_NOT_READY");
-  try {
-    const frame = (await ctx.metadata.getDataFrame(
-      binding.table.dataFrameId,
-    )) as FrameRow | undefined;
-    const storage = frame?.storage as { type?: unknown; key?: unknown } | null;
-    if (
-      !frame ||
-      frame.sourceId !== binding.dataSourceId ||
-      frame.definitionId !== binding.table.id ||
-      storage?.type !== "file" ||
-      storage.key !== frame.id
-    )
-      throw new Error("TARGET_NOT_READY");
-    const arrow = await ctx.dataFrameStorage.load(frame.id);
+  return withLocalBindingErrors(async () => {
+    const { id, fieldIds, fields, rowCount } = await verifiedLocalFrame(
+      ctx,
+      binding,
+    );
+    const arrow = await ctx.dataFrameStorage!.load(id);
     if (!arrow) throw new Error("TARGET_NOT_READY");
-    const fieldIds = frame.fieldIds;
-    const fields = binding.table.fields;
-    const rowCount = frame.rowCount;
-    if (
-      !Array.isArray(fieldIds) ||
-      !fieldIds.every((id): id is string => typeof id === "string") ||
-      !Array.isArray(fields) ||
-      !fields.every(isField) ||
-      typeof rowCount !== "number" ||
-      !Number.isSafeInteger(rowCount) ||
-      rowCount < 0
-    )
-      throw new Error("FETCH_EXECUTION_FAILED");
     const encoded = Buffer.from(arrow).toString("base64");
     pageSignature({
       arrowBuffer: encoded,
@@ -386,6 +372,56 @@ export async function fetchLocalBinding(
         sourceBindingVersion: binding.sourceBindingVersion,
       },
     };
+  });
+}
+
+async function verifiedLocalFrame(
+  ctx: HostContext,
+  binding: SourceBinding,
+): Promise<LocalFrame> {
+  if (
+    !(
+      (binding.connectorKind === "convex" &&
+        binding.sourceBindingVersion === "convex-v1") ||
+      (binding.connectorKind === "local" &&
+        binding.sourceBindingVersion === SOURCE_BINDING_VERSION)
+    ) ||
+    !binding.table.dataFrameId ||
+    !ctx.dataFrameStorage
+  )
+    throw new Error("TARGET_NOT_READY");
+  const frame = (await ctx.metadata.getDataFrame(binding.table.dataFrameId)) as
+    | FrameRow
+    | undefined;
+  const storage = frame?.storage as { type?: unknown; key?: unknown } | null;
+  if (
+    !frame ||
+    frame.id !== binding.table.dataFrameId ||
+    frame.sourceId !== binding.dataSourceId ||
+    frame.definitionId !== binding.table.id ||
+    storage?.type !== "file" ||
+    storage.key !== frame.id
+  )
+    throw new Error("TARGET_NOT_READY");
+  const fieldIds = frame.fieldIds;
+  const fields = binding.table.fields;
+  const rowCount = frame.rowCount;
+  if (
+    !Array.isArray(fieldIds) ||
+    !fieldIds.every((id): id is string => typeof id === "string") ||
+    !Array.isArray(fields) ||
+    !fields.every(isField) ||
+    typeof rowCount !== "number" ||
+    !Number.isSafeInteger(rowCount) ||
+    rowCount < 0
+  )
+    throw new Error("FETCH_EXECUTION_FAILED");
+  return { id: frame.id as UUID, fieldIds, fields, rowCount };
+}
+
+async function withLocalBindingErrors<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
   } catch (error) {
     throw new Error(
       error instanceof Error && error.message === "TARGET_NOT_READY"

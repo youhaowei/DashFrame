@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { Table, tableToIPC, vectorFromArray } from "apache-arrow";
 import {
   fieldIdToColumnAlias,
@@ -248,6 +248,50 @@ describe("production presentation sources", () => {
       table: { id: "table-1", lastFetchedAt: 456 },
       provenance: { connectorKind: "notion", bindingVersion: "v1" },
     });
+  });
+  it("reuses a loaded local frame only after proving this table owns it", async () => {
+    const owned = {
+      id: frameId,
+      sourceId: "source-1",
+      definitionId: tableId,
+      storage: { type: "file", key: frameId },
+      fieldIds: fields.map((field) => field.id),
+      rowCount: 3,
+    };
+    let frame: unknown = owned;
+    const load = vi.fn();
+    const context = {
+      metadata: {
+        getDataTable: async () => dataTable,
+        getDataSource: async () => ({
+          id: "source-1",
+          kind: "local",
+          config: null,
+        }),
+        getDataFrame: async () => frame,
+      },
+      dataFrameStorage: { load },
+      dataPlaneRuntime: {
+        hasTable: (name: string) => name === frameTableName(frameId),
+      },
+    } as unknown as HostContext;
+    const resolveSource = productionMaterializerDependencies().resolveSource;
+
+    const reused = await resolveSource(context, tableId);
+    expect(reused).toMatchObject({ existingFrameId: frameId, rowCount: 3 });
+    expect(reused.arrow).toBeUndefined();
+    expect(load).not.toHaveBeenCalled();
+
+    for (frame of [
+      { ...owned, definitionId: "another-table" },
+      { ...owned, sourceId: "another-source" },
+      undefined,
+    ]) {
+      await expect(resolveSource(context, tableId)).rejects.toThrow(
+        "TARGET_NOT_READY",
+      );
+    }
+    expect(load).not.toHaveBeenCalled();
   });
 });
 
