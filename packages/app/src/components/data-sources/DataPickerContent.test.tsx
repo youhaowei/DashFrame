@@ -657,7 +657,7 @@ describe("DataPickerContent file replacement", () => {
       await Promise.resolve();
     });
 
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(dialog.textContent).toContain(
       'Replace table "sales" from "Quarterly CSV uploads"?',
     );
@@ -702,10 +702,11 @@ describe("DataPickerContent file replacement", () => {
     );
     uploadSalesCsv();
 
-    const confirmDialog = await screen.findByRole("dialog", {
+    const confirmDialog = await screen.findByRole("alertdialog", {
       name: 'Replace table "sales" from "Quarterly CSV uploads"?',
     });
-    expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(2);
+    // The picker modal stays mounted beneath the confirm.
+    expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(1);
     expect(confirmDialog.textContent).toContain(
       "Renamed or removed columns can break Insights that reference them.",
     );

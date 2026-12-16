@@ -8,6 +8,7 @@ import type {
   Visualization,
   UUID,
 } from "@dashframe/types";
+import { WorkbenchCheckbox } from "@dashframe/ui";
 import {
   Button,
   Input,
@@ -15,6 +16,11 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
 } from "@wystack/ui-react";
 import { PlusIcon, SettingsIcon } from "@wystack/ui-react/icons";
 import { useMemo, useState } from "react";
@@ -178,6 +184,13 @@ function parseDefault(
   return raw;
 }
 
+/** "" is the unset value: Base UI shows the placeholder, which reads "Include all". */
+const BOOLEAN_DEFAULT_ITEMS = [
+  { value: "", label: "Include all" },
+  { value: "true", label: "True" },
+  { value: "false", label: "False" },
+];
+
 function inputTypeForCandidate(type: DashboardControlCandidate["type"]) {
   if (type === "number") return "number";
   if (type === "date") return "date";
@@ -297,26 +310,35 @@ export function DashboardControlsManager({
           <div className="space-y-3">
             <div className="space-y-1.5">
               <Label htmlFor="shared-control-field">Filter</Label>
-              <select
-                id="shared-control-field"
-                aria-label="Filter"
-                className="h-9 w-full rounded-md border border-neutral-border bg-neutral-bg px-3 text-sm"
+              <Select
+                items={candidates.map((entry) => ({
+                  value: entry.field,
+                  label: entry.label,
+                }))}
                 value={draft.field}
-                onChange={(event) =>
-                  setDraft({
-                    ...draft,
-                    field: event.target.value,
-                    boundInstances: [],
-                  })
-                }
+                onValueChange={(value) => {
+                  if (typeof value !== "string" || value === draft.field) {
+                    return;
+                  }
+                  setDraft({ ...draft, field: value, boundInstances: [] });
+                }}
               >
-                <option value="">Choose an exposed filter</option>
-                {candidates.map((entry) => (
-                  <option key={entry.field} value={entry.field}>
-                    {entry.label}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger
+                  id="shared-control-field"
+                  aria-label="Filter"
+                  size="sm"
+                  className="h-9"
+                >
+                  <SelectValue placeholder="Choose an exposed filter" />
+                </SelectTrigger>
+                <SelectContent>
+                  {candidates.map((entry) => (
+                    <SelectItem key={entry.field} value={entry.field}>
+                      {entry.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="shared-control-label">Label</Label>
@@ -332,18 +354,32 @@ export function DashboardControlsManager({
               <div className="space-y-1.5">
                 <Label htmlFor="shared-control-default">Default value</Label>
                 {candidate.type === "boolean" ? (
-                  <select
-                    id="shared-control-default"
-                    className="h-9 w-full rounded-md border border-neutral-border bg-neutral-bg px-3 text-sm"
+                  <Select
+                    items={BOOLEAN_DEFAULT_ITEMS}
                     value={draft.defaultValue}
-                    onChange={(event) =>
-                      setDraft({ ...draft, defaultValue: event.target.value })
+                    onValueChange={(value) =>
+                      setDraft({
+                        ...draft,
+                        defaultValue: typeof value === "string" ? value : "",
+                      })
                     }
                   >
-                    <option value="">Include all</option>
-                    <option value="true">True</option>
-                    <option value="false">False</option>
-                  </select>
+                    <SelectTrigger
+                      id="shared-control-default"
+                      aria-label="Default value"
+                      size="sm"
+                      className="h-9"
+                    >
+                      <SelectValue placeholder="Include all" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {BOOLEAN_DEFAULT_ITEMS.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 ) : (
                   <Input
                     id="shared-control-default"
@@ -365,15 +401,14 @@ export function DashboardControlsManager({
                 {candidate.instances.map((instance) => (
                   <label
                     key={instance.id}
-                    className="flex items-center gap-2 text-sm"
+                    className="flex cursor-pointer items-center gap-2 text-sm"
                   >
-                    <input
-                      type="checkbox"
+                    <WorkbenchCheckbox
                       checked={draft.boundInstances.includes(instance.id)}
-                      onChange={(event) =>
+                      onCheckedChange={(checked) =>
                         setDraft({
                           ...draft,
-                          boundInstances: event.target.checked
+                          boundInstances: checked
                             ? [...draft.boundInstances, instance.id]
                             : draft.boundInstances.filter(
                                 (id) => id !== instance.id,
@@ -395,12 +430,11 @@ export function DashboardControlsManager({
                 {invalidTargetLabels.map((target) => (
                   <label
                     key={target.id}
-                    className="flex items-center gap-2 text-sm"
+                    className="flex cursor-pointer items-center gap-2 text-sm"
                   >
-                    <input
-                      type="checkbox"
+                    <WorkbenchCheckbox
                       checked
-                      onChange={() =>
+                      onCheckedChange={() =>
                         setDraft({
                           ...draft,
                           boundInstances: draft.boundInstances.filter(

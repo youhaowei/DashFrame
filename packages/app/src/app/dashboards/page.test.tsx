@@ -172,7 +172,7 @@ describe("DashboardsPage – delete confirmation", () => {
     await user.click(screen.getByRole("button", { name: "More options" }));
     await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
 
-    const dialog = screen.getByRole("dialog", { name: "Delete report" });
+    const dialog = screen.getByRole("alertdialog", { name: "Delete report" });
     expect(dialog.textContent).toContain(
       'Are you sure you want to delete "Quarterly plan"? This action cannot be undone.',
     );

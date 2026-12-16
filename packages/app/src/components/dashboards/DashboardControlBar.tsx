@@ -18,7 +18,16 @@ import {
 } from "@/lib/dashboards/controls";
 import type { CombinedField } from "@/lib/insights/compute-combined-fields";
 import type { DashboardControl, InsightFilter } from "@dashframe/types";
-import { Input, Label, cn } from "@wystack/ui-react";
+import {
+  Input,
+  Label,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  cn,
+} from "@wystack/ui-react";
 import { SettingsIcon } from "@wystack/ui-react/icons";
 import type { ChangeEvent } from "react";
 
@@ -34,6 +43,13 @@ function inputTypeForColumnType(type: CombinedField["type"]): FilterInputType {
   if (type === "boolean") return "boolean";
   return "text";
 }
+
+/** "" is the unset value: Base UI shows the placeholder, which reads "Include all". */
+const BOOLEAN_ITEMS = [
+  { value: "", label: "Include all" },
+  { value: "true", label: "True" },
+  { value: "false", label: "False" },
+];
 
 // ---------------------------------------------------------------------------
 // Types
@@ -138,10 +154,7 @@ function ControlInput({
       : "";
   const label = control.label ?? control.field;
 
-  const handleChange = (
-    e: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
-  ) => {
-    const raw = e.target.value;
+  const handleChange = (raw: string) => {
     // Coerce to number for numeric controls so downstream filters get the
     // right type (buildInsightSQL compares typefully for numeric columns).
     let coerced: InsightFilter["value"] = raw;
@@ -162,23 +175,37 @@ function ControlInput({
         {label}
       </Label>
       {inputType === "boolean" ? (
-        <select
-          id={`control-${control.id}`}
+        <Select
+          items={BOOLEAN_ITEMS}
           value={displayValue}
-          onChange={handleChange}
-          className="h-7 w-36 rounded-md border border-neutral-border bg-neutral-bg px-2 text-sm"
-          aria-label={`Control: ${label}`}
+          onValueChange={(value) =>
+            handleChange(typeof value === "string" ? value : "")
+          }
         >
-          <option value="">Include all</option>
-          <option value="true">True</option>
-          <option value="false">False</option>
-        </select>
+          <SelectTrigger
+            id={`control-${control.id}`}
+            size="sm"
+            className="h-7 w-36 text-sm"
+            aria-label={`Control: ${label}`}
+          >
+            <SelectValue placeholder="Include all" />
+          </SelectTrigger>
+          <SelectContent>
+            {BOOLEAN_ITEMS.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       ) : (
         <Input
           id={`control-${control.id}`}
           type={inputType}
           value={displayValue}
-          onChange={handleChange}
+          onChange={(e: ChangeEvent<HTMLInputElement>) =>
+            handleChange(e.target.value)
+          }
           placeholder={`Filter ${label}…`}
           className="h-7 w-36 text-sm"
           aria-label={`Control: ${label}`}

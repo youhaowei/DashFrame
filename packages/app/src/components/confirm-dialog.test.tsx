@@ -10,7 +10,7 @@ describe("ConfirmDialog", () => {
     useConfirmDialogStore.getState().close();
   });
 
-  it("closes without confirming when Cancel is clicked", () => {
+  it("ignores outside clicks and closes without confirming on Cancel", () => {
     const onConfirm = vi.fn();
     useConfirmDialogStore.getState().confirm({
       title: "Delete item",
@@ -19,6 +19,14 @@ describe("ConfirmDialog", () => {
     });
 
     render(<ConfirmDialog />);
+    // An alert dialog: a click outside must not count as an answer.
+    fireEvent.pointerDown(document.body);
+    fireEvent.click(document.body);
+    expect(
+      screen.getByRole("alertdialog", { name: "Delete item" }),
+    ).toBeTruthy();
+    expect(useConfirmDialogStore.getState().isOpen).toBe(true);
+
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     expect(onConfirm).not.toHaveBeenCalled();

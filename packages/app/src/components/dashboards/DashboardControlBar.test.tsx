@@ -44,13 +44,15 @@ it("emits typed boolean values and a blank include-all value", async () => {
     />,
   );
   const input = screen.getByRole("combobox", { name: "Control: active" });
-  expect((input as HTMLSelectElement).value).toBe("false");
+  expect(input.textContent).toContain("False");
 
-  await user.selectOptions(input, "true");
+  await user.click(input);
+  await user.click(await screen.findByRole("option", { name: "True" }));
   let values = onTransientChange.mock.calls.at(-1)?.[0] as Map<string, unknown>;
   expect(values.get(active.id)).toBe(true);
 
-  await user.selectOptions(input, "");
+  await user.click(input);
+  await user.click(await screen.findByRole("option", { name: "Include all" }));
   values = onTransientChange.mock.calls.at(-1)?.[0] as Map<string, unknown>;
   expect(values.get(active.id)).toBe("");
 });

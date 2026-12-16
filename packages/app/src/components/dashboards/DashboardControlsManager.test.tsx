@@ -116,19 +116,15 @@ describe("DashboardControlsManager", () => {
     render(<Manager controls={[existing]} onSave={onSave} />);
     await user.click(screen.getByRole("button", { name: "Shared controls" }));
     await user.click(screen.getByRole("button", { name: "Add control" }));
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Filter" }),
-      "revenue",
-    );
+    await user.click(screen.getByRole("combobox", { name: "Filter" }));
+    await user.click(await screen.findByRole("option", { name: "Revenue" }));
     await user.type(screen.getByLabelText("Label"), "Minimum revenue");
     await user.type(screen.getByLabelText("Default value"), "1000");
     expect(
-      (
-        screen.getByRole("checkbox", {
-          name: "Revenue by month",
-        }) as HTMLInputElement
-      ).checked,
-    ).toBe(false);
+      screen
+        .getByRole("checkbox", { name: "Revenue by month" })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
     await user.click(
       screen.getByRole("checkbox", { name: "Revenue by month" }),
     );
@@ -145,7 +141,7 @@ describe("DashboardControlsManager", () => {
     });
   });
 
-  it("reopens a saved control, preserves targets, and clears its default to include all", async () => {
+  it("reopens a saved control, preserves targets on same-field reselect, and clears its default to include all", async () => {
     const user = userEvent.setup({ delay: null });
     const control = {
       id: "10000000-0000-4000-8000-000000000007" as UUID,
@@ -161,6 +157,8 @@ describe("DashboardControlsManager", () => {
     expect(
       (screen.getByLabelText("Default value") as HTMLInputElement).value,
     ).toBe("750");
+    await user.click(screen.getByRole("combobox", { name: "Filter" }));
+    await user.click(await screen.findByRole("option", { name: "Revenue" }));
     await user.clear(screen.getByLabelText("Default value"));
     await user.click(screen.getByRole("button", { name: "Save control" }));
 
@@ -183,10 +181,8 @@ describe("DashboardControlsManager", () => {
     );
     await user.click(screen.getByRole("button", { name: "Shared controls" }));
     await user.click(screen.getByRole("button", { name: "Add control" }));
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Filter" }),
-      "revenue",
-    );
+    await user.click(screen.getByRole("combobox", { name: "Filter" }));
+    await user.click(await screen.findByRole("option", { name: "Revenue" }));
     await user.click(screen.getByRole("button", { name: "Save control" }));
     expect((await screen.findByRole("alert")).textContent).toContain(
       "write failed",

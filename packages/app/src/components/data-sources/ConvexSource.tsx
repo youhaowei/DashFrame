@@ -1,13 +1,19 @@
 import { getRuntimeConfig, hostHeaders } from "@/data/runtime";
 import { DatabaseIcon, ChevronRightIcon } from "@wystack/ui-react/icons";
+import { WorkbenchCheckbox } from "@dashframe/ui";
 import {
+  Badge,
   Button,
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
+  Field as FormField,
+  FieldLabel,
+  Input,
+  Textarea,
 } from "@wystack/ui-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { DataPickerContentProps } from "./DataPickerContent";
 
 type Field = {
@@ -38,6 +44,7 @@ export function ConvexSource({
   setOpen: (value: boolean) => void;
 }) {
   const runtime = localRuntime();
+  const formId = useId();
 
   const [imported, setImported] = useState<{ tableId: string; name: string }>();
   const [url, setUrl] = useState("");
@@ -106,8 +113,6 @@ export function ConvexSource({
   };
   const importAction = review ? "Import selected" : "Review fields";
   const action = imported ? "Open table" : importAction;
-  const input =
-    "mt-1 block w-full rounded-md bg-neutral-bg-subtle px-3 py-2 text-sm";
   return (
     <div className="space-y-4 rounded-lg bg-neutral-bg p-3 text-sm">
       <h3 className="font-medium">
@@ -122,32 +127,35 @@ export function ConvexSource({
         />
       ) : (
         <fieldset disabled={busy} className="space-y-3">
-          <label className="block">
-            Deployment URL
-            <input
-              className={input}
+          <FormField>
+            <FieldLabel htmlFor={`${formId}-url`}>Deployment URL</FieldLabel>
+            <Input
+              id={`${formId}-url`}
+              size="sm"
               placeholder="https://example.convex.cloud"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
             />
-          </label>
-          <label className="block">
-            Public query
-            <input
-              className={input}
+          </FormField>
+          <FormField>
+            <FieldLabel htmlFor={`${formId}-path`}>Public query</FieldLabel>
+            <Input
+              id={`${formId}-path`}
+              size="sm"
               placeholder="datasets:rows"
               value={path}
               onChange={(e) => setPath(e.target.value)}
             />
-          </label>
-          <label className="block">
-            Arguments (JSON)
-            <textarea
-              className={input + " font-mono"}
+          </FormField>
+          <FormField>
+            <FieldLabel htmlFor={`${formId}-args`}>Arguments (JSON)</FieldLabel>
+            <Textarea
+              id={`${formId}-args`}
+              className="min-h-16 border-0 bg-neutral-bg-subtle px-2 py-1.5 font-mono shadow-inner ring-[0.5px] ring-neutral-border ring-offset-0 focus-visible:ring-offset-0"
               value={args}
               onChange={(e) => setArgs(e.target.value)}
             />
-          </label>
+          </FormField>
         </fieldset>
       )}
       {error && <p role="alert">{error}</p>}
@@ -219,13 +227,12 @@ function ReviewFields({
             className="grid cursor-pointer grid-cols-[minmax(0,1fr)_4rem_minmax(0,1fr)] items-center gap-2 py-1 hover:bg-neutral-bg-subtle"
           >
             <span className="flex items-center gap-2 break-all">
-              <input
-                type="checkbox"
+              <WorkbenchCheckbox
                 disabled={busy || selected}
                 checked={!excluded.includes(name)}
-                onChange={(e) =>
+                onCheckedChange={(checked) =>
                   setExcluded(
-                    e.target.checked
+                    checked
                       ? excluded.filter((n) => n !== name)
                       : [...excluded, name],
                   )
@@ -233,9 +240,9 @@ function ReviewFields({
               />
               {name}
               {isNew && (
-                <span className="rounded bg-neutral-bg-subtle px-1 text-xs font-medium">
+                <Badge color={null} className="px-1.5 py-0 font-medium">
                   New
-                </span>
+                </Badge>
               )}
             </span>
             <span className="text-xs text-neutral-fg-subtle">
