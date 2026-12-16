@@ -1,13 +1,27 @@
 import { useChartEngine } from "@/components/providers/ChartEngineProvider";
-import { ArrowDown, ArrowUp } from "lucide-react";
 import { quoteIdentifier, quoteLiteral } from "@dashframe/engine";
 import {
   isSeriesCategory,
   isSeriesHex,
   orderSeries,
-  type VisualizationEncoding,
   type SeriesColor,
+  type VisualizationEncoding,
 } from "@dashframe/types";
+import {
+  SortableList,
+  WorkbenchChip,
+  type SortableListItem,
+} from "@dashframe/ui";
+import {
+  Button,
+  buttonVariants,
+  cn,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  Separator,
+} from "@wystack/ui-react";
+import { PaletteIcon, ResetIcon } from "@wystack/ui-react/icons";
 import { useEffect, useRef, useState } from "react";
 
 const names = [
@@ -22,29 +36,100 @@ const names = [
 ];
 const limit = 20;
 
-function ColorPicker({
+/** The theme token a palette color, or a series' default slot, paints with. */
+function themeToken(color: SeriesColor | undefined, index: number) {
+  if (color === "neutral") return "--dashframe-series-neutral";
+  const slot = color && !isSeriesHex(color) ? color.at(-1) : undefined;
+  return `--dashframe-series-${slot ?? (index % names.length) + 1}`;
+}
+
+/** Draws a color the way the chart does: soft is a faint fill in a full outline. */
+function Swatch({
+  paint,
+  soft = false,
+  className,
+}: {
+  paint: string;
+  soft?: boolean;
+  className?: string;
+}) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 14 14"
+      className={cn("size-3.5 shrink-0", className)}
+    >
+      <rect
+        x="0.75"
+        y="0.75"
+        width="12.5"
+        height="12.5"
+        rx="3"
+        fill={paint}
+        fillOpacity={soft ? 0.2 : 1}
+        stroke={soft ? paint : "var(--neutral-border)"}
+        strokeWidth={soft ? 1.5 : 0.5}
+      />
+    </svg>
+  );
+}
+
+function PaletteSwatch({
+  name,
+  value,
+  current,
+  index,
+  onPick,
+}: {
+  name: string;
+  value: SeriesColor;
+  current?: SeriesColor;
+  index: number;
+  onPick: (color: SeriesColor) => void;
+}) {
+  return (
+    <Button
+      label={name}
+      iconOnly
+      variant="ghost"
+      active={current === value}
+      className="size-6 p-0 data-active:outline-2 data-active:outline-offset-1 data-active:outline-neutral-fg"
+      onClick={() => onPick(value)}
+    >
+      <Swatch
+        paint={`var(${themeToken(value, index)})`}
+        soft={value.startsWith("soft")}
+      />
+    </Button>
+  );
+}
+
+/**
+ * One swatch button per series. The popover holds the theme palette, a
+ * custom color and a way back to the series' default slot.
+ */
+function SeriesColorPicker({
   label,
   color,
   index,
-  onCommit,
+  onChange,
 }: {
   label: string;
   color?: SeriesColor;
   index: number;
-  onCommit: (hex: `#${string}`) => void;
+  onChange: (color?: SeriesColor) => void;
 }) {
-  const input = useRef<HTMLInputElement>(null);
-  const initial = useRef<string>(undefined);
+  const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState<string>();
   const custom = isSeriesHex(color) ? color : undefined;
-  const slot =
-    color === "neutral"
-      ? "neutral"
-      : (color?.at(-1) ?? (index % names.length) + 1);
-  const token = `--dashframe-series-${slot}`;
-  const paint = preview ?? custom ?? (color ? `var(${token})` : undefined);
+  const token = themeToken(color, index);
+  const paint = preview ?? custom ?? `var(${token})`;
+  const soft = !preview && !!color?.startsWith("soft");
 
-  // Resolve the current theme at activation, including clicks without focus.
+  const initial = useRef<string>(undefined);
+
+  // Start from the color the series shows now, resolved in this theme,
+  // including clicks without focus.
   function initialize(picker: HTMLInputElement) {
     const hex =
       custom ?? getComputedStyle(picker).getPropertyValue(token).trim();
@@ -53,55 +138,136 @@ function ColorPicker({
   }
 
   // React's onChange includes every input event during a drag. Only the
-  // browser's native change should save the encoding and requery the chart.
-  useEffect(() => {
-    const picker = input.current!;
+  // browser's native change saves the encoding and requeries the chart. The
+  // input mounts with the popover, so this listens through its ref.
+  function listen(picker: HTMLInputElement | null) {
+    if (!picker) return;
     const commit = () => {
       setPreview(undefined);
-      if (isSeriesHex(picker.value)) onCommit(picker.value);
+      if (isSeriesHex(picker.value)) onChange(picker.value);
     };
     picker.addEventListener("change", commit);
     return () => picker.removeEventListener("change", commit);
-  }, [onCommit]);
+  }
 
   return (
-    <label className="relative grid size-6 shrink-0 place-items-center rounded-md hover:bg-neutral-bg-subtle has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1">
-      <svg aria-hidden="true" width="18" height="18">
-        <rect
-          x="1"
-          y="1"
-          width="16"
-          height="16"
-          rx="4"
-          fill={paint ?? "none"}
-          fillOpacity={!preview && color?.startsWith("soft") ? 0.2 : 1}
-          stroke={
-            preview || custom
-              ? "var(--neutral-border)"
-              : (paint ?? "var(--neutral-border)")
-          }
-        />
-        {!preview && !color && <path d="M5 9h8M9 5v8" stroke="currentColor" />}
-      </svg>
-      <input
-        type="color"
-        className="absolute inset-0 size-full cursor-pointer opacity-0"
-        aria-label={`Choose custom ${label} color`}
-        title={custom ?? "Choose custom color"}
-        ref={input}
-        defaultValue={custom}
-        onFocus={({ currentTarget }) => initialize(currentTarget)}
-        onClick={({ currentTarget }) => initialize(currentTarget)}
-        onInput={({ currentTarget }) =>
-          setPreview(
-            currentTarget.value === initial.current
-              ? undefined
-              : currentTarget.value,
-          )
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setPreview(undefined);
+      }}
+    >
+      <PopoverTrigger
+        render={
+          <Button
+            label={`Color for ${label}`}
+            iconOnly
+            variant="ghost"
+            className="-m-1 size-6 p-0 data-[popup-open]:bg-neutral-bg-emphasis"
+          >
+            <Swatch paint={paint} soft={soft} />
+          </Button>
         }
       />
-    </label>
+      <PopoverContent
+        align="start"
+        className="w-60 space-y-2 p-2 text-xs"
+        aria-label={`Color for ${label}`}
+      >
+        {(["solid", "soft"] as const).map((style) => (
+          <div key={style} className="space-y-1">
+            <p className="px-0.5 text-[11px] text-neutral-fg-subtle">
+              {style === "solid" ? "Solid" : "Soft"}
+            </p>
+            <div className="grid grid-cols-8 gap-1">
+              {names.map((name, i) => (
+                <PaletteSwatch
+                  key={name}
+                  name={style === "soft" ? `Soft ${name}` : name}
+                  value={`${style}-${(i + 1) as 1}`}
+                  current={color}
+                  index={index}
+                  onPick={onChange}
+                />
+              ))}
+            </div>
+          </div>
+        ))}
+        <div className="flex items-center gap-1">
+          <PaletteSwatch
+            name="Neutral"
+            value="neutral"
+            current={color}
+            index={index}
+            onPick={onChange}
+          />
+          <label
+            data-active={custom ? "" : undefined}
+            className={cn(
+              buttonVariants({ variant: "ghost", size: "xs" }),
+              "relative h-6 cursor-pointer gap-1.5 px-1.5 text-xs has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-neutral-ring",
+              custom && "bg-palette-primary/15",
+            )}
+          >
+            {preview || custom ? (
+              <Swatch paint={preview ?? custom!} />
+            ) : (
+              <PaletteIcon aria-hidden className="size-3.5" />
+            )}
+            {custom && !preview ? custom.toUpperCase() : "Custom…"}
+            <input
+              type="color"
+              className="absolute inset-0 size-full cursor-pointer opacity-0"
+              aria-label={`Custom color for ${label}`}
+              defaultValue={custom}
+              ref={listen}
+              onFocus={({ currentTarget }) => initialize(currentTarget)}
+              onClick={({ currentTarget }) => initialize(currentTarget)}
+              onInput={({ currentTarget }) =>
+                setPreview(
+                  currentTarget.value === initial.current
+                    ? undefined
+                    : currentTarget.value,
+                )
+              }
+            />
+          </label>
+        </div>
+        <Separator />
+        <Button
+          label="Reset to default"
+          variant="ghost"
+          icon={ResetIcon}
+          disabled={!color}
+          className="h-6 w-full justify-start gap-1.5 px-1.5 text-xs [&_svg]:size-3.5"
+          onClick={() => onChange(undefined)}
+        />
+      </PopoverContent>
+    </Popover>
   );
+}
+
+interface SeriesRow extends SortableListItem {
+  value: string;
+  label: string;
+  paletteIndex: number;
+}
+
+/** Reorders the visible series, keeping saved values outside them in place. */
+function reorderVisible(
+  saved: string[] | undefined,
+  before: string[],
+  after: string[],
+) {
+  const next = [...new Set([...(saved ?? []), ...before])];
+  const slots = before
+    .map((value) => next.indexOf(value))
+    .sort((a, b) => a - b);
+  slots.forEach((slot, i) => {
+    next[slot] = after[i]!;
+  });
+  return next;
 }
 
 export function SeriesColors({
@@ -173,122 +339,86 @@ export function SeriesColors({
   }, [connector, column, frameId, attempt, priority]);
   if (failed)
     return (
-      <p>
-        Couldn’t load series colors.{" "}
-        <button
-          type="button"
-          className="underline"
+      <p className="mt-3 flex items-center gap-1 text-neutral-fg-subtle">
+        Couldn’t load series colors.
+        <Button
+          label="Retry"
+          variant="ghost"
+          className="h-6 px-1.5 text-xs"
           onClick={() => {
             setFailed(false);
             retry((n) => n + 1);
           }}
-        >
-          Retry
-        </button>
+        />
       </p>
     );
   if (!values?.length) return null;
-  const visible = orderSeries(
+  const visible: SeriesRow[] = orderSeries(
     values,
     categorical ? seriesOrder : undefined,
     (row) => row.value,
-  ).slice(0, limit);
-  function move(index: number, by: number) {
-    // Swap only the visible pair, retaining positions of filtered-out values.
-    const next = [
-      ...new Set([...(seriesOrder ?? []), ...visible.map((row) => row.value)]),
-    ];
-    const from = next.indexOf(visible[index]!.value);
-    const to = next.indexOf(visible[index + by]!.value);
-    [next[from], next[to]] = [next[to]!, next[from]!];
-    onOrderChange(next);
-  }
+  )
+    .slice(0, limit)
+    // Prefix drag ids: SortableList treats an empty id ("(Empty)") as no drag.
+    .map((row) => ({
+      ...row,
+      id: `series:${row.value}`,
+      disabled: !categorical,
+    }));
   return (
     <div className="mt-3 space-y-1.5">
-      <div className="flex items-center justify-between gap-1 text-neutral-fg-subtle">
+      <div className="flex h-6 items-center justify-between gap-1 text-neutral-fg-subtle">
         <span>
           Series colors{values.length > limit && " · First 20 values"}
         </span>
         {!!seriesOrder?.length && (
-          <button
-            type="button"
-            className="shrink-0 rounded px-1 py-0.5 hover:bg-neutral-bg-subtle hover:text-neutral-fg"
+          <Button
+            label="Reset order"
+            variant="ghost"
+            className="h-6 shrink-0 px-1.5 text-xs text-neutral-fg-subtle"
             onClick={() => onOrderChange([])}
-          >
-            Reset order
-          </button>
+          />
         )}
       </div>
-      {visible.map(({ value, label, paletteIndex }, index) => {
-        const color = entries?.find((item) => item.value === value)?.color;
-        const custom = isSeriesHex(color) ? color : undefined;
-        return (
-          <div key={value} className="flex min-w-0 items-center gap-1">
-            <span
-              className="line-clamp-2 min-w-0 flex-1 leading-4 wrap-anywhere"
-              title={label}
-            >
-              {label}
-            </span>
-            <ColorPicker
-              label={label}
-              color={color}
-              index={paletteIndex}
-              onCommit={(hex) => onChange(value, hex)}
-            />
-            <select
-              className="w-20 min-w-0 max-w-2/5 rounded-md border border-neutral-border bg-neutral-bg px-1 py-1 text-xs"
-              aria-label={`Color for ${label}`}
-              title={custom}
-              value={color ?? ""}
-              onChange={(event) =>
-                onChange(
-                  value,
-                  (event.target.value || undefined) as SeriesColor | undefined,
-                )
-              }
-            >
-              <option value="">Default</option>
-              {custom && <option value={custom}>Custom</option>}
-              {["solid", "soft"].map((style) => (
-                <optgroup
-                  key={style}
-                  label={style === "solid" ? "Solid" : "Soft"}
-                >
-                  {names.map((name, i) => (
-                    <option key={name} value={`${style}-${i + 1}`}>
-                      {style === "soft" ? "Soft " : ""}
-                      {name}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-              <option value="neutral">Neutral</option>
-            </select>
-            {categorical && (
-              <div className="flex shrink-0">
-                {([-1, 1] as const).map((by) => {
-                  const Icon = by < 0 ? ArrowUp : ArrowDown;
-                  const action = `Move ${label} ${by < 0 ? "up" : "down"}`;
-                  return (
-                    <button
-                      key={by}
-                      type="button"
-                      aria-label={action}
-                      title={action}
-                      className="grid size-6 place-items-center rounded text-neutral-fg-subtle transition-colors enabled:hover:bg-neutral-bg-subtle enabled:hover:text-neutral-fg disabled:opacity-30"
-                      disabled={!visible[index + by]}
-                      onClick={() => move(index, by)}
-                    >
-                      <Icon aria-hidden className="size-3.5" />
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        );
-      })}
+      <SortableList
+        items={visible}
+        gap={2}
+        unstyledItems
+        onReorder={(rows) =>
+          onOrderChange(
+            reorderVisible(
+              seriesOrder,
+              visible.map((row) => row.value),
+              rows.map((row) => row.value),
+            ),
+          )
+        }
+        renderItem={(
+          { value, label, paletteIndex },
+          _index,
+          { dragHandle },
+        ) => (
+          <WorkbenchChip
+            dragHandle={dragHandle}
+            icon={
+              <SeriesColorPicker
+                label={label}
+                color={entries?.find((item) => item.value === value)?.color}
+                index={paletteIndex}
+                onChange={(color) => onChange(value, color)}
+              />
+            }
+            content={
+              <span
+                className="min-w-0 flex-1 truncate leading-4 text-neutral-fg"
+                title={label}
+              >
+                {label}
+              </span>
+            }
+          />
+        )}
+      />
     </div>
   );
 }

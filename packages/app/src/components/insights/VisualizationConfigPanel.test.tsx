@@ -35,6 +35,7 @@ vi.mock("@/components/visualizations/AxisSelectField", () => ({
   ),
 }));
 
+import { ChartEngineProvider } from "@/components/providers/ChartEngineProvider";
 import { VisualizationConfigPanel } from "./VisualizationConfigPanel";
 
 const visualizationId = "11111111-1111-4111-8111-111111111111" as UUID;
@@ -274,4 +275,72 @@ describe("VisualizationConfigPanel", () => {
       }),
     );
   });
+
+  it.each([
+    ["queries the saved color column the chart draws", true],
+    [
+      "skips series colors when a viewer's field choice replaced the color",
+      false,
+    ],
+  ])("%s", async (_name, drawn) => {
+    const connector = {
+      query: vi.fn().mockResolvedValue({ toArray: () => [{ val: "EMEA" }] }),
+    };
+    render(colorPanel(connector, drawn, [fieldAlias, dimensionAlias]));
+    if (drawn) {
+      await screen.findByRole("button", { name: "Color for EMEA" });
+      expect(connector.query.mock.calls[0]?.[0].sql).toContain(
+        `"${dimensionAlias}"`,
+      );
+    } else {
+      expect(
+        screen.getByText(/Series colors follow the saved Color field/),
+      ).toBeTruthy();
+      expect(connector.query).not.toHaveBeenCalled();
+    }
+  });
+
+  it("waits for the new frame before querying series after a field reset", async () => {
+    const connector = {
+      query: vi.fn().mockResolvedValue({ toArray: () => [{ val: "EMEA" }] }),
+    };
+    // Reset: the saved color is drawn again, but the frame still holds the
+    // viewer's replacement column.
+    const view = render(colorPanel(connector, true, [fieldAlias]));
+    expect(connector.query).not.toHaveBeenCalled();
+    view.rerender(colorPanel(connector, true, [fieldAlias, dimensionAlias]));
+    await screen.findByRole("button", { name: "Color for EMEA" });
+    expect(connector.query.mock.calls[0]?.[0].sql).toContain(
+      `"${dimensionAlias}"`,
+    );
+  });
 });
+
+function colorPanel(
+  connector: { query: ReturnType<typeof vi.fn> },
+  drawn: boolean,
+  columns: string[],
+) {
+  const color = fieldEncoding(dimensionId);
+  return (
+    <ChartEngineProvider connector={connector}>
+      <VisualizationConfigPanel
+        frameId="frame"
+        activeChartType="barY"
+        availableChartTypes={new Set(["barY"])}
+        activeVisualization={{
+          ...visualization,
+          encoding: { ...visualization.encoding, color },
+        }}
+        drawnColor={() => (drawn ? color : fieldEncoding(fieldId))}
+        compiledInsight={compiledInsight}
+        dataTable={table}
+        availableFields={[field]}
+        availableColumns={columns.map((name) => ({ name, type: "string" }))}
+        columnDisplayNames={{ [fieldAlias]: "Revenue" }}
+        columnAnalysis={analysis}
+        updateVisualization={vi.fn()}
+      />
+    </ChartEngineProvider>
+  );
+}

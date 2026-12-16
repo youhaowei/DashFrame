@@ -68,6 +68,14 @@ interface VisualizationConfigPanelProps {
   compiledInsight: CompiledInsight;
   /** Color the chart takes from a pivoted field while its own color is unset. */
   pivotColor?: string;
+  /**
+   * The color a chart draws for the viewer's current field choices. The
+   * frame holds only those fields, so series colors edit a saved color only
+   * while the chart still draws it. Without it, the chart draws the saved one.
+   */
+  drawnColor?: (
+    visualization: Pick<Visualization, "visualizationType" | "encoding">,
+  ) => string | undefined;
   dataTable: DataTable;
   availableFields: Field[];
   metricLabelFields?: Field[];
@@ -249,6 +257,7 @@ export function VisualizationConfigPanel({
   activeVisualization,
   compiledInsight,
   pivotColor,
+  drawnColor,
   dataTable,
   availableFields,
   metricLabelFields,
@@ -340,6 +349,22 @@ export function VisualizationConfigPanel({
   } else if (activeVisualization && effectiveVisualization) {
     const colorEncoding = effectiveVisualization.encoding?.color;
     const parsedColor = parseEncoding(colorEncoding);
+    const seriesColumn =
+      colorEncoding &&
+      parsedColor?.type === "field" &&
+      selectedMetadata.channels.includes("color")
+        ? fieldIdToColumnAlias(parsedColor.id)
+        : undefined;
+    // A viewer's field choice can rebind the color to a field the saved chart
+    // doesn't use. The frame then lacks the saved column, and the chart drops
+    // the saved series colors.
+    const colorReplaced =
+      !!drawnColor && drawnColor(effectiveVisualization) !== colorEncoding;
+    // After a reset the encoding returns before the new frame does; querying
+    // the stale frame for the saved column would fail.
+    const seriesColumnReady = availableColumns.some(
+      (column) => column.name === seriesColumn,
+    );
     encodingContent = (
       <>
         <SavedEncodings
@@ -353,14 +378,21 @@ export function VisualizationConfigPanel({
           columnAnalysis={columnAnalysis}
           onEncodingChange={handleEncodingChange}
         />
+        {seriesColumn && colorReplaced && (
+          <p className="mt-3 text-[11px] leading-4 text-neutral-fg-subtle">
+            Series colors follow the saved Color field. Reset the report’s field
+            choices to edit them.
+          </p>
+        )}
         {frameId &&
           colorEncoding &&
-          parsedColor?.type === "field" &&
-          selectedMetadata.channels.includes("color") && (
+          seriesColumn &&
+          !colorReplaced &&
+          seriesColumnReady && (
             <SeriesColors
               key={frameId + colorEncoding}
               frameId={frameId}
-              column={fieldIdToColumnAlias(parsedColor.id)}
+              column={seriesColumn}
               entries={effectiveVisualization.encoding?.seriesColors}
               seriesOrder={effectiveVisualization.encoding?.seriesOrder}
               onOrderChange={(order) =>
