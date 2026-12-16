@@ -886,16 +886,24 @@ async function registerUnloadedFrame(
 
 /**
  * Cleanup may drop a reused table between its `hasTable` check and the query.
- * Re-import whatever was evicted and retry exactly once.
+ * Only when the query itself failed on a missing table, re-import whatever was
+ * evicted and retry exactly once; any other failure surfaces unchanged.
  */
 async function saveResultReloadingEvicted(
-  args: Parameters<typeof saveResult>[0],
+  args: SaveResultArgs,
   reused: readonly SourceGeneration[],
 ): Promise<PendingFrame> {
+  let queryError: { error: unknown } | undefined;
   try {
-    return await saveResult(args);
+    return await saveResult({
+      ...args,
+      onQueryError: (error) => {
+        queryError = { error };
+      },
+    });
   } catch (error) {
     const { dependencies, storage, runtime, transfer } = args;
+    if (!queryError || !isMissingTableError(queryError.error)) throw error;
     const evicted = reused.filter(
       (source) =>
         !runtime.hasTable(dependencies.tableName(source.existingFrameId!)),
@@ -913,7 +921,16 @@ async function saveResultReloadingEvicted(
   }
 }
 
-async function saveResult(args: {
+/** Native DuckDB names the missing catalog entry; the hosted sandbox only reports a failed query. */
+function isMissingTableError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    /Catalog Error:.*does not exist/i.test(message) ||
+    message === "SANDBOX_QUERY_FAILED"
+  );
+}
+
+type SaveResultArgs = {
   dependencies: InsightMaterializerDependencies;
   storage: DataFrameStorage;
   runtime: HostDataPlaneRuntime;
@@ -922,7 +939,24 @@ async function saveResult(args: {
   sql: string;
   resultId: UUID;
   transfer: TransferBudget;
-}): Promise<PendingFrame> {
+  /** Sees only failures raised by query execution, not inspection or storage. */
+  onQueryError?: (error: unknown) => void;
+};
+
+/** Reports errors raised by the query stream itself, not by its consumer. */
+async function* reportingQueryErrors(
+  batches: AsyncIterable<Uint8Array>,
+  onError: ((error: unknown) => void) | undefined,
+): AsyncGenerator<Uint8Array> {
+  try {
+    for await (const bytes of batches) yield bytes;
+  } catch (error) {
+    onError?.(error);
+    throw error;
+  }
+}
+
+async function saveResult(args: SaveResultArgs): Promise<PendingFrame> {
   const {
     dependencies,
     storage,
@@ -932,6 +966,7 @@ async function saveResult(args: {
     sql,
     resultId,
     transfer,
+    onQueryError,
   } = args;
   let schema: InsightFetchReady["schema"] | undefined;
   let rowCount = 0;
@@ -942,10 +977,9 @@ async function saveResult(args: {
   ) {
     await transfer.admit(storage);
     async function* inspectedBatches() {
-      for await (const bytes of runtime.queryArrowBatches(
-        sql,
-        [],
-        transfer.signal,
+      for await (const bytes of reportingQueryErrors(
+        runtime.queryArrowBatches(sql, [], transfer.signal),
+        onQueryError,
       )) {
         const inspected = dependencies.inspect(bytes, { insight, tables });
         if (
@@ -965,7 +999,12 @@ async function saveResult(args: {
     // Same deadline as the batched branch above. The hosted facade drops the
     // signal on purpose (a request cannot cancel shared work); on the native
     // binding this is what stops a query the materialization has given up on.
-    const bytes = await runtime.queryArrow(sql, [], transfer.signal);
+    const bytes = await runtime
+      .queryArrow(sql, [], transfer.signal)
+      .catch((error: unknown) => {
+        onQueryError?.(error);
+        throw error;
+      });
     const inspected = dependencies.inspect(bytes, { insight, tables });
     schema = inspected.schema;
     rowCount = inspected.rowCount;

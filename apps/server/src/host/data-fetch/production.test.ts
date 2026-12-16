@@ -282,16 +282,72 @@ describe("production presentation sources", () => {
     expect(reused.arrow).toBeUndefined();
     expect(load).not.toHaveBeenCalled();
 
+    const presentation = () =>
+      resolveSource(context, tableId, undefined, undefined, true);
+    frame = owned;
+    await expect(presentation()).resolves.toMatchObject({
+      existingFrameId: frameId,
+      rowCount: 3,
+    });
     for (frame of [
       { ...owned, definitionId: "another-table" },
       { ...owned, sourceId: "another-source" },
+      { ...owned, storage: { type: "file", key: "another-frame" } },
       undefined,
     ]) {
       await expect(resolveSource(context, tableId)).rejects.toThrow(
         "TARGET_NOT_READY",
       );
+      await expect(presentation()).rejects.toThrow("TARGET_NOT_READY");
     }
     expect(load).not.toHaveBeenCalled();
+  });
+  it("rejects malformed field ids on warm reuse exactly as a cold load does", async () => {
+    const ids = fields.map((field) => field.id);
+    let loaded = true;
+    let fieldIds = ids;
+    const context = {
+      metadata: {
+        getDataTable: async () => dataTable,
+        getDataSource: async () => ({
+          id: "source-1",
+          kind: "local",
+          config: null,
+        }),
+        getDataFrame: async () => ({
+          id: frameId,
+          sourceId: "source-1",
+          definitionId: tableId,
+          storage: { type: "file", key: frameId },
+          fieldIds,
+          rowCount: 1,
+        }),
+      },
+      dataFrameStorage: {
+        load: async () =>
+          arrowWithColumns(
+            fields.map((field) => field.columnName ?? field.name),
+          ),
+      },
+      dataPlaneRuntime: { hasTable: () => loaded },
+    } as unknown as HostContext;
+    const resolveSource = productionMaterializerDependencies().resolveSource;
+
+    for (loaded of [true, false])
+      await expect(resolveSource(context, tableId)).resolves.toMatchObject({
+        rowCount: 1,
+      });
+    for (fieldIds of [
+      [ids[0]!, ids[0]!, ids[2]!, ids[3]!],
+      [ids[1]!, ids[0]!, ids[2]!, ids[3]!],
+      [...ids.slice(0, 3), "another-field"],
+    ]) {
+      for (loaded of [true, false]) {
+        await expect(resolveSource(context, tableId)).rejects.toThrow(
+          "FETCH_EXECUTION_FAILED",
+        );
+      }
+    }
   });
 });
 

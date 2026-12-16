@@ -406,11 +406,10 @@ async function verifiedLocalFrame(
   const fieldIds = frame.fieldIds;
   const fields = binding.table.fields;
   const rowCount = frame.rowCount;
+  // Same metadata rules `pageSignature` applies on a cold load, so a warm reuse
+  // accepts exactly the generations a cold read of the same bytes would.
+  assertFrameFields(fieldIds, fields);
   if (
-    !Array.isArray(fieldIds) ||
-    !fieldIds.every((id): id is string => typeof id === "string") ||
-    !Array.isArray(fields) ||
-    !fields.every(isField) ||
     typeof rowCount !== "number" ||
     !Number.isSafeInteger(rowCount) ||
     rowCount < 0
@@ -442,6 +441,23 @@ function isField(value: unknown): value is Field {
   );
 }
 
+/** A frame's field ids must be unique and name the table's fields in order. */
+function assertFrameFields(
+  fieldIds: unknown,
+  fields: unknown,
+): asserts fields is Field[] {
+  if (
+    !Array.isArray(fieldIds) ||
+    !fieldIds.every((id) => typeof id === "string") ||
+    new Set(fieldIds).size !== fieldIds.length ||
+    !Array.isArray(fields) ||
+    fields.length !== fieldIds.length ||
+    !fields.every(isField) ||
+    fields.some((field, index) => field.id !== fieldIds[index])
+  )
+    throw new Error("FETCH_EXECUTION_FAILED");
+}
+
 function pageSignature(page: {
   arrowBuffer: string;
   fieldIds: string[];
@@ -455,13 +471,8 @@ function pageSignature(page: {
     table.numRows !== page.rowCount
   )
     throw new Error("FETCH_EXECUTION_FAILED");
+  assertFrameFields(page.fieldIds, page.fields);
   if (
-    !Array.isArray(page.fieldIds) ||
-    new Set(page.fieldIds).size !== page.fieldIds.length ||
-    !page.fieldIds.every((id) => typeof id === "string") ||
-    page.fields.length !== page.fieldIds.length ||
-    !page.fields.every(isField) ||
-    page.fields.some((field, index) => field.id !== page.fieldIds[index]) ||
     table.schema.fields.length !== page.fields.length ||
     table.schema.fields.some(
       (field, index) =>

@@ -376,6 +376,29 @@ async function resolveProductionSource(
     return replacement;
   }
   if (restOnly) throw new Error("SOURCE_NOT_REFRESHABLE");
+  const localFrameId = ["local", "convex"].includes(binding.connectorKind)
+    ? binding.table.dataFrameId
+    : undefined;
+  if (
+    localFrameId &&
+    (preferPublished ||
+      ctx.dataPlaneRuntime?.hasTable(frameTableName(localFrameId)))
+  ) {
+    // Frames are immutable per id, so a loaded or published generation already
+    // holds exactly these bytes. Prove this binding owns it without reading and
+    // re-encoding the file; the materializer imports from storage when needed.
+    const frame = await verifyLocalBinding(ctx, binding);
+    return {
+      table: binding.table as never,
+      fields: frame.fields,
+      rowCount: frame.rowCount,
+      existingFrameId: localFrameId,
+      provenance: {
+        connectorKind: binding.connectorKind,
+        bindingVersion: binding.sourceBindingVersion,
+      },
+    };
+  }
   if (preferPublished && binding.table.dataFrameId) {
     return {
       table: binding.table as never,
@@ -414,28 +437,6 @@ async function resolveProductionSource(
       batches: streamPostgresBinding(ctx, binding, signal, batchBytes),
       provenance: {
         connectorKind: "postgres",
-        bindingVersion: binding.sourceBindingVersion,
-      },
-    };
-  }
-  const localFrameId = ["local", "convex"].includes(binding.connectorKind)
-    ? binding.table.dataFrameId
-    : undefined;
-  if (
-    localFrameId &&
-    ctx.dataPlaneRuntime?.hasTable(frameTableName(localFrameId))
-  ) {
-    // Frames are immutable per id, so a loaded table already holds exactly
-    // these bytes. Prove ownership without reading and re-encoding the file;
-    // the materializer re-imports from storage if the table is evicted.
-    const frame = await verifyLocalBinding(ctx, binding);
-    return {
-      table: binding.table as never,
-      fields: frame.fields,
-      rowCount: frame.rowCount,
-      existingFrameId: localFrameId,
-      provenance: {
-        connectorKind: binding.connectorKind,
         bindingVersion: binding.sourceBindingVersion,
       },
     };

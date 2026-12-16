@@ -237,6 +237,36 @@ describe("immutable Insight materializer", () => {
         .mock.calls.filter(([name]) => name === "df_base-published"),
     ).toHaveLength(2);
     expect(query).toHaveBeenCalledTimes(3);
+
+    // Only a query that failed on the missing table earns the retry: storage
+    // failures and unrelated query errors surface without a reload.
+    const save = vi.mocked(h.storage.save);
+    for (const fail of [
+      () => {
+        query.mockImplementationOnce(async () => {
+          h.registered.delete("df_base-published");
+          return new Uint8Array([9]);
+        });
+        save.mockRejectedValueOnce(new Error("STORAGE_FULL"));
+      },
+      () =>
+        query.mockImplementationOnce(async () => {
+          h.registered.delete("df_base-published");
+          throw new Error("Binder Error: column not found");
+        }),
+    ]) {
+      fail();
+      const queriesBefore = query.mock.calls.length;
+      const importsBefore = vi.mocked(h.runtime.registerArrowTable).mock.calls
+        .length;
+      await h.materialize({ kind: "ephemeral" }).catch(() => undefined);
+      expect(query.mock.calls.length - queriesBefore).toBe(1);
+      expect(
+        vi.mocked(h.runtime.registerArrowTable).mock.calls.length -
+          importsBefore,
+      ).toBe(0);
+      await h.materialize({ kind: "ephemeral" }); // reload for the next case
+    }
   });
 
   it("keeps normal materializations on live source acquisition", async () => {
