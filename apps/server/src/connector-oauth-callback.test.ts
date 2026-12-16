@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { ApplicationOperations } from "./host/application";
 import type { Context } from "hono";
 import { Hono } from "hono";
@@ -124,21 +123,14 @@ describe("connector OAuth browser routes", () => {
       );
     });
 
-    it("lets only the success page's own close script run", async () => {
-      const success = await callbackPage({ state: "connected" }, app);
-      const html = await success.text();
-      const script = /<script>([^<]*)<\/script>/u.exec(html)?.[1];
-      expect(script).toBe("if(window.opener)window.close();");
-      const digest = createHash("sha256").update(script!).digest("base64");
-      expect(success.headers.get("content-security-policy")).toContain(
-        `script-src 'sha256-${digest}';`,
-      );
-
-      const failure = await callbackPage({ state: "awaiting-user-auth" }, app);
-      expect(await failure.text()).not.toContain("<script");
-      expect(failure.headers.get("content-security-policy")).toContain(
-        "script-src 'none';",
-      );
+    it("serves every outcome without scripts", async () => {
+      for (const state of ["connected", "awaiting-user-auth"] as const) {
+        const page = await callbackPage({ state }, app);
+        expect((await page.text()).toLowerCase()).not.toContain("<script");
+        expect(page.headers.get("content-security-policy")).toContain(
+          "script-src 'none';",
+        );
+      }
     });
   });
 

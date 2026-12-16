@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { ApplicationOperations } from "./host/application";
 import type { Context } from "hono";
 
@@ -15,14 +14,6 @@ import { connectorSetupGateCode } from "./host/connector-setup";
  * callback URL cannot steer where the page sends the user.
  */
 export type WebAppHref = (route: string) => string;
-
-// A popup that still has its opener closes itself once sign-in succeeded,
-// handing focus back to the app. Never close unconditionally: an embedded
-// browser lets any page close its tab, and a same-tab sign-in would take the
-// app with it. The web app detaches the opener and Google's COOP severs it, so
-// today this mostly falls through to the link back.
-const CLOSE_SCRIPT = "if(window.opener)window.close();";
-const CLOSE_SCRIPT_HASH = `'sha256-${createHash("sha256").update(CLOSE_SCRIPT).digest("base64")}'`;
 
 const HTML_ESCAPES: Record<string, string> = {
   "&": "&amp;",
@@ -44,24 +35,20 @@ function secureHtml(
   title: string,
   message: string,
   status = 200,
-  options: {
-    link?: { href: string; label: string };
-    closePopup?: boolean;
-  } = {},
+  options: { link?: { href: string; label: string } } = {},
 ) {
-  const { link, closePopup = false } = options;
+  const { link } = options;
   c.header("Cache-Control", "no-store");
   c.header("Referrer-Policy", "no-referrer");
   c.header(
     "Content-Security-Policy",
-    `default-src 'none'; style-src 'unsafe-inline'; script-src ${closePopup ? CLOSE_SCRIPT_HASH : "'none'"}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+    `default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
   );
   const linkHtml = link
     ? `<a href="${escapeHtml(link.href)}">${escapeHtml(link.label)}</a>`
     : "";
-  const scriptHtml = closePopup ? `<script>${CLOSE_SCRIPT}</script>` : "";
   return c.html(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)}</title><style>${PAGE_STYLE}</style></head><body><main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>${linkHtml}</main>${scriptHtml}</body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)}</title><style>${PAGE_STYLE}</style></head><body><main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>${linkHtml}</main></body></html>`,
     status as 200,
   );
 }
@@ -99,7 +86,6 @@ export async function handleConnectorOAuthCallback(
           : "You can close this window and return to DashFrame.",
         200,
         {
-          closePopup: true,
           link:
             appHref && result.dataSourceId
               ? {
