@@ -325,50 +325,36 @@ export async function fetchPostgresBinding(
   );
 }
 
+type LocalFrame = {
+  id: UUID;
+  fieldIds: string[];
+  fields: Field[];
+  rowCount: number;
+};
+
+/**
+ * Proves the table's current local/Convex generation is a stored frame owned by
+ * this binding's source and table, without reading its bytes.
+ */
+export async function verifyLocalBinding(
+  ctx: HostContext,
+  binding: SourceBinding,
+): Promise<LocalFrame> {
+  return withLocalBindingErrors(() => verifiedLocalFrame(ctx, binding));
+}
+
 /** Reads only the table's prepared, server-owned current source generation. */
 export async function fetchLocalBinding(
   ctx: HostContext,
   binding: SourceBinding,
 ): Promise<LiveSourceResult> {
-  if (
-    !(
-      (binding.connectorKind === "convex" &&
-        binding.sourceBindingVersion === "convex-v1") ||
-      (binding.connectorKind === "local" &&
-        binding.sourceBindingVersion === SOURCE_BINDING_VERSION)
-    ) ||
-    !binding.table.dataFrameId ||
-    !ctx.dataFrameStorage
-  )
-    throw new Error("TARGET_NOT_READY");
-  try {
-    const frame = (await ctx.metadata.getDataFrame(
-      binding.table.dataFrameId,
-    )) as FrameRow | undefined;
-    const storage = frame?.storage as { type?: unknown; key?: unknown } | null;
-    if (
-      !frame ||
-      frame.sourceId !== binding.dataSourceId ||
-      frame.definitionId !== binding.table.id ||
-      storage?.type !== "file" ||
-      storage.key !== frame.id
-    )
-      throw new Error("TARGET_NOT_READY");
-    const arrow = await ctx.dataFrameStorage.load(frame.id);
+  return withLocalBindingErrors(async () => {
+    const { id, fieldIds, fields, rowCount } = await verifiedLocalFrame(
+      ctx,
+      binding,
+    );
+    const arrow = await ctx.dataFrameStorage!.load(id);
     if (!arrow) throw new Error("TARGET_NOT_READY");
-    const fieldIds = frame.fieldIds;
-    const fields = binding.table.fields;
-    const rowCount = frame.rowCount;
-    if (
-      !Array.isArray(fieldIds) ||
-      !fieldIds.every((id): id is string => typeof id === "string") ||
-      !Array.isArray(fields) ||
-      !fields.every(isField) ||
-      typeof rowCount !== "number" ||
-      !Number.isSafeInteger(rowCount) ||
-      rowCount < 0
-    )
-      throw new Error("FETCH_EXECUTION_FAILED");
     const encoded = Buffer.from(arrow).toString("base64");
     pageSignature({
       arrowBuffer: encoded,
@@ -386,6 +372,55 @@ export async function fetchLocalBinding(
         sourceBindingVersion: binding.sourceBindingVersion,
       },
     };
+  });
+}
+
+async function verifiedLocalFrame(
+  ctx: HostContext,
+  binding: SourceBinding,
+): Promise<LocalFrame> {
+  if (
+    !(
+      (binding.connectorKind === "convex" &&
+        binding.sourceBindingVersion === "convex-v1") ||
+      (binding.connectorKind === "local" &&
+        binding.sourceBindingVersion === SOURCE_BINDING_VERSION)
+    ) ||
+    !binding.table.dataFrameId ||
+    !ctx.dataFrameStorage
+  )
+    throw new Error("TARGET_NOT_READY");
+  const frame = (await ctx.metadata.getDataFrame(binding.table.dataFrameId)) as
+    | FrameRow
+    | undefined;
+  const storage = frame?.storage as { type?: unknown; key?: unknown } | null;
+  if (
+    !frame ||
+    frame.id !== binding.table.dataFrameId ||
+    frame.sourceId !== binding.dataSourceId ||
+    frame.definitionId !== binding.table.id ||
+    storage?.type !== "file" ||
+    storage.key !== frame.id
+  )
+    throw new Error("TARGET_NOT_READY");
+  const fieldIds = frame.fieldIds;
+  const fields = binding.table.fields;
+  const rowCount = frame.rowCount;
+  // Same metadata rules `pageSignature` applies on a cold load, so a warm reuse
+  // accepts exactly the generations a cold read of the same bytes would.
+  assertFrameFields(fieldIds, fields);
+  if (
+    typeof rowCount !== "number" ||
+    !Number.isSafeInteger(rowCount) ||
+    rowCount < 0
+  )
+    throw new Error("FETCH_EXECUTION_FAILED");
+  return { id: frame.id as UUID, fieldIds, fields, rowCount };
+}
+
+async function withLocalBindingErrors<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
   } catch (error) {
     throw new Error(
       error instanceof Error && error.message === "TARGET_NOT_READY"
@@ -406,6 +441,23 @@ function isField(value: unknown): value is Field {
   );
 }
 
+/** A frame's field ids must be unique and name the table's fields in order. */
+function assertFrameFields(
+  fieldIds: unknown,
+  fields: unknown,
+): asserts fields is Field[] {
+  if (
+    !Array.isArray(fieldIds) ||
+    !fieldIds.every((id) => typeof id === "string") ||
+    new Set(fieldIds).size !== fieldIds.length ||
+    !Array.isArray(fields) ||
+    fields.length !== fieldIds.length ||
+    !fields.every(isField) ||
+    fields.some((field, index) => field.id !== fieldIds[index])
+  )
+    throw new Error("FETCH_EXECUTION_FAILED");
+}
+
 function pageSignature(page: {
   arrowBuffer: string;
   fieldIds: string[];
@@ -419,13 +471,8 @@ function pageSignature(page: {
     table.numRows !== page.rowCount
   )
     throw new Error("FETCH_EXECUTION_FAILED");
+  assertFrameFields(page.fieldIds, page.fields);
   if (
-    !Array.isArray(page.fieldIds) ||
-    new Set(page.fieldIds).size !== page.fieldIds.length ||
-    !page.fieldIds.every((id) => typeof id === "string") ||
-    page.fields.length !== page.fieldIds.length ||
-    !page.fields.every(isField) ||
-    page.fields.some((field, index) => field.id !== page.fieldIds[index]) ||
     table.schema.fields.length !== page.fields.length ||
     table.schema.fields.some(
       (field, index) =>

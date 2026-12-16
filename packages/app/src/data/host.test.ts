@@ -1,14 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-const { onAccessInvalidated } = vi.hoisted(() => ({
+const { onAccessInvalidated, scheduleInsight } = vi.hoisted(() => ({
   onAccessInvalidated: vi.fn(),
+  scheduleInsight: vi.fn(<T>(run: () => Promise<T>) => run()),
 }));
 
 vi.mock("./runtime", () => ({
   getRuntimeConfig: () => ({
     url: "http://127.0.0.1:4000",
     token: "host-token",
-    scheduleInsight: <T>(run: () => Promise<T>) => run(),
+    scheduleInsight,
     onAccessInvalidated,
   }),
   hostHeaders: () => ({ Authorization: "Bearer host-token" }),
@@ -20,6 +21,7 @@ describe("host resource transport", () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     onAccessInvalidated.mockClear();
+    scheduleInsight.mockClear();
   });
 
   it("sends host credentials and connector arguments without wrapping the response", async () => {
@@ -69,8 +71,16 @@ describe("host resource transport", () => {
     deadline.abort();
     await expect(first).rejects.toMatchObject({ code: "HOST_UNREACHABLE" });
     await expect(
-      requestHost("runInsight", { insightId: "two" }),
+      requestHost("runInsight", {
+        insightId: "two",
+        presentation: { dimensions: [] },
+      }),
     ).resolves.toMatchObject({ status: "ready" });
+    // A chart presentation overtakes waiting canonical calls.
+    expect(scheduleInsight.mock.calls.map((call) => call[1])).toEqual([
+      "normal",
+      "high",
+    ]);
   });
 
   it("surfaces authorization failures instead of treating error payloads as data", async () => {

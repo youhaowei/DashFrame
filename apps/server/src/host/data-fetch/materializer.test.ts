@@ -72,6 +72,7 @@ function harness(overrides: Partial<InsightMaterializerDependencies> = {}) {
     unregisterTable: vi.fn(async (name) => {
       registered.delete(name);
     }),
+    hasTable: (name) => registered.has(name),
   };
   let id = 0;
   const publish = vi.fn(
@@ -186,6 +187,86 @@ describe("immutable Insight materializer", () => {
         lastFetchedAt: 456,
       },
     ]);
+  });
+
+  it("imports an immutable source generation once and a new generation fresh", async () => {
+    let generation = "v1";
+    const resolveSource = vi.fn(async (_ctx: HostContext, tableId: UUID) => {
+      const persisted = source(tableId);
+      persisted.table.dataFrameId = `${tableId}-${generation}`;
+      persisted.existingFrameId = persisted.table.dataFrameId;
+      return persisted;
+    });
+    const h = harness({ resolveSource });
+    const imports = (name: string) =>
+      vi
+        .mocked(h.runtime.registerArrowTable)
+        .mock.calls.filter(([registered]) => registered === name).length;
+
+    await h.materialize({ kind: "ephemeral" });
+    await h.materialize({ kind: "ephemeral" });
+    expect(imports("df_base-v1")).toBe(1);
+    expect(imports("df_joined-v1")).toBe(1);
+
+    generation = "v2";
+    await h.materialize({ kind: "ephemeral" });
+    expect(imports("df_base-v2")).toBe(1);
+  });
+
+  it("re-imports a reused table evicted before the query and retries once", async () => {
+    const resolveSource = vi.fn(async (_ctx: HostContext, tableId: UUID) => {
+      const persisted = source(tableId);
+      persisted.table.dataFrameId = `${tableId}-published`;
+      persisted.existingFrameId = persisted.table.dataFrameId;
+      return persisted;
+    });
+    const h = harness({ resolveSource });
+    await h.materialize({ kind: "ephemeral" });
+    const query = vi.mocked(h.runtime.queryArrow);
+    query.mockImplementationOnce(async () => {
+      h.registered.delete("df_base-published");
+      throw new Error("Catalog Error: Table does not exist");
+    });
+
+    await expect(h.materialize({ kind: "ephemeral" })).resolves.toMatchObject({
+      status: "ready",
+    });
+    expect(
+      vi
+        .mocked(h.runtime.registerArrowTable)
+        .mock.calls.filter(([name]) => name === "df_base-published"),
+    ).toHaveLength(2);
+    expect(query).toHaveBeenCalledTimes(3);
+
+    // Only a query that failed on the missing table earns the retry: storage
+    // failures and unrelated query errors surface without a reload.
+    const save = vi.mocked(h.storage.save);
+    for (const fail of [
+      () => {
+        query.mockImplementationOnce(async () => {
+          h.registered.delete("df_base-published");
+          return new Uint8Array([9]);
+        });
+        save.mockRejectedValueOnce(new Error("STORAGE_FULL"));
+      },
+      () =>
+        query.mockImplementationOnce(async () => {
+          h.registered.delete("df_base-published");
+          throw new Error("Binder Error: column not found");
+        }),
+    ]) {
+      fail();
+      const queriesBefore = query.mock.calls.length;
+      const importsBefore = vi.mocked(h.runtime.registerArrowTable).mock.calls
+        .length;
+      await h.materialize({ kind: "ephemeral" }).catch(() => undefined);
+      expect(query.mock.calls.length - queriesBefore).toBe(1);
+      expect(
+        vi.mocked(h.runtime.registerArrowTable).mock.calls.length -
+          importsBefore,
+      ).toBe(0);
+      await h.materialize({ kind: "ephemeral" }); // reload for the next case
+    }
   });
 
   it("keeps normal materializations on live source acquisition", async () => {

@@ -11,6 +11,7 @@ import { createServerFrameConnector } from "@dashframe/visualization";
 import { createRouter, RouterProvider } from "@tanstack/react-router";
 
 import { routeTree } from "../routeTree.gen";
+import { createInsightScheduler } from "./insight-scheduler";
 import { WebProviders } from "../web-providers";
 
 function createBrowserRouter() {
@@ -32,19 +33,11 @@ export async function createBrowserApp(
   let closed = false;
   // A report can need two native transfers per tile. Queue in this document
   // instead of overflowing the shared host's bounded wait list.
-  let tail: Promise<unknown> = Promise.resolve();
-  function scheduleInsight<T>(run: () => Promise<T>) {
-    const result = tail.then(() => {
-      if (closed) throw new Error("Report closed");
-      return run();
-    });
-    tail = result.catch(() => undefined);
-    return result;
-  }
+  const insights = createInsightScheduler();
   const runtime = createAppRuntime({
     ...config,
     scheduleInsight:
-      id && config.mode === "local" ? scheduleInsight : undefined,
+      id && config.mode === "local" ? insights.schedule : undefined,
     onAccessInvalidated: (reason) => {
       if (!closed) onAccessInvalidated(reason);
     },
@@ -79,11 +72,13 @@ export async function createBrowserApp(
       element,
       async close() {
         closed = true;
+        insights.close();
         await runtime.close();
       },
     };
   } catch (error) {
     closed = true;
+    insights.close();
     await runtime.close();
     throw error;
   }

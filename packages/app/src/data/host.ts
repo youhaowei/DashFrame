@@ -30,10 +30,14 @@ export async function requestHost<K extends HostOperationName>(
 ): Promise<HostOperationResult<K>> {
   const config = getRuntimeConfig();
   if (operation === "runInsight" && config.scheduleInsight)
-    return config.scheduleInsight(() =>
-      // Start the deadline when the tile reaches the front of the queue.
-      // The fetch signal also interrupts a stalled response.text() read.
-      sendHostRequest(config, operation, args, AbortSignal.timeout(130_000)),
+    return config.scheduleInsight(
+      () =>
+        // Start the deadline when the tile reaches the front of the queue.
+        // The fetch signal also interrupts a stalled response.text() read.
+        sendHostRequest(config, operation, args, AbortSignal.timeout(130_000)),
+      // A chart presentation is the tile's last call; finishing it paints a
+      // tile instead of starting another tile's canonical fetch.
+      (args as { presentation?: unknown }).presentation ? "high" : "normal",
     );
   return sendHostRequest(config, operation, args);
 }

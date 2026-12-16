@@ -8,13 +8,21 @@ import {
 } from "convex/react";
 import type { FC, ReactNode } from "react";
 
+export type InsightPriority = "high" | "normal";
+
 export interface AppRuntimeConfig {
   url: string;
   /** Set by host bootstrap: a local host, or a hosted deployment. */
   mode?: "local" | "hosted";
   token?: string;
-  /** The embed shares a single native transfer slot across all report tiles. */
-  scheduleInsight?: <T>(run: () => Promise<T>) => Promise<T>;
+  /**
+   * The embed shares a single native transfer slot across all report tiles.
+   * `high` lets a tile's chart presentation overtake waiting canonical calls.
+   */
+  scheduleInsight?: <T>(
+    run: () => Promise<T>,
+    priority?: InsightPriority,
+  ) => Promise<T>;
   convexUrl?: string;
   /** Browser host access changed; the entrypoint owns revalidation and teardown. */
   onAccessInvalidated?: (reason: "denied" | "unavailable") => void;
