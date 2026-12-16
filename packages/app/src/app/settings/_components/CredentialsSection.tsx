@@ -105,7 +105,7 @@ function SecretKeyMissing() {
     // A standing condition, not an interruption: announce it politely.
     <Alert color="warning" role="status" className="isolate">
       <AlertCircleIcon aria-hidden />
-      <AlertTitle className="line-clamp-none">
+      <AlertTitle className="line-clamp-none text-neutral-fg">
         Credentials are unavailable: no secret key configured
       </AlertTitle>
       <AlertDescription>

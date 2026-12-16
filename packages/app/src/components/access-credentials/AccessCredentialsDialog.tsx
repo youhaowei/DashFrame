@@ -20,7 +20,7 @@ import {
   AlertTitle,
 } from "@wystack/ui-react";
 import { AlertCircleIcon } from "@wystack/ui-react/icons";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 interface AccessCredentialsDialogProps {
   open: boolean;
@@ -40,6 +40,7 @@ export function AccessCredentialsDialog({
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<"endpoint" | "credential" | null>(null);
   const issuedCredentials = credentials.data ?? [];
+  const issuedTitleId = useId();
   // Live mirror of `open` so an in-flight issuance can tell whether the dialog
   // was closed before it resolved (the async closure captures a stale `open`).
   const openRef = useRef(open);
@@ -181,11 +182,21 @@ export function AccessCredentialsDialog({
           </section>
 
           {issued && (
-            <Alert color="warning" className="isolate">
+            // A labelled group, not a live region: Alert defaults to
+            // role="alert", which would read the plaintext secret aloud.
+            // Only the non-sensitive notice is announced.
+            <Alert
+              color="warning"
+              role="group"
+              aria-labelledby={issuedTitleId}
+              className="isolate"
+            >
               <AlertCircleIcon aria-hidden />
-              <AlertTitle>Copy this credential now</AlertTitle>
+              <AlertTitle id={issuedTitleId} className="text-neutral-fg">
+                Copy this credential now
+              </AlertTitle>
               <AlertDescription className="gap-2">
-                <p className="text-xs">
+                <p role="status" className="text-xs">
                   DashFrame stores its verifier in the secret vault. This value
                   cannot be shown again.
                 </p>
