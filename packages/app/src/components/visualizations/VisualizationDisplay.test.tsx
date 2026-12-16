@@ -462,6 +462,20 @@ describe("VisualizationDisplay — declared runtime controls", () => {
         runtime: { filters: { status: cleared ? null : "paused" } },
       });
     }
+    // The filter editor saves a boolean column's value as text, while a
+    // boolean control sends a boolean: the tile sends it in the saved kind,
+    // or the host would refuse it and keep the saved "true" predicate.
+    const textBoolean = {
+      ...insight,
+      filters: [{ ...savedFilter, value: "true" }],
+    } as Insight;
+    for (const value of [true, false]) {
+      expect(
+        resolveDashboardRuntime(textBoolean, [dataTable], {
+          filters: [{ field: "status", operator: "eq", value }],
+        }),
+      ).toEqual({ runtime: { filters: { status: String(value) } } });
+    }
   });
 
   it("maps a raw shared-control field to a declared alias-form filter", () => {

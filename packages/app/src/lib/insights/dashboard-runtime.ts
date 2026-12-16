@@ -73,20 +73,45 @@ export function resolveOverrideRuntimeFilter(
   return declarations.length === 1 ? declarations[0] : undefined;
 }
 
+type FilterOverrideValue = Pick<
+  NonNullable<DashboardItemOverrides["filters"]>[number],
+  "value" | "cleared"
+>;
+
+/**
+ * The value the tile sends the host for a filter override.  A cleared
+ * override sends null.
+ *
+ * The filter editor saves a boolean column's value as text ("true"), while a
+ * boolean control sends `true` or `false`.  The host refuses a value whose
+ * kind differs from the saved one, so a boolean is sent as the text the saved
+ * filter holds; DuckDB compares 'false' with a boolean column as `false`.
+ */
+function filterOverrideValue(
+  insight: Pick<Insight, "filters">,
+  declaration: RuntimeFilterDeclaration,
+  override: FilterOverrideValue,
+): unknown {
+  if (override.cleared) return null;
+  const saved = insight.filters?.find(
+    (filter) => filter.id === declaration.filterId,
+  )?.value;
+  return typeof saved === "string" && typeof override.value === "boolean"
+    ? String(override.value)
+    : override.value;
+}
+
 /**
  * Whether the tile can run a filter override through `declaration`.  The
  * Insight may have changed the filter since the override was saved: its
  * operator, the kind of its value, or whether viewers may clear it.  The host
  * refuses a value that no longer fits (`runtimeFilterValueProblem`), so the
- * tile asks the same question first.  A cleared override sends null.
+ * tile asks the same question first.
  */
 export function filterOverrideRuns(
   insight: Pick<Insight, "filters">,
   declaration: RuntimeFilterDeclaration,
-  override: Pick<
-    NonNullable<DashboardItemOverrides["filters"]>[number],
-    "value" | "cleared"
-  >,
+  override: FilterOverrideValue,
 ): boolean {
   const filter = insight.filters?.find(
     (saved) => saved.id === declaration.filterId,
@@ -95,7 +120,7 @@ export function filterOverrideRuns(
     runtimeFilterValueProblem(
       declaration,
       filter,
-      override.cleared ? null : override.value,
+      filterOverrideValue(insight, declaration, override),
     ) === undefined
   );
 }
@@ -115,7 +140,11 @@ function resolveRuntimeFilters(
     // An override the Insight no longer declares, or one its filter has
     // changed under, is ignored: the tile runs the saved filter instead.
     if (declaration && filterOverrideRuns(insight, declaration, override))
-      values[declaration.key] = override.cleared ? null : override.value;
+      values[declaration.key] = filterOverrideValue(
+        insight,
+        declaration,
+        override,
+      );
   }
   return values;
 }
