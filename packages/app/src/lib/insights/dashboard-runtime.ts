@@ -1,9 +1,11 @@
 import { fieldIdToColumnAlias, metricIdToColumnAlias } from "@dashframe/engine";
 import {
+  type ColumnType,
   type DashboardItemOverrides,
   type DataTable,
   type Insight,
   type InsightRuntimeInput,
+  literalOperand,
   runtimeFilterValueProblem,
 } from "@dashframe/types";
 
@@ -18,7 +20,12 @@ export type RuntimeFilterDeclaration = NonNullable<
 >[number];
 
 /** A field as a filter may name it: by column name, or by result-column alias. */
-export type NamedField = { id: string; name: string; columnName?: string };
+export type NamedField = {
+  id: string;
+  name: string;
+  columnName?: string;
+  type?: ColumnType;
+};
 
 /**
  * Whether a saved filter is on the field an override names.  An override names
@@ -73,20 +80,73 @@ export function resolveOverrideRuntimeFilter(
   return declarations.length === 1 ? declarations[0] : undefined;
 }
 
+type FilterOverrideValue = Pick<
+  NonNullable<DashboardItemOverrides["filters"]>[number],
+  "value" | "cleared"
+>;
+
+/**
+ * The value the tile sends the host for a filter override.  A cleared
+ * override sends null.
+ *
+ * The filter editor saves a boolean column's value as text ("true"), while a
+ * boolean control sends `true` or `false`.  The host refuses a value whose
+ * kind differs from the saved one, so on a boolean column a boolean is sent
+ * as text; DuckDB compares 'false' with a boolean column as `false`.  Any
+ * other column keeps the boolean, which the host refuses, so the tile runs
+ * its saved filter rather than compare text or dates with "false".
+ */
+function filterOverrideValue(
+  insight: Pick<Insight, "filters">,
+  declaration: RuntimeFilterDeclaration,
+  override: FilterOverrideValue,
+  availableFields: readonly NamedField[],
+): unknown {
+  if (override.cleared) return null;
+  if (typeof override.value !== "boolean") return override.value;
+  const filter = insight.filters?.find(
+    (saved) => saved.id === declaration.filterId,
+  );
+  return filter && savedBooleanAsText(filter, availableFields)
+    ? String(override.value)
+    : override.value;
+}
+
+/**
+ * Whether a saved filter holds a boolean column's value as text.  The saved
+ * operand may be a bare literal or `{ kind: "value", v }`.  The field's type
+ * decides when the Insight's fields name it, by column name or result-column
+ * alias; when they do not, only a saved "true" or "false" counts.
+ */
+function savedBooleanAsText(
+  filter: { field?: string; value?: unknown },
+  availableFields: readonly NamedField[],
+): boolean {
+  const saved = literalOperand(filter.value);
+  if (typeof saved !== "string") return false;
+  const field = availableFields.find(
+    (candidate) =>
+      (candidate.columnName ?? candidate.name) === filter.field ||
+      fieldIdToColumnAlias(candidate.id) === filter.field,
+  );
+  if (field?.type !== undefined && field.type !== "unknown")
+    return field.type === "boolean";
+  return /^(true|false)$/i.test(saved);
+}
+
 /**
  * Whether the tile can run a filter override through `declaration`.  The
  * Insight may have changed the filter since the override was saved: its
  * operator, the kind of its value, or whether viewers may clear it.  The host
  * refuses a value that no longer fits (`runtimeFilterValueProblem`), so the
- * tile asks the same question first.  A cleared override sends null.
+ * tile asks the same question first.  `availableFields` types the saved
+ * filter's field (`filterOverrideValue`).
  */
 export function filterOverrideRuns(
   insight: Pick<Insight, "filters">,
   declaration: RuntimeFilterDeclaration,
-  override: Pick<
-    NonNullable<DashboardItemOverrides["filters"]>[number],
-    "value" | "cleared"
-  >,
+  override: FilterOverrideValue,
+  availableFields: readonly NamedField[],
 ): boolean {
   const filter = insight.filters?.find(
     (saved) => saved.id === declaration.filterId,
@@ -95,7 +155,7 @@ export function filterOverrideRuns(
     runtimeFilterValueProblem(
       declaration,
       filter,
-      override.cleared ? null : override.value,
+      filterOverrideValue(insight, declaration, override, availableFields),
     ) === undefined
   );
 }
@@ -114,8 +174,16 @@ function resolveRuntimeFilters(
     );
     // An override the Insight no longer declares, or one its filter has
     // changed under, is ignored: the tile runs the saved filter instead.
-    if (declaration && filterOverrideRuns(insight, declaration, override))
-      values[declaration.key] = override.cleared ? null : override.value;
+    if (
+      declaration &&
+      filterOverrideRuns(insight, declaration, override, availableFields)
+    )
+      values[declaration.key] = filterOverrideValue(
+        insight,
+        declaration,
+        override,
+        availableFields,
+      );
   }
   return values;
 }

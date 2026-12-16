@@ -365,7 +365,7 @@ function runtimeFilterValueIsValid(
 }
 
 /** A saved operand stored as `{ kind: "value", v }` holds its literal in `v`. */
-function literalOperand(value: unknown): unknown {
+export function literalOperand(value: unknown): unknown {
   if (isRecord(value) && value.kind === "value" && Object.hasOwn(value, "v"))
     return value.v;
   return value;
