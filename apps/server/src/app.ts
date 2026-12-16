@@ -40,6 +40,7 @@ import {
   handleConnectorOAuthCallback,
   handleConnectorSetupResume,
   handleConnectorResumeLanding,
+  type WebAppHref,
 } from "./connector-oauth-callback";
 import {
   readOptionalGoogleOAuthConfig,
@@ -107,6 +108,21 @@ function normalizePublicOrigin(value: string | undefined): string | undefined {
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:")
     throw new Error(`publicOrigin must be http or https: ${value}`);
   return parsed.origin;
+}
+
+/**
+ * Where the OAuth callback page links back into the web app. A server that
+ * serves the app (`web`) links on its own origin; a dev proxy in front of the
+ * app names its origin as `publicOrigin`, already validated as an exact HTTP(S)
+ * origin. The desktop server has neither: its app is not in a browser, so the
+ * page shows no link.
+ */
+export function localWebAppHref(
+  servesWeb: boolean,
+  publicOrigin: string | undefined,
+): WebAppHref | undefined {
+  if (publicOrigin) return (route) => `${publicOrigin}${route}`;
+  return servesWeb ? (route) => route : undefined;
 }
 
 /** Exactly one host credential: a vault ref, or a process-memory token. */
@@ -404,7 +420,11 @@ export async function createDashframeServer(
     });
     app.all("/mcp", mcp);
     app.get("/api/connectors/oauth/callback", (c) =>
-      handleConnectorOAuthCallback(c, connectorCallbackApplication),
+      handleConnectorOAuthCallback(
+        c,
+        connectorCallbackApplication,
+        localWebAppHref(serveWeb !== undefined, publicOrigin),
+      ),
     );
     app.get("/api/connectors/setup/:sessionId/resume", (c) =>
       handleConnectorSetupResume(c, connectorCallbackApplication),

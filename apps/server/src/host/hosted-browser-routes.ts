@@ -125,11 +125,8 @@ export function mountHostedBrowserRoutes(
   );
   app.get("/api/connectors/oauth/callback", (c) =>
     authenticated(c.req.raw, async (hosted) =>
-      handleConnectorOAuthCallback(
-        c,
-        hosted.application,
-        (dataSourceId) => `/data-sources/${encodeURIComponent(dataSourceId)}`,
-      ),
+      // The hosted server serves its web app on this origin.
+      handleConnectorOAuthCallback(c, hosted.application, (route) => route),
     ),
   );
   app.get("/api/connectors/setup/:sessionId/resume", (c) =>

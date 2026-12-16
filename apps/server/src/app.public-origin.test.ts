@@ -1,10 +1,14 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { openLocalProject } from "@dashframe/server-core";
 
-import { createDashframeServer, type DashframeServer } from "./app";
+import {
+  createDashframeServer,
+  localWebAppHref,
+  type DashframeServer,
+} from "./app";
 
 /**
  * The runtime reply tells a client where Convex is. A proxied client cannot be
@@ -33,6 +37,22 @@ describe("public origin validation", () => {
         publicOrigin: value,
       }),
     ).rejects.toThrow(/publicOrigin/);
+  });
+});
+
+describe("OAuth callback link back into the web app", () => {
+  it.each([
+    // A dev proxy (Vite) serves the app on the public origin.
+    [false, proxyOrigin, `${proxyOrigin}/data-sources`],
+    [true, proxyOrigin, `${proxyOrigin}/data-sources`],
+    // The server serves the app itself, so the page links on its own origin.
+    [true, undefined, "/data-sources"],
+    // Desktop: the app is not in a browser, so there is nothing to link to.
+    [false, undefined, undefined],
+  ])("serves web %s behind %s → %s", (servesWeb, origin, expected) => {
+    expect(localWebAppHref(servesWeb, origin)?.("/data-sources")).toBe(
+      expected,
+    );
   });
 });
 
@@ -79,5 +99,17 @@ describe.runIf(live)("runtime reply addressing", () => {
       status: "local-ready",
       config: { convexUrl: `${proxyOrigin}/api/convex` },
     });
+  });
+
+  it("links the OAuth callback page to the web app on the public origin", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const page = await fetch(
+      `${server!.url}/api/connectors/oauth/callback?state=invalid&code=invalid`,
+    );
+    warn.mockRestore();
+    expect(page.status).toBe(400);
+    expect(await page.text()).toContain(
+      `<a href="${proxyOrigin}/data-sources">`,
+    );
   });
 });

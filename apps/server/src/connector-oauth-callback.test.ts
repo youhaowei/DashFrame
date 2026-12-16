@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { ApplicationOperations } from "./host/application";
 import type { Context } from "hono";
 import { Hono } from "hono";
@@ -41,29 +42,104 @@ describe("connector OAuth browser routes", () => {
     });
   });
 
-  it("links back to the new source only when the server says where its app shows one", async () => {
-    const execute = vi.fn(async () => ({
-      state: "connected",
-      dataSourceId: "source-1",
-    }));
-    const hono = new Hono();
-    hono.get("/with-app", (c) =>
-      handleConnectorOAuthCallback(
-        c,
-        fakeApp(execute),
-        (id) => `/data-sources/${id}`,
-      ),
-    );
-    hono.get("/without-app", (c) =>
-      handleConnectorOAuthCallback(c, fakeApp(execute)),
+  describe("link back into the web app", () => {
+    function callbackPage(
+      result: unknown,
+      appHref?: (route: string) => string,
+    ) {
+      const hono = new Hono();
+      hono.get("/api/connectors/oauth/callback", (c) =>
+        handleConnectorOAuthCallback(
+          c,
+          fakeApp(
+            vi.fn(async () => {
+              if (result instanceof Error) throw result;
+              return result;
+            }),
+          ),
+          appHref,
+        ),
+      );
+      // Redirect-looking parameters an attacker could append to the callback.
+      return hono.request(
+        "/api/connectors/oauth/callback?state=s&code=c&next=https://evil.example&redirect_uri=https://evil.example&return_to=//evil.example",
+      );
+    }
+    const app = (route: string) => `http://127.0.0.1:3000${route}`;
+
+    it.each([
+      [
+        "a connected source",
+        { state: "connected", dataSourceId: "source-1" },
+        "http://127.0.0.1:3000/data-sources/source-1",
+      ],
+      [
+        "a restart",
+        { state: "awaiting-user-auth" },
+        "http://127.0.0.1:3000/data-sources",
+      ],
+      [
+        "a dead session",
+        { state: "expired" },
+        "http://127.0.0.1:3000/data-sources",
+      ],
+      [
+        "a rejected callback",
+        new ConnectorSetupGateError("state-mismatch"),
+        "http://127.0.0.1:3000/data-sources",
+      ],
+    ])(
+      "links %s to the server-chosen app route, ignoring query parameters",
+      async (_label, result, href) => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const html = await (await callbackPage(result, app)).text();
+        warn.mockRestore();
+        expect(
+          [...html.matchAll(/<a href="([^"]*)"/gu)].map((m) => m[1]),
+        ).toEqual([href]);
+        expect(html).not.toContain("evil");
+      },
     );
 
-    expect(
-      await (await hono.request("/with-app?state=s&code=c")).text(),
-    ).toContain('<a href="/data-sources/source-1">');
-    expect(
-      await (await hono.request("/without-app?state=s&code=c")).text(),
-    ).not.toContain("<a ");
+    it("shows no link when the server has no web app", async () => {
+      const html = await (
+        await callbackPage({ state: "connected", dataSourceId: "source-1" })
+      ).text();
+      expect(html).not.toContain("<a ");
+    });
+
+    it("escapes and encodes the source id rather than injecting it", async () => {
+      const html = await (
+        await callbackPage(
+          {
+            state: "connected",
+            dataSourceId: '"><img src=x onerror=alert(1)>',
+          },
+          (route) => route,
+        )
+      ).text();
+      expect(html).not.toContain("<img");
+      expect(html).toContain(
+        '<a href="/data-sources/%22%3E%3Cimg%20src%3Dx%20onerror%3Dalert(1)%3E">',
+      );
+    });
+
+    it("lets only the success page's own close script run", async () => {
+      const success = await callbackPage({ state: "connected" }, app);
+      const html = await success.text();
+      const script = /<script>([^<]*)<\/script>/u.exec(html)?.[1];
+      expect(script).toBe("if(window.opener)window.close();");
+      const digest = createHash("sha256").update(script!).digest("base64");
+      expect(success.headers.get("content-security-policy")).toContain(
+        `script-src 'sha256-${digest}';`,
+      );
+
+      const failure = await callbackPage({ state: "awaiting-user-auth" }, app);
+      expect(await failure.text()).not.toContain("<script");
+      expect(failure.headers.get("content-security-policy")).toContain(
+        "script-src 'none';",
+      );
+    });
   });
 
   it("turns the standalone resume capability into a fresh authorization redirect", async () => {
