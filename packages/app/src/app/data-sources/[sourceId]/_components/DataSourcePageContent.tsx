@@ -74,7 +74,7 @@ import {
   TableIcon,
 } from "@wystack/ui-react/icons";
 import { useMutation } from "convex/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ColumnInspector } from "./ColumnInspector";
 import {
@@ -629,13 +629,6 @@ function useMarkColumnsSafe(
 ): (() => void) | undefined {
   const { confirm } = useConfirmDialogStore();
   const commitBatch = useMutation(api.app.commitBatch);
-  // The confirmed action reads the table as it is by then, not as it was when
-  // the dialog opened.
-  const latestTable = useRef(table);
-  useEffect(() => {
-    latestTable.current = table;
-  }, [table]);
-
   if (!table) return undefined;
   const undecided = table.fields.filter(
     (field) => getFieldSensitivity(field) === "unclassified",
@@ -650,32 +643,28 @@ function useMarkColumnsSafe(
   if (toMark.length === 0) return undefined;
 
   const markSafe = async () => {
-    const current =
-      latestTable.current?.id === table.id ? latestTable.current.fields : [];
-    const stillUndecided = new Set(
-      current
-        .filter((field) => getFieldSensitivity(field) === "unclassified")
-        .map((field) => field.id),
+    const commands = toMark.map((field) =>
+      cmd("UpdateField", {
+        nodeId: table.id,
+        fieldId: field.id,
+        updates: buildSensitivityUpdate("cleared"),
+        // Checked as the change is saved, so a column marked Sensitive after
+        // this dialog opened stays Sensitive.
+        onlyIfSensitivity: "unclassified",
+      }),
     );
-    const commands = toMark
-      .filter((field) => stillUndecided.has(field.id))
-      .map((field) =>
-        cmd("UpdateField", {
-          nodeId: table.id,
-          fieldId: field.id,
-          updates: buildSensitivityUpdate("cleared"),
-        }),
-      );
-    if (commands.length === 0) {
-      toast.info(`${table.name} changed, so no columns were marked`);
-      return;
-    }
     try {
-      for (let at = 0; at < commands.length; at += BATCH_COMMAND_LIMIT)
-        await commitBatch({
+      let marked = commands.length;
+      for (let at = 0; at < commands.length; at += BATCH_COMMAND_LIMIT) {
+        const { results } = await commitBatch({
           commands: commands.slice(at, at + BATCH_COMMAND_LIMIT),
         });
-      toast.success(`Marked ${countColumns(commands.length)} safe`);
+        marked -= results.filter(
+          ({ value }) => (value as { skipped?: boolean } | null)?.skipped,
+        ).length;
+      }
+      if (marked > 0) toast.success(`Marked ${countColumns(marked)} safe`);
+      else toast.info(`${table.name} changed, so no columns were marked`);
     } catch {
       toast.error("Failed to mark every column safe. Try again.");
     }

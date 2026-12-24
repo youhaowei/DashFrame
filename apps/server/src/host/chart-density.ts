@@ -44,17 +44,11 @@ export const frameDensitySchema = z
   })
   .strict();
 
-/** An agent gets the counts, but not the span of a date column it may not read. */
-export type FrameDensity = Omit<ChartDensity, "dates"> & {
-  dates?: Pick<NonNullable<ChartDensity["dates"]>, "counts"> &
-    Partial<NonNullable<ChartDensity["dates"]>>;
-};
-
 /** Undefined when the frame or a column can't be read, or nothing limits it. */
 export async function measureFrameDensity(
   ctx: HostContext,
   input: z.infer<typeof frameDensitySchema>,
-): Promise<FrameDensity | undefined> {
+): Promise<ChartDensity | undefined> {
   const { dataFrameId: id, x, y } = input;
   if (!(await frameIsOwned(ctx, id))) return undefined;
   const row = (await ctx.metadata.getDataFrame(id)) as {
@@ -63,11 +57,13 @@ export async function measureFrameDensity(
     definitionId?: unknown;
   };
   const { physicalNamesById } = frameSchema(row.analysis, row.fieldIds);
-  const access = isAgentRead(ctx, input.audience)
-    ? await resolveFrameAccess(ctx, row, [x.column, y.column])
-    : undefined;
-  // Counting rows an agent's own filter picked would answer the filter.
-  if (access?.restrictedRows.length) return undefined;
+  if (isAgentRead(ctx, input.audience)) {
+    const access = await resolveFrameAccess(ctx, row, [x.column, y.column]);
+    // The counts are distinct or non-null values of an axis, and counting rows
+    // an agent's own filter picked would answer the filter.
+    if (access.restrictedRows.length || access.restrictedColumns.size)
+      return undefined;
+  }
   const expression = ({ column, transform }: typeof x) => {
     const name = physicalNamesById.get(column);
     if (name === undefined) return undefined;
@@ -91,7 +87,5 @@ export async function measureFrameDensity(
         arrowIpcToJsonRows(await ctx.dataPlaneRuntime!.queryArrow(sql)),
     ),
   );
-  const density = read?.value;
-  if (!density?.dates || !access?.restrictedColumns.size) return density;
-  return { ...density, dates: { counts: density.dates.counts } };
+  return read?.value;
 }

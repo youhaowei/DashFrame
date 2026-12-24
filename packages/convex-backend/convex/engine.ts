@@ -1058,6 +1058,12 @@ async function run(
           if (!Object.keys(updates).length)
             throw new Error("Updates are required");
           const current = list[at]!;
+          if (
+            isField &&
+            a.onlyIfSensitivity !== undefined &&
+            (current.sensitivity ?? "unclassified") !== a.onlyIfSensitivity
+          )
+            return { ok: true, skipped: true };
           list[at] = {
             ...current,
             // Without a columnName the name is also the physical column. Keep

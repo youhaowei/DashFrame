@@ -1,4 +1,4 @@
-import type { DataTable, InsightMetric, UUID } from "@dashframe/types";
+import type { DataTable, Field, InsightMetric, UUID } from "@dashframe/types";
 import { describe, expect, it } from "vite-plus/test";
 
 import { computeFrameLineage, UNKNOWN_SOURCE } from "./lineage";
@@ -13,7 +13,7 @@ const field = (tableId: UUID, id: string, columnName: string) => ({
   columnName,
   type: "string" as const,
 });
-const table = (id: UUID, fields: ReturnType<typeof field>[]) =>
+const table = (id: UUID, fields: Partial<Field>[]) =>
   ({ id, name: id, fields }) as unknown as DataTable;
 const tables = new Map([
   [
@@ -21,7 +21,7 @@ const tables = new Map([
     table(orders, [
       field(orders, "o-city", "city"),
       field(orders, "o-pay", "pay"),
-      field(orders, "o-owner", "owner"),
+      { ...field(orders, "o-owner", "owner"), scope: "user" as const },
     ]),
   ],
   [
@@ -60,6 +60,9 @@ describe("computeFrameLineage", () => {
         metrics: [
           metric("top", { aggregation: "max", columnName: "pay" }),
           metric("rows"),
+          metric("per_owner", {
+            contract: { kind: "additive", additiveOver: ["time"] },
+          }),
           metric("some", {
             filters: [{ field: "city", operator: "eq", value: "x" }],
           }),
@@ -79,6 +82,7 @@ describe("computeFrameLineage", () => {
         "metric_top",
         "metric_top_change_percent",
         "metric_rows",
+        "metric_per_owner",
         "metric_some",
         "metric_ratio",
         "metric_missing",
@@ -92,6 +96,7 @@ describe("computeFrameLineage", () => {
       metric_top: ["o-pay"],
       metric_top_change_percent: ["o-pay"],
       metric_rows: [],
+      metric_per_owner: ["o-owner"],
       metric_some: ["o-city"],
       metric_ratio: ["o-city", "o-pay"],
       metric_missing: [UNKNOWN_SOURCE.fieldId],
@@ -201,6 +206,14 @@ describe("computeFrameLineage", () => {
         },
       }),
     ).toEqual({ columns: [{ id: "field_top", sources: [pay] }], rows: [city] });
+    // An upstream count of all rows has no source fields, and that is known.
+    expect(
+      computeFrameLineage({
+        ...args,
+        insight: { ...args.insight, selectedFields: ["top" as UUID] },
+        upstream: { columns: [{ id: "metric_top", sources: [] }], rows: [] },
+      }),
+    ).toEqual({ columns: [{ id: "field_top", sources: [] }], rows: [] });
     expect(computeFrameLineage(args)).toEqual({
       columns: [{ id: "field_top", sources: [UNKNOWN_SOURCE] }],
       rows: [UNKNOWN_SOURCE],

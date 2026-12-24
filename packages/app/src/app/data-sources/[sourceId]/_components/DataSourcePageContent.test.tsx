@@ -637,13 +637,13 @@ describe("DataSourcePageContent — table actions", () => {
 
   it("marks only undecided columns safe, after confirmation", async () => {
     const user = userEvent.setup();
-    const extra = field("field-extra", "Extra");
     const secret = field("field-secret", "Margin", {
       sensitivity: "sensitive",
     });
-    const withFields = (fields: Field[]) => ({ ...ORDERS, fields });
-    givenSource(FILE_SOURCE, [withFields([...ORDERS.fields, extra, secret])]);
-    const { rerender } = render(<Page />);
+    givenSource(FILE_SOURCE, [
+      { ...ORDERS, fields: [...ORDERS.fields, secret] },
+    ]);
+    render(<Page />);
 
     await user.click(
       screen.getByRole("button", { name: "More table actions" }),
@@ -652,32 +652,33 @@ describe("DataSourcePageContent — table actions", () => {
       await screen.findByRole("menuitem", { name: /columns safe/ }),
     );
     const dialog = screen.getByRole("alertdialog", {
-      name: "Mark 3 columns safe",
+      name: "Mark 2 columns safe",
     });
     expect(dialog.textContent).toContain("left unclassified: Customer email.");
     expect(dialog.textContent).not.toContain("Margin");
     expect(mockCommitBatch).not.toHaveBeenCalled();
 
-    // Marked Sensitive elsewhere while the dialog is open: that choice stands.
-    givenSource(FILE_SOURCE, [
-      withFields([
-        ...ORDERS.fields,
-        { ...extra, sensitivity: "sensitive" },
-        secret,
-      ]),
-    ]);
-    rerender(<Page />);
     await user.click(screen.getByRole("button", { name: "Mark safe" }));
 
     await waitFor(() => expect(mockCommitBatch).toHaveBeenCalledTimes(1));
     const { commands } = mockCommitBatch.mock.calls[0]![0] as {
-      commands: { args: { fieldId: string; updates: Partial<Field> } }[];
+      commands: {
+        args: {
+          fieldId: string;
+          updates: Partial<Field>;
+          onlyIfSensitivity?: string;
+        };
+      }[];
     };
     expect(
-      commands.map(({ args }) => [args.fieldId, args.updates.sensitivity]),
+      commands.map(({ args }) => [
+        args.fieldId,
+        args.updates.sensitivity,
+        args.onlyIfSensitivity,
+      ]),
     ).toEqual([
-      ["field-region", "cleared"],
-      ["field-amount", "cleared"],
+      ["field-region", "cleared", "unclassified"],
+      ["field-amount", "cleared", "unclassified"],
     ]);
   });
 

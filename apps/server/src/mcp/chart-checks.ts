@@ -9,6 +9,7 @@ import {
   metricIdToColumnAlias,
   pivotColor,
   DATE_GRAINS,
+  type ChartDensity,
 } from "@dashframe/engine";
 import {
   CHART_MARK_LIMITS,
@@ -19,7 +20,6 @@ import {
   type VisualizationEncoding,
 } from "@dashframe/types";
 import type { ApplicationOperations } from "../host/application";
-import type { FrameDensity } from "../host/chart-density";
 
 const CHART_COMMANDS = new Set([
   "CreateVisualization",
@@ -35,7 +35,7 @@ export type ChartCheck = {
   status: "ready" | "too_dense" | "unchecked";
   code?: "CHART_TOO_DENSE";
   message?: string;
-} & Partial<Pick<FrameDensity, "mark" | "count" | "limit" | "dates">>;
+} & Partial<Pick<ChartDensity, "mark" | "count" | "limit" | "dates">>;
 
 /** The charts a batch creates or restyles, in order and once each. */
 export function draftedChartIds(
@@ -141,7 +141,7 @@ async function checkChart(
       audience: "agent",
     },
     { principal: scope.principal, signal: scope.signal },
-  )) as FrameDensity | undefined;
+  )) as ChartDensity | undefined;
   if (!density) return undefined;
   const { mark, count, limit } = density;
   const dates = usableDates(encoding, chart, density);
@@ -163,8 +163,8 @@ async function checkChart(
 function usableDates(
   encoding: VisualizationEncoding,
   { visualizationType }: Visualization,
-  { dates }: FrameDensity,
-): FrameDensity["dates"] {
+  { dates }: ChartDensity,
+): ChartDensity["dates"] {
   const axis = visualizationType === "barX" ? "y" : "x";
   return canGroupDates(encoding, axis) ? dates : undefined;
 }
@@ -200,7 +200,7 @@ function axisInput(
   };
 }
 
-function denseMessage(chart: Visualization, density: FrameDensity): string {
+function denseMessage(chart: Visualization, density: ChartDensity): string {
   const { mark, count, limit, dates } = density;
   const number = (value: number) => value.toLocaleString("en-US");
   const parts = [
@@ -214,9 +214,7 @@ function denseMessage(chart: Visualization, density: FrameDensity): string {
         `${aggregation} ${number(dates.counts[grain])}`,
     ).join(", ");
     parts.push(
-      (dates.from && dates.to
-        ? `Its dates run from ${dates.from} to ${dates.to}. `
-        : "") + `Bars per date grouping: ${counts}.`,
+      `Its dates run from ${dates.from} to ${dates.to}. Bars per date grouping: ${counts}.`,
     );
   }
   parts.push(

@@ -10,8 +10,10 @@
  * as restricted.
  */
 import { fieldIdToColumnAlias, metricIdToColumnAlias } from "@dashframe/engine";
+import { measureCombinesOver } from "@dashframe/types";
 import type {
   DataTable,
+  GrainScope,
   InsightFilter,
   InsightMetric,
   MeasureExpression,
@@ -36,7 +38,13 @@ export const UNKNOWN_SOURCE: SourceFieldRef = {
 
 const METRIC_SUFFIXES = ["", "_previous", "_change", "_change_percent"];
 
-type SourceColumn = { id: string; name: string; sources: SourceFieldRef[] };
+type SourceColumn = {
+  id: string;
+  name: string;
+  tableId: string;
+  scope?: GrainScope;
+  sources: SourceFieldRef[];
+};
 
 function unique(refs: readonly SourceFieldRef[]): SourceFieldRef[] {
   return [
@@ -64,17 +72,16 @@ function sourceColumns(
   return [...tables].flatMap(([tableId, table]) =>
     table.fields.map((field) => {
       const name = field.columnName ?? field.name;
+      const column = { id: field.id, name, tableId, scope: field.scope };
       if (!fromInsight || tableId !== insight.baseTableId)
         return {
-          id: field.id,
-          name,
+          ...column,
           sources: [{ tableId, fieldId: field.id }],
         };
       // An upstream Insight's output column is named by its result alias.
       const output = upstream?.columns.find((column) => column.id === name);
       return {
-        id: field.id,
-        name,
+        ...column,
         sources: output?.sources ?? [UNKNOWN_SOURCE],
       };
     }),
@@ -92,21 +99,23 @@ export function computeFrameLineage(args: {
   const { insight, tables, columnIds, upstream } = args;
   const columns = sourceColumns(insight, tables, upstream);
 
-  const fieldSources = (reference: string): SourceFieldRef[] => {
-    const matches = columns.filter(
+  const matchingColumns = (reference: string): SourceColumn[] =>
+    columns.filter(
       (column) =>
         column.name === reference ||
         fieldIdToColumnAlias(column.id) === fieldIdToColumnAlias(reference) ||
         isAliasOf(reference, column.id) ||
         isAliasOf(fieldIdToColumnAlias(reference), column.id),
     );
-    return matches.flatMap((column) => column.sources);
-  };
   const orUnknown = (refs: SourceFieldRef[], found: boolean) =>
     found ? refs : [UNKNOWN_SOURCE];
   const requireField = (reference: string) => {
-    const refs = fieldSources(reference);
-    return orUnknown(refs, refs.length > 0);
+    // A matched column can have no sources: an upstream count of all rows.
+    const matches = matchingColumns(reference);
+    return orUnknown(
+      matches.flatMap((column) => column.sources),
+      matches.length > 0,
+    );
   };
 
   const expressionSources = (
@@ -129,6 +138,21 @@ export function computeFrameLineage(args: {
         ];
     }
   };
+  /**
+   * A measure that may not be added up over a dimension comes out empty when a
+   * group holds several of its values, so that dimension shows in the result.
+   */
+  const contractSources = ({ contract, sourceTable }: InsightMetric) =>
+    contract?.kind === "additive"
+      ? columns
+          .filter(
+            ({ tableId, scope }) =>
+              tableId === sourceTable &&
+              scope !== undefined &&
+              !measureCombinesOver(contract, [scope]),
+          )
+          .flatMap(({ sources }) => sources)
+      : [];
   const metricSources = (
     metric: InsightMetric,
     visiting: readonly string[] = [],
@@ -140,6 +164,7 @@ export function computeFrameLineage(args: {
         : []),
       ...(metric.columnName ? requireField(metric.columnName) : []),
       ...(metric.filters ?? []).flatMap(({ field }) => requireField(field)),
+      ...contractSources(metric),
     ];
   };
 
@@ -151,9 +176,12 @@ export function computeFrameLineage(args: {
         metric.columnName === reference ||
         metricIdToColumnAlias(metric.id) === reference,
     );
-    const fields = fieldSources(reference);
+    const fields = matchingColumns(reference);
     return orUnknown(
-      [...fields, ...metrics.flatMap((metric) => metricSources(metric))],
+      [
+        ...fields.flatMap((column) => column.sources),
+        ...metrics.flatMap((metric) => metricSources(metric)),
+      ],
       fields.length > 0 || metrics.length > 0,
     );
   };

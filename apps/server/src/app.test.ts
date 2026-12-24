@@ -72,9 +72,10 @@ describe.runIf(live)("native host and local Convex integration", () => {
       },
       body: JSON.stringify(args),
     });
-    const result: unknown = await response.json();
-    if (!response.ok) throw new Error(JSON.stringify(result));
-    return result;
+    // An operation that answers nothing sends an empty body.
+    const body = await response.text();
+    if (!response.ok) throw new Error(body);
+    return body ? (JSON.parse(body) as unknown) : undefined;
   };
   const jwt = async (bearer: string = token) => {
     const response = await fetch(`${server.url}/api/convex-token`, {
@@ -563,6 +564,20 @@ describe.runIf(live)("native host and local Convex integration", () => {
           ),
         ),
       ).not.toMatch(/730[12]/);
+      // Chart density counts an axis's distinct values.
+      const density = (accessCredential?: string) =>
+        host(
+          "measureFrameDensity",
+          {
+            dataFrameId: imported.dataFrameId,
+            visualizationType: "barY",
+            x: { column: payId },
+            y: { column: cityId },
+          },
+          accessCredential,
+        );
+      expect(await density()).toMatchObject({ count: 2 });
+      expect(await density(issued.accessCredential)).toBeUndefined();
       await host("revokeAccessCredential", { id: issued.credential.id });
 
       // The app itself still shows people their own data.
