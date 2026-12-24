@@ -8,6 +8,7 @@ import * as connectors from "./connectors";
 import * as setup from "./connector-setup";
 import { getConnectorCatalog } from "./connector-catalog";
 import { frameDensitySchema, measureFrameDensity } from "./chart-density";
+import { agentFetchResult, audienceSchema, isAgentRead } from "./agent-access";
 import { queryDataFrame } from "./data-frame-query";
 import { ingestLocalDataFrame } from "./local-ingest";
 import {
@@ -101,6 +102,7 @@ export const hostOperations = {
         offset: z.unknown().optional(),
         limit: z.unknown().optional(),
         sort: z.unknown().optional(),
+        audience: audienceSchema,
       })
       .strict(),
     queryDataFrame,
@@ -123,9 +125,15 @@ export const hostOperations = {
         insight: z.unknown(),
         presentation: insightPresentationSchema.optional(),
         exclusive: z.literal(true).optional(),
+        audience: audienceSchema,
       })
       .strict(),
-    fetchOperations.fetchData,
+    async (ctx, { audience, ...input }) => {
+      const result = await fetchOperations.fetchData(ctx, input);
+      return isAgentRead(ctx, audience)
+        ? agentFetchResult(ctx, result)
+        : result;
+    },
   ),
   refreshDataTable: operation(
     z.object({ tableId: z.string().uuid() }).strict(),
@@ -137,9 +145,15 @@ export const hostOperations = {
         insightId: z.string().uuid(),
         runtime: z.unknown().optional(),
         presentation: insightPresentationSchema.optional(),
+        audience: audienceSchema,
       })
       .strict(),
-    fetchOperations.runInsight,
+    async (ctx, { audience, ...input }) => {
+      const result = await fetchOperations.runInsight(ctx, input);
+      return isAgentRead(ctx, audience)
+        ? agentFetchResult(ctx, result)
+        : result;
+    },
   ),
   getConnectorCatalog: operation(empty, getConnectorCatalog),
   prepareRemoteDataTable: operation(id, connectors.prepareRemoteDataTable),

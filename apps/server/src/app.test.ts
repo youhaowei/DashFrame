@@ -1,3 +1,5 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { ConvexClient, ConvexHttpClient } from "convex/browser";
 import { api } from "@dashframe/convex-backend/api";
@@ -356,6 +358,218 @@ describe.runIf(live)("native host and local Convex integration", () => {
     expect(
       await user.query(api.app.getDataTable, { id: tableId }),
     ).toMatchObject({ dataFrameId: importedId });
+  }, 120_000);
+
+  it("withholds restricted columns from agents on every read, and follows a later mark", async () => {
+    const peopleId = randomUUID(),
+      insightId = randomUUID(),
+      cityId = randomUUID(),
+      payId = randomUUID();
+    const field = (id: string, columnName: string, type: string) => ({
+      id,
+      tableId: peopleId,
+      name: columnName === "pay" ? "Renamed pay" : columnName,
+      columnName,
+      type,
+    });
+    await user.mutation(api.app.commitBatch, {
+      commands: [
+        cmd("CreateDataTable", {
+          id: peopleId,
+          dataSourceId: sourceId,
+          name: "People",
+          table: "people",
+          fields: [
+            { ...field(cityId, "city", "string"), sensitivity: "cleared" },
+            { ...field(payId, "pay", "number"), sensitivity: "sensitive" },
+          ] as never,
+        }),
+        cmd("CreateInsight", {
+          id: insightId,
+          name: "Pay by city",
+          source: { sourceType: "dataTable", sourceId: peopleId },
+          selectedFields: [cityId, payId],
+        }),
+      ],
+    });
+    const arrow = await engine.queryArrow(
+      "SELECT 'Oslo' AS city, 7301::double AS pay UNION ALL SELECT 'Rome', 7302::double",
+    );
+    const imported = (await host("ingestLocalDataFrame", {
+      dataTableId: peopleId,
+      arrowBase64: Buffer.from(arrow).toString("base64"),
+      operationId: randomUUID(),
+    })) as { dataFrameId: string };
+
+    const client = new Client({ name: "agent", version: "1.0.0" });
+    const transport = new StreamableHTTPClientTransport(
+      new URL(`${server.url}/mcp`),
+      { requestInit: { headers: { authorization: `Bearer ${token}` } } },
+    );
+    await client.connect(transport);
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const result = await client.callTool({ name, arguments: args });
+      return {
+        content: result.structuredContent as Record<string, unknown> & {
+          dataFrameId: string;
+        },
+        text: JSON.stringify(result),
+      };
+    };
+    const fetchInsight = (insight: Record<string, unknown>) =>
+      call("fetch_data", {
+        insight: {
+          baseTableId: peopleId,
+          selectedFields: [],
+          metrics: [],
+          ...insight,
+        },
+      });
+    const maxPay = {
+      id: randomUUID(),
+      name: "Harmless",
+      sourceTable: peopleId,
+      columnName: "pay",
+      aggregation: "max",
+    };
+    const payFilter = [{ field: "pay", operator: "gt", value: 7301 }];
+    try {
+      const saved = await call("run_insight", { insightId });
+      const metric = await fetchInsight({
+        selectedFields: [cityId],
+        metrics: [maxPay],
+      });
+      const chained = await fetchInsight({
+        baseTableId: insightId,
+        selectedFields: [payId, cityId],
+      });
+      for (const dataFrameId of [
+        imported.dataFrameId,
+        saved.content.dataFrameId,
+        metric.content.dataFrameId,
+        chained.content.dataFrameId,
+      ])
+        for (const tool of ["query_data_frame", "render_data_frame"]) {
+          const read = await call(tool, { dataFrameId });
+          expect(read.content.status).toBe("ready");
+          expect(read.text).toContain("Oslo");
+          expect(read.text).toContain("People.Renamed pay");
+          expect(read.text).not.toMatch(/730[12]/);
+        }
+
+      const sorted = await call("query_data_frame", {
+        dataFrameId: imported.dataFrameId,
+        sort: [{ fieldId: payId, direction: "desc" }],
+      });
+      expect(sorted.content.code).toBe("QUERY_SORT_NOT_ALLOWED");
+
+      // Counting what a filter leaves would answer the filter.
+      const filtered = await fetchInsight({
+        selectedFields: [cityId],
+        filters: payFilter,
+      });
+      expect(filtered.content.status).toBe("ready");
+      expect(filtered.content).not.toHaveProperty("rowCount");
+      const { dataFrameId } = filtered.content;
+      const refused = await call("query_data_frame", { dataFrameId });
+      expect(refused.content.code).toBe("FRAME_RESTRICTED");
+      expect(refused.text).not.toMatch(/Oslo|Rome/);
+      const described = await call("read_artifact", {
+        kind: "dataFrame",
+        id: dataFrameId,
+      });
+      expect(described.content.definition).not.toHaveProperty("rowCount");
+
+      const draftInsight = randomUUID(),
+        draftChart = randomUUID();
+      const drafted = await call("draft_batch", {
+        commands: [
+          {
+            type: "CreateInsight",
+            args: {
+              id: draftInsight,
+              name: "Guess",
+              source: { sourceType: "dataTable", sourceId: peopleId },
+              selectedFields: [cityId],
+              metrics: [maxPay],
+            },
+          },
+          {
+            type: "SetInsightFilter",
+            args: { id: draftInsight, filters: payFilter },
+          },
+          {
+            type: "CreateVisualization",
+            args: {
+              id: draftChart,
+              insightId: draftInsight,
+              name: "Guess",
+              visualizationType: "barY",
+              spec: {},
+              encoding: { x: `field:${cityId}`, y: `metric:${maxPay.id}` },
+            },
+          },
+        ],
+      });
+      expect(drafted.content.charts).toEqual([
+        { visualizationId: draftChart, status: "unchecked" },
+      ]);
+
+      const lifted = await call("draft_batch", {
+        commands: [
+          {
+            type: "UpdateField",
+            args: {
+              nodeId: peopleId,
+              fieldId: payId,
+              updates: { sensitivity: "cleared" },
+            },
+          },
+        ],
+      });
+      expect(lifted.text).toContain("cannot mark a column");
+
+      const issued = (await host("issueAccessCredential", {
+        name: "direct",
+      })) as { credential: { id: string }; accessCredential: string };
+      expect(
+        JSON.stringify(
+          await host(
+            "queryDataFrame",
+            { dataFrameId: imported.dataFrameId },
+            issued.accessCredential,
+          ),
+        ),
+      ).not.toMatch(/730[12]/);
+      await host("revokeAccessCredential", { id: issued.credential.id });
+
+      // The app itself still shows people their own data.
+      expect(
+        JSON.stringify(await host("queryDataFrame", { dataFrameId })),
+      ).toContain("Rome");
+
+      await user.mutation(api.app.commitBatch, {
+        commands: [
+          cmd("UpdateField", {
+            nodeId: peopleId,
+            fieldId: payId,
+            updates: { sensitivity: "cleared" },
+          }),
+        ],
+      });
+      expect(
+        (
+          await call("query_data_frame", {
+            dataFrameId: metric.content.dataFrameId,
+          })
+        ).text,
+      ).toMatch(/7301/);
+      expect(
+        (await call("query_data_frame", { dataFrameId })).content,
+      ).toMatchObject({ status: "ready", totalCount: 1 });
+    } finally {
+      await transport.close();
+    }
   }, 120_000);
 
   it("delivers metadata updates through two native WebSocket subscriptions", async () => {

@@ -5,6 +5,12 @@ import type { UUID } from "@dashframe/types";
 import { z } from "zod";
 
 import { registerStoredFrame } from "./data-fetch/materializer";
+import {
+  isAgentRead,
+  resolveFrameAccess,
+  restrictionMessage,
+  type Audience,
+} from "./agent-access";
 import type { HostContext } from "./context";
 
 const MAX_PAGE_SIZE = 500;
@@ -159,6 +165,68 @@ export async function readOwnedFrame<T>(
   return { value };
 }
 
+type StructuralSchema = ReturnType<typeof frameSchema>;
+
+/**
+ * Narrows an agent's page to the columns it may see. Restricted columns are
+ * left out of the SELECT, so their values never leave the engine.
+ */
+async function agentProjection(
+  ctx: HostContext,
+  row: { analysis: unknown; definitionId?: unknown },
+  { schema, physicalNamesById }: StructuralSchema,
+  sort: ReadonlyArray<{ fieldId: string }>,
+) {
+  const { restrictedColumns, restrictedRows } = await resolveFrameAccess(
+    ctx,
+    row,
+    schema.map(({ id }) => id),
+  );
+  const visible = schema.filter(({ id }) => !restrictedColumns.has(id));
+  const names = [...restrictedColumns.values()].flat();
+  const refuse = (code: string, reason: string, columns: string[]) => ({
+    failure: {
+      status: "failed" as const,
+      code,
+      message: `${reason} ${restrictionMessage(columns)}`,
+    },
+  });
+  if (restrictedRows.length)
+    return refuse(
+      "FRAME_RESTRICTED",
+      "These rows were filtered, joined or sorted by columns an agent may not read.",
+      restrictedRows,
+    );
+  if (!visible.length)
+    return refuse(
+      "FRAME_RESTRICTED",
+      "An agent may not read any column of this DataFrame.",
+      names,
+    );
+  // Row order would rank the hidden values.
+  const sortNames = sort.flatMap(
+    ({ fieldId }) => restrictedColumns.get(fieldId) ?? [],
+  );
+  if (sortNames.length)
+    return refuse(
+      "QUERY_SORT_NOT_ALLOWED",
+      "An agent may not sort by a column it may not read.",
+      sortNames,
+    );
+  return {
+    failure: undefined,
+    select: visible
+      .map(({ id }) => quoteIdentifier(physicalNamesById.get(id)!))
+      .join(", "),
+    schema: schema.map((column) =>
+      restrictedColumns.has(column.id)
+        ? { ...column, restricted: true as const }
+        : column,
+    ),
+    withheld: names.length ? restrictionMessage(names) : undefined,
+  };
+}
+
 export async function queryDataFrame(
   ctx: HostContext,
   input: {
@@ -166,6 +234,7 @@ export async function queryDataFrame(
     offset?: unknown;
     limit?: unknown;
     sort?: unknown;
+    audience?: Audience;
   },
 ) {
   z.string().uuid().parse(input.dataFrameId);
@@ -187,6 +256,7 @@ export async function queryDataFrame(
         storage: unknown;
         fieldIds: unknown;
         analysis: unknown;
+        definitionId?: unknown;
         rowCount: number | null;
       }
     | undefined;
@@ -219,6 +289,10 @@ export async function queryDataFrame(
       message: "The requested sort field is not in this DataFrame schema.",
     };
   }
+  const agent = isAgentRead(ctx, input.audience)
+    ? await agentProjection(ctx, row, structural, parsed.data.sort)
+    : undefined;
+  if (agent?.failure) return agent.failure;
   try {
     const orderBy = parsed.data.sort.length
       ? ` ORDER BY ${parsed.data.sort
@@ -231,7 +305,7 @@ export async function queryDataFrame(
     const read = await readOwnedFrame(ctx, row.id, (name) =>
       Promise.all([
         ctx.dataPlaneRuntime!.queryArrow(
-          `SELECT * FROM ${quoteIdentifier(name)}${orderBy} LIMIT ? OFFSET ?`,
+          `SELECT ${agent?.select ?? "*"} FROM ${quoteIdentifier(name)}${orderBy} LIMIT ? OFFSET ?`,
           [parsed.data.limit, parsed.data.offset],
         ),
         ctx.dataPlaneRuntime!.queryArrow(
@@ -255,7 +329,7 @@ export async function queryDataFrame(
         : (row.rowCount ?? 0);
     return {
       status: "ready" as const,
-      schema: structural.schema,
+      schema: agent?.schema ?? structural.schema,
       rows,
       totalCount,
       page: {
@@ -263,6 +337,7 @@ export async function queryDataFrame(
         limit: parsed.data.limit,
         returned: rows.length,
       },
+      ...(agent?.withheld ? { withheld: agent.withheld } : {}),
     };
   } catch {
     return {

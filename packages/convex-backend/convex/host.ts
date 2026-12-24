@@ -1020,6 +1020,7 @@ export const publishMaterialization = internalMutation({
         analysis: {
           schema: result.schema,
           definitionFingerprint: value.definitionFingerprint,
+          ...(result.lineage ? { lineage: result.lineage } : {}),
           provenance: value.provenance,
           fetchedAt,
           ...(target.kind === "saved" ? { currentInsightResult: true } : {}),
