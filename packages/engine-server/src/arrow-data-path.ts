@@ -134,12 +134,14 @@ async function* availableFrameStream(
   yield* source;
 }
 
+type FrameLoadOutcome = "registered" | "missing" | "unavailable";
+
 async function registerStoredFrame(
   options: ArrowDataPathOptions,
   id: UUID,
   name: string,
   checkAvailabilityBeforeRegistration = false,
-): Promise<"registered" | "missing" | "unavailable"> {
+): Promise<FrameLoadOutcome> {
   const storage = options.dataFrameStorage!;
   if (typeof storage.stream === "function")
     return registerStoredFrameWithoutBatches(
@@ -179,7 +181,7 @@ async function registerStoredFrameWithoutBatches(
   id: UUID,
   name: string,
   checkAvailabilityBeforeRegistration: boolean,
-): Promise<"registered" | "missing" | "unavailable"> {
+): Promise<FrameLoadOutcome> {
   const storage = options.dataFrameStorage!;
   if (typeof storage.stream === "function") {
     if (!(await storage.exists(id))) return "missing";
@@ -224,7 +226,7 @@ async function ensureFrameLoaded(
   options: ArrowDataPathOptions,
   id: UUID,
   name: string,
-): Promise<"registered" | "missing" | "unavailable"> {
+): Promise<FrameLoadOutcome> {
   const { engine } = options;
   if (engine.hasTable(name)) return "registered";
   const scope = options.loadScope ?? engine;
