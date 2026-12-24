@@ -82,12 +82,15 @@ export function chartedRowCount(chartFrame: {
   error: unknown;
   totalCount: number;
   detailRowsOnly: boolean;
+  /** The chart has too many marks, so a notice stands in for it. */
+  tooDense?: boolean;
   hasRequiredEncoding: boolean;
 }): number | undefined {
   if (
     !chartFrame.isReady ||
     chartFrame.error ||
     chartFrame.detailRowsOnly ||
+    chartFrame.tooDense ||
     !chartFrame.hasRequiredEncoding
   )
     return undefined;

@@ -30,7 +30,7 @@ const requestSchema = z.object({
     .default([]),
 });
 
-function frameSchema(analysis: unknown, fieldIds: unknown) {
+export function frameSchema(analysis: unknown, fieldIds: unknown) {
   const ids = Array.isArray(fieldIds)
     ? fieldIds.filter((id): id is string => typeof id === "string")
     : [];
@@ -67,7 +67,7 @@ function frameSchema(analysis: unknown, fieldIds: unknown) {
   };
 }
 
-async function ensureRegistered(
+export async function ensureRegistered(
   ctx: HostContext,
   id: UUID,
   name: string,
@@ -80,7 +80,10 @@ async function ensureRegistered(
   await registerStoredFrame(storage, runtime, name, id);
 }
 
-async function frameIsOwned(ctx: HostContext, id: UUID): Promise<boolean> {
+export async function frameIsOwned(
+  ctx: HostContext,
+  id: UUID,
+): Promise<boolean> {
   const row = (await ctx.metadata.getDataFrame(id)) as
     | { id: UUID; storage: unknown }
     | undefined;

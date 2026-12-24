@@ -112,6 +112,7 @@ vi.mock("./ReportSwitchers", () => ({
 }));
 
 vi.mock("@dashframe/visualization", () => ({
+  useChartDensity: () => ({ isChecking: false, density: undefined }),
   Chart: () => null,
   VisualizationProvider: ({ children }: { children: React.ReactNode }) =>
     children,

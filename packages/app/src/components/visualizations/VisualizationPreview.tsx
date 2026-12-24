@@ -26,11 +26,13 @@ import type {
   Visualization,
 } from "@dashframe/types";
 import { parseEncoding } from "@dashframe/types";
-import { Chart } from "@dashframe/visualization";
+import { Chart, useChartDensity } from "@dashframe/visualization";
 
 import { Spinner } from "@wystack/ui-react";
 import { useMemo } from "react";
 
+import type { ChartRestyle } from "@/lib/visualizations/dense-chart-choices";
+import { DenseChartNotice } from "./DenseChartNotice";
 import { VisualizationErrorBoundary } from "./VisualizationErrorBoundary";
 
 /**
@@ -113,6 +115,11 @@ interface VisualizationPreviewProps {
    * uncoloured becomes its color.
    */
   reportCell?: boolean;
+  /**
+   * Saves a change picked on the "too many marks" notice. Without it the
+   * notice only says why there is no chart.
+   */
+  onRestyle?: (restyle: ChartRestyle) => void;
   /** Reuse a parent materialization when the preview sits beside its table. */
   materialization?: {
     insight: Insight;
@@ -222,6 +229,7 @@ function VisualizationPreviewContent({
   metricLabelFields,
   overrides,
   reportCell = false,
+  onRestyle,
 }: VisualizationPreviewProps) {
   // Fetch the insight for this visualization
   const { data: insight, isLoading: isLoadingInsight } = queryStatus(
@@ -335,6 +343,7 @@ function VisualizationPreviewContent({
       thumbnail={thumbnail}
       columnDisplayNames={columnDisplayNames}
       metricLabelFields={metricLabelFields}
+      onRestyle={onRestyle}
       insight={insight}
       dataTable={dataTable}
       instanceAwareFields={instanceAwareFields}
@@ -360,6 +369,7 @@ function ResolvedVisualizationPreview({
   thumbnail = true,
   columnDisplayNames,
   metricLabelFields,
+  onRestyle,
   insight,
   dataTable,
   instanceAwareFields,
@@ -376,6 +386,7 @@ function ResolvedVisualizationPreview({
   | "thumbnail"
   | "columnDisplayNames"
   | "metricLabelFields"
+  | "onRestyle"
 > & {
   insight: Insight | null | undefined;
   dataTable: DataTable | undefined;
@@ -469,6 +480,19 @@ function ResolvedVisualizationPreview({
     metricLabelFields,
   ]);
 
+  const detailRowsOnly = Boolean(
+    !presentationApplied &&
+    insight?.reporting?.totals &&
+    insight.selectedFields.length &&
+    insight.metrics.length,
+  );
+  const { isChecking, density } = useChartDensity({
+    tableName: isReady ? viewName : null,
+    visualizationType: visualization.visualizationType,
+    encoding: resolvedEncoding,
+    detailRowsOnly,
+  });
+
   // Error state — checked BEFORE the loading guard so that view-creation errors
   // that leave `isReady=false` reach a terminal UI instead of spinning forever.
   //
@@ -510,18 +534,25 @@ function ResolvedVisualizationPreview({
     );
   }
 
+  if (isChecking) return <PreviewLoading />;
+  if (density?.tooDense)
+    return (
+      <div style={{ height: height === "container" ? "100%" : height }}>
+        <DenseChartNotice
+          chart={visualization}
+          density={density}
+          onRestyle={onRestyle}
+        />
+      </div>
+    );
+
   return (
     <div
       className="h-full w-full overflow-hidden"
       style={{ height: height === "container" ? "100%" : height }}
     >
       <Chart
-        detailRowsOnly={Boolean(
-          !presentationApplied &&
-          insight?.reporting?.totals &&
-          insight.selectedFields.length &&
-          insight.metrics.length,
-        )}
+        detailRowsOnly={detailRowsOnly}
         tableName={viewName}
         visualizationType={visualization.visualizationType}
         encoding={resolvedEncoding}

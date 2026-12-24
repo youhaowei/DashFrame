@@ -157,6 +157,19 @@ export const CHART_TYPE_METADATA: Record<VisualizationType, ChartTypeMetadata> =
     },
   };
 
+/**
+ * The most marks a person can read, for the chart types that draw one mark per
+ * value. Lines and areas are thinned to the plot's width and the density
+ * charts bin in the database, so neither has a limit.
+ */
+export const CHART_MARK_LIMITS: Partial<
+  Record<VisualizationType, { mark: "bar" | "point"; limit: number }>
+> = {
+  barY: { mark: "bar", limit: 100 },
+  barX: { mark: "bar", limit: 100 },
+  dot: { mark: "point", limit: 10_000 },
+};
+
 /** Whether a chart of this type draws the given encoding channel. */
 export function chartTypeDraws(
   chartType: VisualizationType,

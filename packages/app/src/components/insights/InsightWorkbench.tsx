@@ -21,6 +21,7 @@ import {
   useCrampedPane,
   useWorkbenchPanes,
 } from "@/components/workbench/Workbench";
+import { toast } from "sonner";
 import { VisualizationPreview } from "@/components/visualizations/VisualizationPreview";
 import { getVisualizationTypeChange } from "@/components/visualizations/visualization-type-change";
 import {
@@ -54,7 +55,14 @@ import type {
   Visualization,
   VisualizationType,
 } from "@dashframe/types";
-import { buildVisualizationUpdateCommands } from "@dashframe/types";
+import {
+  buildVisualizationUpdateCommands,
+  CHART_MARK_LIMITS,
+} from "@dashframe/types";
+import {
+  restyleChart,
+  type ChartRestyle,
+} from "@/lib/visualizations/dense-chart-choices";
 import { VirtualTable, type VirtualTableColumnConfig } from "@dashframe/ui";
 
 import { cn, ErrorState, Button } from "@wystack/ui-react";
@@ -98,7 +106,7 @@ export function buildInsightModelMetadata(
   };
 }
 
-export const MAX_DOT_ROW_COUNT = 10_000;
+export const MAX_DOT_ROW_COUNT = CHART_MARK_LIMITS.dot!.limit;
 
 /** One rendered result supplies every saved-chart encoding input. */
 function useInsightEncodingMetadata(
@@ -480,6 +488,17 @@ export function InsightWorkbench({
     [commitBatch],
   );
 
+  const restyleSavedChart = (chart: Visualization, restyle: ChartRestyle) => {
+    const { visualizationType, encoding } = restyleChart(chart, restyle);
+    updateVisualization({
+      id: chart.id,
+      updates: {
+        ...(restyle.visualizationType ? { visualizationType } : {}),
+        ...(restyle.grouping ? { encoding } : {}),
+      },
+    }).catch(() => toast.error("Couldn't update this chart. Try again."));
+  };
+
   // Fetch related data
   const { data: allDataTables = [] } = queryStatus(
     useArtifactList({ query: api.app.listDataTables, args: {} }),
@@ -832,6 +851,9 @@ export function InsightWorkbench({
             thumbnail={false}
             columnDisplayNames={encodingColumnDisplayNames}
             metricLabelFields={modelResolvedFields}
+            onRestyle={(restyle) =>
+              restyleSavedChart(activeVisualization, restyle)
+            }
             // Same primitive and host message as the result table below, so
             // both halves of the workbench agree. Only set on error — the
             // encoding-missing case keeps the preview's own terminal text.

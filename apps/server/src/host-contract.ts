@@ -6,6 +6,7 @@ export type HostOperationName =
   | "draftBatch"
   | "ingestLocalDataFrame"
   | "queryDataFrame"
+  | "measureFrameDensity"
   | "removeDataFrameEntry"
   | "clearTableCachedData"
   | "clearAllData"

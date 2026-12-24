@@ -8,7 +8,7 @@
  * This module distinguishes between two types of date transforms:
  *
  * **Temporal Aggregation** (preserves time continuity):
- * - Uses `date_trunc()` to group by year/month/week
+ * - Uses `date_trunc()` to group by year/month/week/day
  * - Output is still a timestamp (e.g., 2024-01-01)
  * - X-axis remains temporal (continuous time flow)
  * - Use for: time series charts, trends over time
@@ -59,6 +59,8 @@ export function applyDateTransformToSql(
         return `date_trunc('month', ${quotedColumn})`;
       case "yearWeek":
         return `date_trunc('week', ${quotedColumn})`;
+      case "yearMonthDay":
+        return `date_trunc('day', ${quotedColumn})`;
     }
   } else {
     // Categorical grouping

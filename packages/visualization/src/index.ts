@@ -102,6 +102,8 @@ export {
 
 export { Chart, type ChartProps } from "./components";
 
+export { useChartDensity } from "./useChartDensity";
+
 // ============================================================================
 // Renderers
 // ============================================================================

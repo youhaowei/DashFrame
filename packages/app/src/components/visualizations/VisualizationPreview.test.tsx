@@ -84,6 +84,7 @@ vi.mock("@dashframe/engine", async (importOriginal) => {
 
 // Chart is a heavy dependency — stub it out so tests focus on guard logic.
 vi.mock("@dashframe/visualization", () => ({
+  useChartDensity: () => ({ isChecking: false, density: undefined }),
   Chart: (props: { tableName: string; detailRowsOnly: boolean }) => {
     mockChart(props);
     return <div data-testid="chart" />;

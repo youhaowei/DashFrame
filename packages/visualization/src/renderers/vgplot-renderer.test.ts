@@ -9,6 +9,7 @@ import {
 import {
   createVgplotRenderer,
   isExpressionBoundColor,
+  barDateTicks,
   monthTicks,
   queryColorDomain,
   widestMeasureTick,
@@ -177,6 +178,19 @@ describe("monthTicks", () => {
     expect(monthTicks([month(0), month(1), month(2)], 90)).toBeUndefined();
     // Two neighbours crowd once a distant month stretches the axis.
     expect(monthTicks([month(0), month(1), month(24)], 600)).toBeUndefined();
+  });
+});
+
+describe("barDateTicks", () => {
+  const week = (n: number) => new Date(Date.UTC(2024, 0, 1 + 7 * n));
+
+  it("labels evenly spaced bars, and leaves the rest to Plot when all fit", () => {
+    const weeks = Array.from({ length: 40 }, (_, n) => week(n));
+    expect(barDateTicks(weeks, 480, 48)).toEqual(
+      Array.from({ length: 10 }, (_, n) => week(n * 4)),
+    );
+    expect(barDateTicks(weeks.slice(0, 8), 480, 48)).toBeUndefined();
+    expect(barDateTicks(["East", "West"], 10, 48)).toBeUndefined();
   });
 });
 
