@@ -184,7 +184,7 @@ async function openPopover({
     />,
   );
   await user.click(
-    screen.getByRole("button", { name: "Chart settings on this report" }),
+    screen.getByRole("button", { name: "Chart settings on this dashboard" }),
   );
   return user;
 }
@@ -1013,7 +1013,7 @@ describe("OverridePopover offered controls", () => {
     it("claims nothing while the Insight is still loading", async () => {
       await openPopover({ item: tileWith({ limit: 25 }), loading: true });
 
-      expect(screen.getByText("Chart settings on this report")).toBeTruthy();
+      expect(screen.getByText("Chart settings on this dashboard")).toBeTruthy();
       expect(screen.queryByText(noChoices)).toBeNull();
       expect(screen.queryByText(chartDeleted)).toBeNull();
       expect(screen.queryByText("Limit")).toBeNull();
@@ -1040,7 +1040,9 @@ describe("OverridePopover offered controls", () => {
         />,
       );
       await user.click(
-        screen.getByRole("button", { name: "Chart settings on this report" }),
+        screen.getByRole("button", {
+          name: "Chart settings on this dashboard",
+        }),
       );
 
       expect(screen.getByText(chartDeleted)).toBeTruthy();

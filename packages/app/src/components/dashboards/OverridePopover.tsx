@@ -948,7 +948,7 @@ export function OverridePopover({
           <Button
             variant="ghost"
             iconOnly
-            label="Chart settings on this report"
+            label="Chart settings on this dashboard"
             className={cn(
               "relative size-6 shrink-0 p-0",
               overridePresent &&
@@ -958,7 +958,7 @@ export function OverridePopover({
             <SettingsIcon className="h-3.5 w-3.5" />
             {overridePresent && (
               <span
-                aria-label="Changed on this report"
+                aria-label="Changed on this dashboard"
                 className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-palette-primary"
               />
             )}
@@ -975,7 +975,7 @@ export function OverridePopover({
         {/* Header */}
         <div className="flex items-center justify-between border-b border-neutral-border px-3 py-2">
           <span className="text-sm font-semibold text-neutral-fg">
-            Chart settings on this report
+            Chart settings on this dashboard
           </span>
           <span className="flex items-center gap-1.5">
             {overridePresent && (

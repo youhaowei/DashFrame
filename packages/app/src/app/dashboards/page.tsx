@@ -86,7 +86,7 @@ import { type ReactNode, useMemo, useState } from "react";
 
 const RECENT_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_START_QUESTIONS = 5;
-const UNTITLED_REPORT = "Untitled report";
+const UNTITLED_REPORT = "Untitled dashboard";
 
 type CreateReport = (
   name: string,
@@ -316,7 +316,7 @@ function ReportsStart({
   let loadErrorMessage: string | null = null;
   if (questionsLoadError)
     loadErrorMessage =
-      "Couldn't load your recent questions. Check your connection and reload.";
+      "Couldn't load your recent insights. Check your connection and reload.";
   else if (tablesLoadError)
     loadErrorMessage =
       "Couldn't load your data tables. Check your connection and reload.";
@@ -324,8 +324,8 @@ function ReportsStart({
   if (candidates.length === 0) {
     return (
       <ArtifactEmptyState
-        title="No reports yet"
-        description="A report is a page of charts and tables over your data. Create one and add the first chart from inside it."
+        title="No dashboards yet"
+        description="A dashboard is a page of charts and tables over your data. Create one and add the first chart from inside it."
         action={
           <div className="flex flex-col items-center gap-3">
             {/* Creating a report needs no question, so the action stays; the
@@ -337,7 +337,7 @@ function ReportsStart({
             )}
             <Button
               icon={PlusIcon}
-              label="Create your first report"
+              label="Create your first dashboard"
               loading={isCreating}
               onClick={() => onCreate(UNTITLED_REPORT)}
             />
@@ -363,10 +363,10 @@ function ReportsStart({
           id="reports-start-title"
           className="text-[15px] font-semibold tracking-[-0.01em]"
         >
-          No reports yet
+          No dashboards yet
         </h2>
         <p className="mt-1 text-[13px] text-neutral-fg-subtle">
-          Start one from a recent question, or from a blank page.
+          Start one from a recent insight, or from a blank page.
         </p>
       </div>
       <ArtifactGrid>
@@ -390,7 +390,7 @@ function ReportsStart({
               <Button
                 size="sm"
                 variant="outline"
-                label="Start report"
+                label="Start dashboard"
                 disabled={isCreating}
                 onClick={() =>
                   onCreate(UNTITLED_REPORT, { firstVisualizationId: viewId })
@@ -407,7 +407,7 @@ function ReportsStart({
           className="flex min-h-24 items-center justify-center gap-2 rounded-[var(--inner-radius)] border border-dashed border-neutral-fg/[0.16] p-4 text-[13px] text-neutral-fg-subtle transition-colors hover:bg-neutral-bg-subtle hover:text-neutral-fg focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none"
         >
           <PlusIcon aria-hidden className="size-3.5" />
-          Blank report
+          Blank dashboard
         </button>
       </ArtifactGrid>
     </section>
@@ -432,7 +432,7 @@ function ReportsCollectionContent({
   if (hasLoadError) {
     return (
       <ArtifactEmptyState
-        title="Couldn't load reports"
+        title="Couldn't load dashboards"
         description="Something went wrong. Check your connection and try again."
       />
     );
@@ -443,8 +443,8 @@ function ReportsCollectionContent({
   if (searchQuery) {
     return (
       <ArtifactEmptyState
-        title="No reports found"
-        description={`No reports match "${searchQuery}"`}
+        title="No dashboards found"
+        description={`No dashboards match "${searchQuery}"`}
         action={
           <Button
             variant="outline"
@@ -495,7 +495,7 @@ export default function DashboardsPage() {
 
   const handleDelete = (id: string, name: string) => {
     confirm({
-      title: "Delete report",
+      title: "Delete dashboard",
       description: `Are you sure you want to delete "${name}"? This action cannot be undone.`,
       confirmLabel: "Delete",
       variant: "destructive",
@@ -507,8 +507,8 @@ export default function DashboardsPage() {
         } catch (error) {
           showError(
             error instanceof ConvexError && error.data === "unfinished_charts"
-              ? "Open the report and finish or discard its unfinished charts before deleting it."
-              : "Failed to delete report. Please try again.",
+              ? "Open the dashboard and finish or discard its unfinished charts before deleting it."
+              : "Failed to delete dashboard. Please try again.",
           );
         }
       },
@@ -545,7 +545,7 @@ export default function DashboardsPage() {
         ],
       });
     } catch {
-      showError("Failed to create report. Please try again.");
+      showError("Failed to create dashboard. Please try again.");
       return false;
     } finally {
       setIsCreating(false);
@@ -572,7 +572,7 @@ export default function DashboardsPage() {
       });
       return true;
     } catch {
-      showError("Failed to rename report. Please try again.");
+      showError("Failed to rename dashboard. Please try again.");
       return false;
     } finally {
       setIsRenaming(false);
@@ -653,7 +653,7 @@ export default function DashboardsPage() {
       ? [{ key: "attention", label: "Needs attention", items: needsAttention }]
       : []),
     ...(sort === "name"
-      ? [{ key: "reports", label: "Other reports", items: healthy }].filter(
+      ? [{ key: "reports", label: "Other dashboards", items: healthy }].filter(
           (group) => needsAttention.length > 0 && group.items.length > 0,
         )
       : groupByRecency(healthy, now, touchedAt)),
@@ -732,7 +732,7 @@ export default function DashboardsPage() {
   );
 
   if (dashboardsLoading || visualizationsLoading) {
-    return <LoadingState title="Loading reports..." className="h-full" />;
+    return <LoadingState title="Loading dashboards..." className="h-full" />;
   }
 
   // Grid view: actionable reports first, only when there are some.
@@ -745,7 +745,7 @@ export default function DashboardsPage() {
           </ArtifactGrid>
         </ArtifactSection>
         {healthy.length > 0 && (
-          <ArtifactSection title="Other reports" count={healthy.length}>
+          <ArtifactSection title="Other dashboards" count={healthy.length}>
             <ArtifactGrid compact>
               {healthy.map((dashboard) => renderTile(dashboard, 3))}
             </ArtifactGrid>
@@ -760,7 +760,7 @@ export default function DashboardsPage() {
 
   return (
     <ArtifactCollection
-      title="Reports"
+      title="Dashboards"
       surface="gallery"
       count={hasLoadError ? undefined : dashboards.length}
       tools={
@@ -773,7 +773,7 @@ export default function DashboardsPage() {
                   variant="ghost"
                   icon={ArrowUpDownIcon}
                   label={SORT_LABELS[sort]}
-                  aria-label={`Sort reports: ${SORT_LABELS[sort]}`}
+                  aria-label={`Sort dashboards: ${SORT_LABELS[sort]}`}
                   className="h-7 text-[13px] text-neutral-fg-subtle hover:text-neutral-fg"
                 />
               }
@@ -796,12 +796,12 @@ export default function DashboardsPage() {
         <Button
           size="sm"
           icon={PlusIcon}
-          label="New report"
+          label="New dashboard"
           onClick={() => openNaming({ kind: "create" })}
         />
       }
-      searchLabel="Search reports"
-      searchPlaceholder="Search reports..."
+      searchLabel="Search dashboards"
+      searchPlaceholder="Search dashboards..."
       itemCount={hasLoadError ? undefined : dashboards.length}
       searchQuery={searchQuery}
       onSearchQueryChange={setSearchQuery}
@@ -832,8 +832,8 @@ export default function DashboardsPage() {
               className="size-3.5 shrink-0 text-palette-warning"
             />
             <span>
-              Pending draft status is unavailable; some reports needing review
-              may not be highlighted.
+              Pending draft status is unavailable; some dashboards needing
+              review may not be highlighted.
             </span>
           </div>
         )}
@@ -842,7 +842,7 @@ export default function DashboardsPage() {
             groups={
               listGroups.length
                 ? listGroups
-                : [{ key: "reports", label: "Reports", items: healthy }]
+                : [{ key: "reports", label: "Dashboards", items: healthy }]
             }
             renderRow={(dashboard, { headingLevel }) => (
               <ArtifactRow
@@ -874,12 +874,14 @@ export default function DashboardsPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {naming?.kind === "rename" ? "Rename report" : "Create report"}
+              {naming?.kind === "rename"
+                ? "Rename dashboard"
+                : "Create dashboard"}
             </DialogTitle>
           </DialogHeader>
           <div className="py-4">
             <Label htmlFor="name" className="mb-2 block">
-              Report name
+              Dashboard name
             </Label>
             <Input
               id="name"

@@ -33,7 +33,7 @@ async function readAll(
 ): Promise<Rows> {
   if (totalCount > 250000)
     throw new Error(
-      "Set a report limit before opening this pivot; it exceeds 250,000 result rows.",
+      "Set a row limit before opening this pivot; it exceeds 250,000 result rows.",
     );
   const rows: Rows = [];
   while (rows.length < totalCount) {
@@ -43,7 +43,7 @@ async function readAll(
     });
     if (page.totalCount !== totalCount || page.rows.length === 0)
       throw new Error(
-        "The report changed or could not be fully loaded. Try again.",
+        "The data changed or could not be fully loaded. Try again.",
       );
     rows.push(...page.rows);
   }
@@ -65,7 +65,7 @@ export function loadReportRows(
       entry.promise = undefined;
       publish(entry, {
         error:
-          cause instanceof Error ? cause.message : "Could not load the report.",
+          cause instanceof Error ? cause.message : "Could not load the data.",
       });
     },
   );

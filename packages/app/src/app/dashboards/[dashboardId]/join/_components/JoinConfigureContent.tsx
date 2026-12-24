@@ -168,7 +168,10 @@ function joinTrail(
   const reportName = dashboards.find((d) => d.id === reportId)?.name;
   return [
     APP_SECTIONS.reports,
-    { label: reportName || "Untitled report", to: `/dashboards/${reportId}` },
+    {
+      label: reportName || "Untitled dashboard",
+      to: `/dashboards/${reportId}`,
+    },
     { label: "Join a table" },
   ];
 }
@@ -598,7 +601,7 @@ export default function JoinConfigureContent({
             The insight you&apos;re looking for doesn&apos;t exist.
           </p>
           <Button
-            label="Back to the report"
+            label="Back to the dashboard"
             onClick={backToReport}
             className="mt-4"
           />
@@ -617,7 +620,7 @@ export default function JoinConfigureContent({
             The data table for this insight no longer exists.
           </p>
           <Button
-            label="Back to the report"
+            label="Back to the dashboard"
             onClick={backToReport}
             className="mt-4"
           />
@@ -636,7 +639,7 @@ export default function JoinConfigureContent({
             The table you&apos;re trying to join with doesn&apos;t exist.
           </p>
           <Button
-            label="Back to the report"
+            label="Back to the dashboard"
             onClick={backToReport}
             className="mt-4"
           />

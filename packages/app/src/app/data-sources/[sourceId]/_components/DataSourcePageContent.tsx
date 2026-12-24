@@ -823,7 +823,7 @@ function TableActions({
       <Button
         size="sm"
         icon={DashboardIcon}
-        label="Start a report"
+        label="Start a dashboard"
         loading={isStartingReport}
         onClick={onStartReport}
       />

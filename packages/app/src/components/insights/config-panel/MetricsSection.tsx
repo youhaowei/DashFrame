@@ -689,7 +689,7 @@ function MetricEditor({
                       <span className="text-[11px] text-neutral-fg-subtle">
                         {hasUnsavedChanges
                           ? "Save your changes first"
-                          : "Keep a copy on the source for other reports"}
+                          : "Keep a copy on the source for other dashboards"}
                       </span>
                     </span>
                   </DropdownMenuItem>

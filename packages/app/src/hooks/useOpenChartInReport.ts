@@ -14,7 +14,7 @@ import { useArtifactList } from "@/data/artifact-lists";
 import { useCallback, useRef } from "react";
 import { toast } from "sonner";
 
-const NEW_REPORT_NAME = "Untitled report";
+const NEW_REPORT_NAME = "Untitled dashboard";
 
 /**
  * The ways into a chart from outside a report. A chart is edited inside a
@@ -67,7 +67,7 @@ export function useOpenChartInReport() {
           target.kind === "existing" &&
           !currentReports?.some((report) => report.id === target.reportId)
         ) {
-          toast.error("That report no longer exists. Pick another one.");
+          toast.error("That dashboard no longer exists. Pick another one.");
           return false;
         }
         const reportId =
@@ -83,7 +83,7 @@ export function useOpenChartInReport() {
               ],
             });
           } catch {
-            toast.error("Couldn't start a report");
+            toast.error("Couldn't start a dashboard");
             return false;
           }
         }
@@ -119,7 +119,7 @@ export function useOpenChartInReport() {
             : undefined;
         if (target.kind === "existing" && !existing) {
           // The report went away after it was offered.
-          toast.error("That report no longer exists. Pick another one.");
+          toast.error("That dashboard no longer exists. Pick another one.");
           return false;
         }
         const onReport = existing?.items.some(
@@ -149,7 +149,7 @@ export function useOpenChartInReport() {
               ],
             });
           } catch {
-            toast.error("Couldn't place the chart on the report");
+            toast.error("Couldn't place the chart on the dashboard");
             return false;
           }
         }

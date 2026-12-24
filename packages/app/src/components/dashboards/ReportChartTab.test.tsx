@@ -198,7 +198,7 @@ describe("ReportChartTab — a new chart", () => {
   it("stays off the report until it has both a field and a metric", async () => {
     const onLanded = vi.fn();
     const { update } = renderNewChart(insight({}), onLanded);
-    screen.getByText("Add a field and a metric to place it on the report");
+    screen.getByText("Add a field and a metric to place it on the dashboard");
     expect(screen.getByTestId("workbench").dataset.view).toBe("table");
 
     update(insight({ selectedFields: [FIELD_ID] }));
@@ -297,7 +297,7 @@ describe("ReportChartTab — a new chart whose insight is gone", () => {
       />,
     );
     screen.getByText(
-      "This chart is gone. Close its tab to go back to the report.",
+      "This chart is gone. Close its tab to go back to the dashboard.",
     );
   });
 });
@@ -337,7 +337,7 @@ describe("ReportChartTab — a saved chart", () => {
     );
 
     expect(screen.getByTestId("workbench").dataset.view).toBe("visualization");
-    screen.getByText("Used in 2 reports");
+    screen.getByText("Used in 2 dashboards");
     expect(
       (screen.getByLabelText("Chart name") as HTMLInputElement).value,
     ).toBe("Revenue by region");
@@ -385,7 +385,7 @@ describe("ReportChartTab — a saved chart", () => {
 
     await openDelete(user);
     expect(screen.getByRole("alertdialog").textContent).toContain(
-      'Are you sure you want to delete "Revenue by region"? It will be removed from 2 reports, including this one. Its insight will be deleted with it, unless something else starts using it first. This action cannot be undone.',
+      'Are you sure you want to delete "Revenue by region"? It will be removed from 2 dashboards, including this one. Its insight will be deleted with it, unless something else starts using it first. This action cannot be undone.',
     );
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(mockCommitBatch).not.toHaveBeenCalled();
@@ -413,7 +413,7 @@ describe("ReportChartTab — a saved chart", () => {
 
     await openDelete(user);
     expect(screen.getByRole("alertdialog").textContent).toContain(
-      "It will be removed from this report.",
+      "It will be removed from this dashboard.",
     );
     // The chart is placed on another report while the dialog is open.
     view.rerender(savedChart([usedBy("report-1"), usedBy("report-2")]));
@@ -421,7 +421,7 @@ describe("ReportChartTab — a saved chart", () => {
 
     await waitFor(() =>
       expect(screen.getByRole("alertdialog").textContent).toContain(
-        'Where this chart is used changed while you were deciding. Are you sure you want to delete "Revenue by region"? It will be removed from 2 reports, including this one.',
+        'Where this chart is used changed while you were deciding. Are you sure you want to delete "Revenue by region"? It will be removed from 2 dashboards, including this one.',
       ),
     );
     expect(mockCommitBatch).not.toHaveBeenCalled();

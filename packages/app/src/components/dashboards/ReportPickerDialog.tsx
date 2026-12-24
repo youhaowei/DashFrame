@@ -57,7 +57,7 @@ export function ReportPickerDialog({
   isOpen,
   onClose,
   title,
-  description = "Charts live on reports. Pick one, or start a new report.",
+  description = "Charts live on dashboards. Pick one, or start a new dashboard.",
   busy = false,
   onPick,
 }: ReportPickerDialogProps) {
@@ -78,7 +78,7 @@ export function ReportPickerDialog({
         <div className="flex min-h-0 flex-col gap-2 overflow-y-auto">
           <Button
             variant="outline"
-            label="New report"
+            label="New dashboard"
             disabled={busy}
             onClick={() => onPick({ kind: "new" })}
             icon={PlusIcon}
@@ -86,24 +86,24 @@ export function ReportPickerDialog({
           />
           {isLoading && (
             <p className="px-1 text-sm text-neutral-fg-subtle">
-              Loading reports...
+              Loading dashboards...
             </p>
           )}
           {isError && (
             <p role="alert" className="px-1 text-sm text-neutral-fg-subtle">
-              Couldn't load your reports. You can still start a new one.
+              Couldn't load your dashboards. You can still start a new one.
             </p>
           )}
           {!isLoading && !isError && recent.length > 0 && (
-            <section aria-label="Recent reports" className="space-y-2">
+            <section aria-label="Recent dashboards" className="space-y-2">
               <h3 className="px-1 text-xs font-medium text-neutral-fg-subtle">
-                Recent reports
+                Recent dashboards
               </h3>
               {recent.map((report) => (
                 <ItemCard
                   key={report.id}
                   icon={<DashboardIcon className="h-4 w-4" />}
-                  title={report.name || "Untitled report"}
+                  title={report.name || "Untitled dashboard"}
                   subtitle={chartCountLabel(report)}
                   disabled={busy}
                   onClick={() =>

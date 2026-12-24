@@ -118,7 +118,7 @@ describe("ReportDataTable", () => {
     );
     expect(await screen.findByText("Total")).toBeTruthy();
     expect(
-      within(await screen.findByLabelText("Report totals")).getByText("25.0%"),
+      within(await screen.findByLabelText("Totals")).getByText("25.0%"),
     ).toBeTruthy();
     expect(fetchData).toHaveBeenCalledWith({ offset: 250000, limit: 1 });
     expect(fetchData).toHaveBeenCalledTimes(2);
@@ -256,7 +256,7 @@ it("keeps pivot table and KPI comparisons on the same weighted grand total", asy
     />,
   );
   const table = await screen.findByRole("table");
-  const kpis = screen.getByLabelText("Report totals");
+  const kpis = screen.getByLabelText("Totals");
   expect(within(kpis).getByText("10.0%")).toBeTruthy();
   expect(within(kpis).getByText("Previous: 8.0%")).toBeTruthy();
   expect(within(kpis).getByText("Change: 2.0 pp · 25.0%")).toBeTruthy();

@@ -135,7 +135,7 @@ vi.mock("@/components/dashboards/ReportPickerDialog", () => ({
           disabled={busy}
           onClick={() => onPick({ kind: "new" })}
         >
-          New report
+          New dashboard
         </button>
       </div>
     ) : null,
@@ -575,10 +575,12 @@ describe("DataSourcePageContent — table actions", () => {
     render(<Page />);
 
     await act(async () =>
-      fireEvent.click(screen.getByRole("button", { name: "Start a report" })),
+      fireEvent.click(
+        screen.getByRole("button", { name: "Start a dashboard" }),
+      ),
     );
     await act(async () =>
-      fireEvent.click(screen.getByRole("button", { name: "New report" })),
+      fireEvent.click(screen.getByRole("button", { name: "New dashboard" })),
     );
 
     screen.getByRole("dialog", { name: "Chart Orders" });
@@ -591,7 +593,9 @@ describe("DataSourcePageContent — table actions", () => {
     render(<Page />);
 
     await act(async () =>
-      fireEvent.click(screen.getByRole("button", { name: "Start a report" })),
+      fireEvent.click(
+        screen.getByRole("button", { name: "Start a dashboard" }),
+      ),
     );
 
     expect(mockStartChart).toHaveBeenCalledWith({ kind: "new" }, ORDERS);

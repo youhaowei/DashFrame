@@ -35,10 +35,10 @@ test.describe("Welcome", () => {
     // Reports it is no longer welcomed as new.
     await page
       .getByLabel("Primary navigation")
-      .getByRole("link", { name: "Reports" })
+      .getByRole("link", { name: "Dashboards" })
       .click();
     await expect(
-      page.getByRole("heading", { name: "No reports yet" }),
+      page.getByRole("heading", { name: "No dashboards yet" }),
     ).toBeVisible();
     await expect(
       page.getByRole("heading", { name: "Welcome to DashFrame" }),

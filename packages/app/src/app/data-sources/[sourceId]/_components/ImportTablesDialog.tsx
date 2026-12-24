@@ -63,7 +63,7 @@ export function ImportTablesDialog({
         <DialogHeader>
           <DialogTitle>Import a table</DialogTitle>
           <DialogDescription>
-            Each one becomes a table you can build reports on.
+            Each one becomes a table you can build dashboards on.
           </DialogDescription>
         </DialogHeader>
         {/* Mounted only while open, so every opening lists afresh. */}

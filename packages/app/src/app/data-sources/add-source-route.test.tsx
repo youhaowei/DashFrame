@@ -43,7 +43,7 @@ function renderAt(path: string) {
   const reports = createRoute({
     getParentRoute: () => root,
     path: "/dashboards",
-    component: () => <h1>Reports</h1>,
+    component: () => <h1>Dashboards</h1>,
   });
   const dataSources = DataSourcesIndexRoute.update({
     id: "/data-sources/",

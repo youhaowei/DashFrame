@@ -12,19 +12,19 @@ test.describe("Reports", () => {
     // Navigate to reports
     await page
       .getByLabel("Primary navigation")
-      .getByRole("link", { name: "Reports" })
+      .getByRole("link", { name: "Dashboards" })
       .click();
     await expect(page).toHaveURL(/\/dashboards/);
 
     // Verify reports page loads (use exact match to avoid "No reports yet" heading)
     await expect(
-      page.getByRole("heading", { name: "Reports", exact: true }),
+      page.getByRole("heading", { name: "Dashboards", exact: true }),
     ).toBeVisible();
 
     // Create new report - button text varies by collection state.
-    const newReportButton = page.getByRole("button", { name: "New report" });
+    const newReportButton = page.getByRole("button", { name: "New dashboard" });
     const createReportButton = page.getByRole("button", {
-      name: "Create report",
+      name: "Create dashboard",
     });
 
     if (await newReportButton.isVisible()) {
@@ -34,7 +34,7 @@ test.describe("Reports", () => {
     }
 
     // Fill in the report name in the dialog
-    await page.getByPlaceholder("e.g., Sales overview").fill("Test report");
+    await page.getByPlaceholder("e.g., Sales overview").fill("Test dashboard");
     await page.getByRole("button", { name: "Create" }).click();
 
     // Should redirect to the new report detail.
@@ -44,7 +44,7 @@ test.describe("Reports", () => {
 
     // Verify report page loaded
     await expect(
-      page.getByRole("heading", { name: "Test report" }),
+      page.getByRole("heading", { name: "Test dashboard" }),
     ).toBeVisible();
   });
 });

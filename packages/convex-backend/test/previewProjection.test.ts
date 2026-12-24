@@ -23,7 +23,7 @@ beforeEach(() => {
   });
 });
 
-it("uses report-hierarchy terminology in deterministic intent summaries", () => {
+it("uses dashboard terminology in deterministic intent summaries", () => {
   expect(
     describeCommand(
       cmd("SetInsightMetrics", {
@@ -65,9 +65,9 @@ it("uses report-hierarchy terminology in deterministic intent summaries", () => 
   for (const [item, summary] of [
     [
       { ...tile, type: "visualization", visualizationId: uuid() },
-      "Add chart to report",
+      "Add chart to dashboard",
     ],
-    [{ ...tile, type: "markdown", content: "Note" }, "Add note to report"],
+    [{ ...tile, type: "markdown", content: "Note" }, "Add note to dashboard"],
   ] as const)
     expect(
       describeCommand(cmd("AddDashboardItem", { dashboardId: uuid(), item }))

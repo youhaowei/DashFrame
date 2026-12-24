@@ -234,7 +234,7 @@ export function DashboardControlsManager({
     const visualization = visualizations.find(
       (candidate) => candidate.id === item?.visualizationId,
     );
-    return { id, label: visualization?.name ?? "Unavailable saved view" };
+    return { id, label: visualization?.name ?? "Unavailable chart" };
   });
 
   const save = async (next: DashboardControl[]) => {
@@ -303,7 +303,7 @@ export function DashboardControlsManager({
             Shared controls
           </p>
           <p className="mt-1 text-xs text-neutral-fg-subtle">
-            Apply one filter value to selected saved views.
+            Apply one filter value to selected charts.
           </p>
         </div>
         {draft ? (
@@ -396,7 +396,7 @@ export function DashboardControlsManager({
             {candidate && (
               <fieldset className="space-y-2">
                 <legend className="text-xs font-medium text-neutral-fg">
-                  Saved views
+                  Charts
                 </legend>
                 {candidate.instances.map((instance) => (
                   <label
@@ -424,8 +424,8 @@ export function DashboardControlsManager({
             {invalidTargetLabels.length > 0 && (
               <div className="space-y-2">
                 <p className="text-xs text-palette-danger">
-                  These saved views no longer expose this filter. Uncheck them
-                  before saving.
+                  These charts no longer expose this filter. Uncheck them before
+                  saving.
                 </p>
                 {invalidTargetLabels.map((target) => (
                   <label
@@ -483,7 +483,7 @@ export function DashboardControlsManager({
                       "Shared filter"}
                   </p>
                   <p className="text-xs text-neutral-fg-subtle">
-                    {control.boundInstances.length} saved views
+                    {control.boundInstances.length} charts
                   </p>
                 </div>
                 <div className="flex gap-1">
@@ -511,8 +511,8 @@ export function DashboardControlsManager({
             ))}
             {candidates.length === 0 ? (
               <p className="text-sm text-neutral-fg-subtle">
-                Expose an equality filter on a question first, then add its
-                saved view to this report.
+                Expose an equality filter on an insight first, then add its
+                chart to this dashboard.
               </p>
             ) : (
               <Button

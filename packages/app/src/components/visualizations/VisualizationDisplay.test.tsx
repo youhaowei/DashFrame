@@ -698,7 +698,7 @@ describe("VisualizationDisplay — report tile", () => {
       <VisualizationDisplay visualizationId="viz-1" reportId="report-a" />,
     );
 
-    expect(await screen.findByText(/saved view was deleted/)).toBeTruthy();
+    expect(await screen.findByText(/chart was deleted/)).toBeTruthy();
     expect(screen.queryByText("Loading visualization...")).toBeNull();
   });
 });

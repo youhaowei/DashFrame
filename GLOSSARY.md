@@ -24,7 +24,7 @@ A saved query: source, joins, fields, metrics, filters, sort, and viewer control
 
 Model: `Insight`
 
-Shipped copy still says **question** in a few places: the report list's empty state and the report controls manager. That list is the full set of places, so check it before adding another. Do not use “query” as the name of an insight in user-facing copy; definitions and code may still describe an insight as a saved query.
+Do not use “query” as the name of an insight in user-facing copy; definitions and code may still describe an insight as a saved query.
 
 ### Field
 
@@ -58,9 +58,7 @@ A chart of an insight's result, with encodings and appearance. An insight may ha
 
 Model: `Visualization`, `VisualizationEncoding`
 
-User-facing copy calls a visualization a **chart**; the report list counts a report's charts.
-
-Shipped copy still says **saved view** on reports: its Add item menu and add dialog, and the notice on a tile whose chart was deleted.
+User-facing copy calls a visualization a **chart**; the dashboard list counts a dashboard's charts.
 
 ### Dashboard
 
@@ -68,7 +66,7 @@ An arrangement of visualizations and text, with controls. Its text tiles are **n
 
 Model: `Dashboard`, `DashboardControl`
 
-Shipped copy still says **report** — navigation, `lib/reports/`, and the MCP surface in `apps/server/src/mcp/` are entry points, not an inventory.
+Code still says `report` (`lib/reports/`, `Report*` components), and the MCP surface in `apps/server/src/mcp/` calls its inline chart or table a report. User-facing app copy always says dashboard.
 
 ### Shelf
 

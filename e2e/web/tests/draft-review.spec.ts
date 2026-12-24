@@ -124,7 +124,7 @@ test.describe("draft review", () => {
     // The dashboard's change opens in the inspector, which removes it.
     await page.getByRole("button", { name: /^Remove me/ }).click();
     const dashboardStep = page.getByRole("listitem", {
-      name: 'Create report "Remove me"',
+      name: 'Create dashboard "Remove me"',
     });
     await dashboardStep.getByRole("button", { name: "Remove" }).click();
     await expect(

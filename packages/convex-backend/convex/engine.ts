@@ -1079,7 +1079,7 @@ async function run(
     const insightId = id(a.insightId);
     const insight = await graph.get("insights", insightId);
     if (insight.newChart)
-      throw new Error("Finish the chart on its report first");
+      throw new Error("Finish the chart on its dashboard first");
     const encoding = parseChartEncoding(a.encoding) ?? {};
     const output = await outputFields(graph, {
       sourceType: "insight",

@@ -75,8 +75,8 @@ export function OpenChartButton({
       <ReportPickerDialog
         isOpen={isPickerOpen}
         onClose={() => setIsPickerOpen(false)}
-        title={`Place ${chart.name || "this chart"} on a report`}
-        description="This chart is on no report yet. Pick one to open it there, or start a new report."
+        title={`Place ${chart.name || "this chart"} on a dashboard`}
+        description="This chart is on no dashboard yet. Pick one to open it there, or start a new dashboard."
         busy={isOpening}
         onPick={(target) => void open(target)}
       />

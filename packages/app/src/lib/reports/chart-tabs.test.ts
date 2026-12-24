@@ -344,16 +344,16 @@ describe("deleteChartDescription", () => {
 
   it("says which reports lose the chart", () => {
     expect(describeDeletion(1, true)).toBe(
-      'Are you sure you want to delete "Revenue by region"? It will be removed from this report. This action cannot be undone.',
+      'Are you sure you want to delete "Revenue by region"? It will be removed from this dashboard. This action cannot be undone.',
     );
     expect(describeDeletion(3, true)).toContain(
-      "It will be removed from 3 reports, including this one.",
+      "It will be removed from 3 dashboards, including this one.",
     );
     expect(describeDeletion(1, false)).toContain(
-      "It will be removed from 1 other report.",
+      "It will be removed from 1 other dashboard.",
     );
     expect(describeDeletion(2, false)).toContain(
-      "It will be removed from 2 other reports.",
+      "It will be removed from 2 other dashboards.",
     );
     expect(describeDeletion(0, false)).toBe(
       'Are you sure you want to delete "Revenue by region"? This action cannot be undone.',

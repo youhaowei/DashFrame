@@ -9,7 +9,7 @@ import {
 } from "./report-runtime";
 const insight: Insight = {
   id: "report",
-  name: "Report",
+  name: "Dashboard",
   source: { sourceType: "dataTable", sourceId: "source" },
   selectedFields: ["date", "channel"],
   metrics: [
@@ -169,7 +169,7 @@ it("preserves the selected measure's percent format when a viewer switches from 
 describe("currentViewerRuntime", () => {
   const saved = {
     id: "report",
-    name: "Report",
+    name: "Dashboard",
     source: { sourceType: "dataTable", sourceId: "source" },
     selectedFields: ["region", "date"],
     metrics: [],
@@ -272,7 +272,7 @@ describe("reportEncoding with fixed selections", () => {
   it("swaps a viewer choice without handing its channel to a fixed field", () => {
     const report = {
       id: "report",
-      name: "Report",
+      name: "Dashboard",
       source: { sourceType: "dataTable", sourceId: "source" },
       selectedFields: ["date", "channel"],
       metrics: [],
@@ -300,7 +300,7 @@ describe("reportEncoding with fixed selections", () => {
   it("keeps a viewer's picks valid after the author fixes a hidden choice", () => {
     const report = {
       id: "report",
-      name: "Report",
+      name: "Dashboard",
       source: { sourceType: "dataTable", sourceId: "source" },
       selectedFields: ["date", "channel"],
       metrics: [],
@@ -319,7 +319,7 @@ describe("reportEncoding with fixed selections", () => {
 describe("reportEncoding with a field the viewer added", () => {
   const report = {
     id: "report",
-    name: "Report",
+    name: "Dashboard",
     source: { sourceType: "dataTable", sourceId: "source" },
     selectedFields: ["date", "channel"],
     metrics: [
