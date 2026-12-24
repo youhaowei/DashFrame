@@ -851,6 +851,7 @@ export function InsightWorkbench({
             thumbnail={false}
             columnDisplayNames={encodingColumnDisplayNames}
             metricLabelFields={modelResolvedFields}
+            savedEncoding={activeVisualization.encoding}
             onRestyle={(restyle) =>
               restyleSavedChart(activeVisualization, restyle)
             }

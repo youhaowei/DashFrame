@@ -1,4 +1,4 @@
-import { chartTypeDraws, parseEncoding } from "@dashframe/types";
+import { chartTypeDraws, fieldEncoding, parseEncoding } from "@dashframe/types";
 import type {
   DateTransform,
   Insight,
@@ -16,6 +16,30 @@ function channelDateTransform(
   return transform?.kind === "temporal" && transform.aggregation === "none"
     ? undefined
     : transform;
+}
+
+/**
+ * The color a report gives a chart that leaves color free: its first pivoted
+ * field, so the chart shows the same breakdown as the pivoted table.
+ */
+export function pivotColor(
+  encoding: VisualizationEncoding,
+  insight: Pick<Insight, "reporting">,
+  selected: readonly string[],
+  chartType: VisualizationType,
+): VisualizationEncoding["color"] {
+  // A chart that computes its own fill has no color to give the pivot.
+  if (encoding.color || !chartTypeDraws(chartType, "color")) return undefined;
+  // A channel this chart type leaves out shows nothing, whatever it holds.
+  const drawn = new Set(
+    (["x", "y", "size"] as const)
+      .filter((channel) => chartTypeDraws(chartType, channel))
+      .map((channel) => parseEncoding(encoding[channel])?.id),
+  );
+  // Selected order, which is how the table nests its pivot columns.
+  const pivots = new Set<string>(insight.reporting?.pivotFields);
+  const pivot = selected.find((id) => pivots.has(id) && !drawn.has(id));
+  return pivot ? fieldEncoding(pivot) : undefined;
 }
 
 /** Ask the host to recompute measures at the dimensions actually drawn by a chart. */

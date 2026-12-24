@@ -46,7 +46,10 @@ it("counts horizontal bars along y, and offers no dates for a text axis", async 
   expect(density?.dates).toBeUndefined();
 });
 
-it("draws a scatter up to its row limit", async () => {
+it("counts only the scatter rows that have both coordinates", async () => {
+  await engine.queryArrow(
+    "INSERT INTO orders SELECT NULL, i, 'c' FROM range(10000) t(i)",
+  );
   expect(
     await measureChartDensity(
       { table: "orders", visualizationType: "dot", x: '"at"', y: '"n"' },

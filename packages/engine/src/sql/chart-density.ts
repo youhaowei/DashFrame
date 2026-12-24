@@ -69,7 +69,10 @@ export async function measureChartDensity(
     input.detailRowsOnly ? ' WHERE "__report_grouping" = 0' : ""
   }`;
   const axis = input.visualizationType === "barX" ? y : x;
-  const marks = limits.mark === "bar" ? `COUNT(DISTINCT ${axis})` : "COUNT(*)";
+  const marks =
+    limits.mark === "bar"
+      ? `COUNT(DISTINCT ${axis})`
+      : `COUNT(*) FILTER (WHERE (${x}) IS NOT NULL AND (${y}) IS NOT NULL)`;
   const [row = {}] = await query(
     `SELECT ${marks} AS marks, ANY_VALUE(typeof(${x})) AS x_type, ANY_VALUE(typeof(${y})) AS y_type ${source}`,
   );

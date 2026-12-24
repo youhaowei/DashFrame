@@ -41,6 +41,7 @@ import type {
   Insight,
   InsightRuntimeInput,
   Visualization,
+  VisualizationEncoding,
 } from "@dashframe/types";
 import { CHART_TYPE_METADATA, parseEncoding } from "@dashframe/types";
 import { VirtualTable, type VirtualTableColumnConfig } from "@dashframe/ui";
@@ -75,7 +76,7 @@ import {
   type ComponentProps,
 } from "react";
 import {
-  restyleChart,
+  groupAxis,
   type ChartRestyle,
 } from "@/lib/visualizations/dense-chart-choices";
 import { DenseChartNotice } from "./DenseChartNotice";
@@ -224,15 +225,17 @@ function useReaderChoice(saved: Visualization | null) {
     state.saved?.id === saved?.id && state.saved?.updatedAt === saved?.updatedAt
       ? state.choice
       : undefined;
+  const restyle = choice && "restyle" in choice ? choice.restyle : undefined;
+  const visualizationType = restyle?.visualizationType;
   const activeViz = useMemo(
     () =>
-      saved && choice && "restyle" in choice
-        ? restyleChart(saved, choice.restyle)
-        : saved,
-    [saved, choice],
+      saved && visualizationType ? { ...saved, visualizationType } : saved,
+    [saved, visualizationType],
   );
   return {
     activeViz,
+    // Applied to the encoding on screen, after a viewer's own field choices.
+    grouping: restyle?.grouping,
     choice,
     readerTable: Boolean(choice && "table" in choice),
     choose: (next: ReaderChoice | undefined) =>
@@ -244,12 +247,18 @@ function displayedView<View extends string>(readerTable: boolean, view: View) {
   return readerTable ? "table" : view;
 }
 
-function readerChoiceLabel(choice: ReaderChoice): string {
+function readerChoiceLabel(
+  choice: ReaderChoice,
+  encoding: VisualizationEncoding,
+): string {
   if ("table" in choice) return "Showing as table";
   const { visualizationType, grouping } = choice.restyle;
-  const grain = DATE_GRAINS.find(
-    ({ aggregation }) => aggregation === grouping?.aggregation,
-  )?.grain;
+  const grain =
+    grouping && encoding[grouping.axis] === grouping.field
+      ? DATE_GRAINS.find(
+          ({ aggregation }) => aggregation === grouping.aggregation,
+        )?.grain
+      : undefined;
   return [
     visualizationType &&
       `Showing as ${CHART_TYPE_METADATA[visualizationType].displayName.toLowerCase()}`,
@@ -262,15 +271,18 @@ function readerChoiceLabel(choice: ReaderChoice): string {
 /** Says how the chart differs from the saved one, with the way back. */
 function ReaderChoiceBar({
   choice,
+  encoding,
   onReset,
 }: {
   choice: ReaderChoice | undefined;
+  encoding: VisualizationEncoding;
   onReset: () => void;
 }) {
-  if (!choice) return null;
+  const label = choice && readerChoiceLabel(choice, encoding);
+  if (!label) return null;
   return (
     <div className="flex shrink-0 items-center gap-2 px-5 text-xs text-neutral-fg-subtle">
-      <span>{readerChoiceLabel(choice)}</span>
+      <span>{label}</span>
       <Button label="Reset" variant="ghost" size="sm" onClick={onReset} />
     </div>
   );
@@ -444,7 +456,8 @@ function VisualizationDisplayContent({
     if (!visualizationId) return null;
     return visualizations.find((v) => v.id === visualizationId) ?? null;
   }, [visualizationId, visualizations]);
-  const { activeViz, choice, readerTable, choose } = useReaderChoice(savedViz);
+  const { activeViz, grouping, choice, readerTable, choose } =
+    useReaderChoice(savedViz);
 
   // Get insight for the visualization
   const insight = useMemo(() => {
@@ -518,15 +531,18 @@ function VisualizationDisplayContent({
   const chartStorageEncoding = useMemo(
     () =>
       activeViz && insight
-        ? reportEncoding(
-            activeViz.encoding ?? {},
-            insight,
-            effectiveRuntime,
-            instanceAwareFields,
-            activeViz.visualizationType,
+        ? groupAxis(
+            reportEncoding(
+              activeViz.encoding ?? {},
+              insight,
+              effectiveRuntime,
+              instanceAwareFields,
+              activeViz.visualizationType,
+            ),
+            grouping,
           )
         : {},
-    [activeViz, insight, effectiveRuntime, instanceAwareFields],
+    [activeViz, insight, effectiveRuntime, instanceAwareFields, grouping],
   );
   const chartPresentation = useMemo(
     () =>
@@ -921,7 +937,11 @@ function VisualizationDisplayContent({
         />
       </div>
 
-      <ReaderChoiceBar choice={choice} onReset={() => choose(undefined)} />
+      <ReaderChoiceBar
+        choice={choice}
+        encoding={chartStorageEncoding}
+        onReset={() => choose(undefined)}
+      />
 
       {view === "chart" && tableName && (
         <div
@@ -935,7 +955,7 @@ function VisualizationDisplayContent({
           <ReadableChart
             isChecking={isChecking}
             density={density}
-            saved={activeViz}
+            shown={{ ...activeViz, encoding: chartStorageEncoding }}
             onRestyle={(restyle) => choose({ restyle })}
             onShowTable={() => choose({ table: true })}
             onMinimumHeight={onMinimumHeight}
@@ -984,7 +1004,7 @@ function VisualizationDisplayContent({
             <ReadableChart
               isChecking={isChecking}
               density={density}
-              saved={activeViz}
+              shown={{ ...activeViz, encoding: chartStorageEncoding }}
               onRestyle={(restyle) => choose({ restyle })}
               onShowTable={() => choose({ table: true })}
               detailRowsOnly={detailRowsOnly}
@@ -1050,13 +1070,13 @@ function TableOnly({
 function ReadableChart({
   isChecking,
   density,
-  saved,
+  shown,
   onRestyle,
   onShowTable,
   ...chart
 }: ComponentProps<typeof Chart> &
   ReturnType<typeof useChartDensity> & {
-    saved: Visualization;
+    shown: Visualization;
     onRestyle: (restyle: ChartRestyle) => void;
     onShowTable: () => void;
   }) {
@@ -1064,7 +1084,7 @@ function ReadableChart({
   if (density?.tooDense)
     return (
       <DenseChartNotice
-        chart={saved}
+        chart={shown}
         density={density}
         onRestyle={onRestyle}
         onShowTable={onShowTable}

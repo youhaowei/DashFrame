@@ -6,6 +6,7 @@ import {
   buildChartPresentation,
   fieldIdToColumnAlias,
   metricIdToColumnAlias,
+  pivotColor,
   DATE_GRAINS,
   type ChartDensity,
 } from "@dashframe/engine";
@@ -25,7 +26,7 @@ const CHART_COMMANDS = new Set([
   "SetChartEncoding",
 ]);
 
-/** Checks run one after another; past this, the rest are left unchecked. */
+/** Checks run one after another; past this, unfinished ones stay unchecked. */
 const CHECK_BUDGET_MS = 20_000;
 
 export type ChartCheck = {
@@ -54,22 +55,35 @@ export async function checkDraftedCharts(
   scope: { principal: unknown; draftId: string },
   ids: readonly string[],
 ): Promise<ChartCheck[]> {
-  const deadline = Date.now() + CHECK_BUDGET_MS;
+  if (ids.length === 0) return [];
+  const budget = new AbortController();
+  const { signal } = budget;
+  const expired = new Promise<undefined>((resolve) => {
+    signal.addEventListener("abort", () => resolve(undefined), { once: true });
+  });
+  const timer = setTimeout(() => budget.abort(), CHECK_BUDGET_MS);
   const checks: ChartCheck[] = [];
-  for (const id of ids) {
-    // The batch is already saved, so no failure here may read as its failure.
-    const check =
-      Date.now() > deadline
+  try {
+    for (const id of ids) {
+      // The batch is already saved, so no failure here may read as its failure,
+      // and a query that ignores the signal may not hold back the answer.
+      const check = signal.aborted
         ? undefined
-        : await checkChart(app, scope, id).catch(() => undefined);
-    checks.push(check ?? { visualizationId: id, status: "unchecked" });
+        : await Promise.race([
+            checkChart(app, { ...scope, signal }, id).catch(() => undefined),
+            expired,
+          ]);
+      checks.push(check ?? { visualizationId: id, status: "unchecked" });
+    }
+  } finally {
+    clearTimeout(timer);
   }
   return checks;
 }
 
 async function checkChart(
   app: ApplicationOperations,
-  scope: { principal: unknown; draftId: string },
+  scope: { principal: unknown; draftId: string; signal: AbortSignal },
   id: string,
 ): Promise<ChartCheck | undefined> {
   const chart = (await app.execute(
@@ -80,14 +94,25 @@ async function checkChart(
   if (!chart) return undefined;
   if (!CHART_MARK_LIMITS[chart.visualizationType])
     return { visualizationId: id, status: "ready" };
-  const { encoding } = chart;
-  if (!encoding?.x || !encoding.y) return undefined;
+  if (!chart.encoding?.x || !chart.encoding.y) return undefined;
   const insight = (await app.execute(
     "getInsight",
     { id: chart.insightId },
     scope,
   )) as Insight | null;
   if (!insight) return undefined;
+  // Dashboards split the chart by a pivot, which adds marks.
+  const encoding: VisualizationEncoding = {
+    ...chart.encoding,
+    color:
+      chart.encoding.color ??
+      pivotColor(
+        chart.encoding,
+        insight,
+        insight.selectedFields,
+        chart.visualizationType,
+      ),
+  };
 
   const presentation = buildChartPresentation(
     insight,
@@ -108,7 +133,7 @@ async function checkChart(
       },
       ...(presentation ? { presentation } : {}),
     },
-    { principal: scope.principal },
+    { principal: scope.principal, signal: scope.signal },
   )) as { status: string; dataFrameId?: string };
   if (frame.status !== "ready" || !frame.dataFrameId) return undefined;
 
@@ -123,7 +148,7 @@ async function checkChart(
       x,
       y,
     },
-    { principal: scope.principal },
+    { principal: scope.principal, signal: scope.signal },
   )) as ChartDensity | undefined;
   if (!density) return undefined;
   const { mark, count, limit, dates } = density;

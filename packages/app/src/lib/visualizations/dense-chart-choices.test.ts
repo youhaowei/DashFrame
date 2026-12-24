@@ -1,7 +1,11 @@
 import type { ChartDensity } from "@dashframe/engine";
 import type { VisualizationEncoding } from "@dashframe/types";
 import { describe, expect, it } from "vite-plus/test";
-import { denseChartChoices, restyleChart } from "./dense-chart-choices";
+import {
+  denseChartChoices,
+  groupAxis,
+  restyleChart,
+} from "./dense-chart-choices";
 
 const FIELD = "field:11111111-1111-4111-8111-111111111111";
 const METRIC = "metric:22222222-2222-4222-8222-222222222222";
@@ -62,6 +66,22 @@ describe("denseChartChoices", () => {
     expect(labels("barY", { x: FIELD, y: METRIC, color: FIELD }, bars)).toEqual(
       ["Show as line"],
     );
+  });
+
+  it("never groups a saved axis the viewer has swapped for a date", () => {
+    const saved = {
+      x: "field:33333333-3333-4333-8333-333333333333",
+      y: METRIC,
+    } as const;
+    const shown = {
+      visualizationType: "barY" as const,
+      encoding: { x: FIELD, y: METRIC } as const,
+    };
+    expect(
+      denseChartChoices(shown, bars, saved).map(({ label }) => label),
+    ).toEqual(["Show as line"]);
+    const [week] = denseChartChoices(shown, bars);
+    expect(groupAxis(saved, week!.restyle.grouping)).toEqual(saved);
   });
 
   it("bins a scatter only when both axes are numbers", () => {

@@ -34,7 +34,7 @@ export {
   type ChartDensityInput,
 } from "./chart-density";
 
-export { buildChartPresentation } from "./chart-presentation";
+export { buildChartPresentation, pivotColor } from "./chart-presentation";
 
 export { frameTableName } from "./frame-table-name";
 

@@ -1,4 +1,4 @@
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import type { ApplicationOperations } from "../host/application";
 import { checkDraftedCharts } from "./chart-checks";
 
@@ -14,9 +14,10 @@ const chart = {
 
 function appWith(answers: Record<string, unknown>) {
   const app: ApplicationOperations = {
-    async execute(operation) {
+    async execute(operation, input) {
       const answer = answers[operation];
       if (answer instanceof Error) throw answer;
+      if (typeof answer === "function") return answer(input);
       return answer;
     },
     forPrincipal: () => app,
@@ -69,4 +70,43 @@ it("reports a chart it can't read as unchecked, never as a failed batch", async 
     { visualizationId: "chart", status: "unchecked" },
     { visualizationId: "chart", status: "unchecked" },
   ]);
+});
+
+it("answers within its budget when a chart's data never arrives", async () => {
+  vi.useFakeTimers();
+  try {
+    const checks = checkDraftedCharts(
+      appWith({ ...readable, fetchData: () => Promise.race([]) }),
+      scope,
+      ["chart", "next"],
+    );
+    await vi.runAllTimersAsync();
+    expect(await checks).toEqual([
+      { visualizationId: "chart", status: "unchecked" },
+      { visualizationId: "next", status: "unchecked" },
+    ]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("counts the marks a pivot adds on a dashboard", async () => {
+  const PIVOT = "33333333-3333-4333-8333-333333333333";
+  const fetchData = vi.fn(() => ({ status: "failed" }));
+  await checkDraftedCharts(
+    appWith({
+      ...readable,
+      getInsight: {
+        ...readable.getInsight,
+        selectedFields: [FIELD, PIVOT],
+        reporting: { pivotFields: [PIVOT] },
+      },
+      fetchData,
+    }),
+    scope,
+    ["chart"],
+  );
+  expect(fetchData).toHaveBeenCalledWith(
+    expect.objectContaining({ presentation: { dimensions: [FIELD, PIVOT] } }),
+  );
 });

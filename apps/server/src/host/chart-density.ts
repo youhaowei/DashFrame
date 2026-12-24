@@ -1,22 +1,21 @@
 /** Counts the marks a chart would draw from a project-owned result frame. */
 import {
   applyDateTransformToSql,
-  frameTableName,
   measureChartDensity,
   quoteIdentifier,
   type ChartDensity,
 } from "@dashframe/engine";
 import { arrowIpcToJsonRows } from "@dashframe/engine-server/arrow-data-path";
-import { CHART_TYPE_METADATA, type VisualizationType } from "@dashframe/types";
+import {
+  CHART_TYPE_METADATA,
+  type UUID,
+  type VisualizationType,
+} from "@dashframe/types";
 import { z } from "zod";
 
 import type { HostContext } from "./context";
 import { dateTransformSchema } from "./data-fetch";
-import {
-  ensureRegistered,
-  frameIsOwned,
-  frameSchema,
-} from "./data-frame-query";
+import { frameIsOwned, frameSchema, readOwnedFrame } from "./data-frame-query";
 
 const axisSchema = z
   .object({
@@ -62,16 +61,17 @@ export async function measureFrameDensity(
   const ySql = expression(y);
   if (!xSql || !ySql) return undefined;
 
-  const table = frameTableName(id);
-  await ensureRegistered(ctx, id, table);
-  return measureChartDensity(
-    {
-      table,
-      visualizationType: input.visualizationType,
-      x: xSql,
-      y: ySql,
-    },
-    async (sql) =>
-      arrowIpcToJsonRows(await ctx.dataPlaneRuntime!.queryArrow(sql)),
+  const read = await readOwnedFrame(ctx, id as UUID, (table) =>
+    measureChartDensity(
+      {
+        table,
+        visualizationType: input.visualizationType,
+        x: xSql,
+        y: ySql,
+      },
+      async (sql) =>
+        arrowIpcToJsonRows(await ctx.dataPlaneRuntime!.queryArrow(sql)),
+    ),
   );
+  return read?.value;
 }

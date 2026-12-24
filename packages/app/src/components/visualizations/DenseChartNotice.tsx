@@ -3,25 +3,34 @@ import {
   type ChartRestyle,
 } from "@/lib/visualizations/dense-chart-choices";
 import type { ChartDensity } from "@dashframe/engine";
-import { CHART_TYPE_METADATA, type Visualization } from "@dashframe/types";
+import {
+  CHART_TYPE_METADATA,
+  type Visualization,
+  type VisualizationEncoding,
+} from "@dashframe/types";
 import { Button } from "@wystack/ui-react";
 
 /** Stands in for a chart with more marks than a person can read. */
 export function DenseChartNotice({
   chart,
   density,
+  savedEncoding,
   onRestyle,
   onShowTable,
 }: {
   chart: Pick<Visualization, "visualizationType" | "encoding">;
   density: ChartDensity;
+  /** Pass where a choice is written to the saved chart. */
+  savedEncoding?: VisualizationEncoding;
   /** Omit where the chart can't be changed, such as a thumbnail. */
   onRestyle?: (restyle: ChartRestyle) => void;
   onShowTable?: () => void;
 }) {
   const { mark, count, limit } = density;
   const { displayName } = CHART_TYPE_METADATA[chart.visualizationType];
-  const choices = onRestyle ? denseChartChoices(chart, density) : [];
+  const choices = onRestyle
+    ? denseChartChoices(chart, density, savedEncoding)
+    : [];
   return (
     <div className="flex h-full w-full flex-col items-center justify-center overflow-auto p-3 text-center">
       <p className="text-sm font-medium text-neutral-fg">
