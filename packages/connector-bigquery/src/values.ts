@@ -8,10 +8,15 @@ import type { ColumnType, Field } from "@dashframe/types";
 import {
   Bool,
   Float64,
+  Field as ArrowField,
   Int64,
+  RecordBatch,
+  Schema,
+  Struct,
   Table,
   TimestampMillisecond,
   Utf8,
+  makeData,
   tableToIPC,
   vectorFromArray,
   type DataType,
@@ -34,6 +39,7 @@ export interface Column {
   /** BigQuery type, or REPEATED/RECORD for values kept as JSON text. */
   kind: string;
   type: ColumnType;
+  source: BigQueryField;
 }
 
 /** Names that silently drop sibling columns from an Arrow table. */
@@ -74,8 +80,28 @@ export function columnsFrom(schema: readonly BigQueryField[]): Column[] {
     .filter(({ name }) => !DANGEROUS_COLUMN_NAMES.has(name))
     .map((field) => {
       const kind = kindOf(field);
-      return { name: field.name, kind, type: COLUMN_TYPES[kind] ?? "string" };
+      return {
+        name: field.name,
+        kind,
+        type: COLUMN_TYPES[kind] ?? "string",
+        source: field,
+      };
     });
+}
+
+/**
+ * Whether two daily tables hold the same type under one name, including inside
+ * arrays and records. Record fields may come and go, as columns may.
+ */
+function sameType(a: BigQueryField, b: BigQueryField): boolean {
+  if (kindOf(a) !== kindOf(b)) return false;
+  const element = (field: BigQueryField) =>
+    kindOf({ ...field, mode: "NULLABLE" });
+  if (element(a) !== element(b)) return false;
+  return (a.fields ?? []).every((child) => {
+    const other = b.fields?.find(({ name }) => name === child.name);
+    return !other || sameType(child, other);
+  });
 }
 
 export function fieldsFrom(columns: readonly Column[], tableId: UUID): Field[] {
@@ -156,9 +182,9 @@ export function rowReader(
   schema: readonly BigQueryField[],
   columns: readonly Column[],
 ): (row: BigQueryRow) => unknown[] {
-  const positions = columns.map(({ name, kind }) => {
+  const positions = columns.map(({ name, source }) => {
     const index = schema.findIndex((field) => field.name === name);
-    if (index >= 0 && kindOf(schema[index]!) !== kind)
+    if (index >= 0 && !sameType(schema[index]!, source))
       throw new Error("SOURCE_SCHEMA_CHANGED");
     return index;
   });
@@ -182,17 +208,25 @@ export function toResult(
   columns: readonly Column[],
   fields: Field[],
 ): ConnectorQueryResult {
-  const arrow = new Table(
-    Object.fromEntries(
-      columns.map((column, index) => [
-        column.name,
-        vectorFromArray(
-          rows.map((row) => row[index]),
-          arrowType(column),
-        ),
-      ]),
+  // Not `new Table({ name: vector })`: an object moves names like "2026" first.
+  const schema = new Schema(
+    columns.map(
+      (column) => new ArrowField(column.name, arrowType(column), true),
     ),
   );
+  const data = makeData({
+    type: new Struct(schema.fields),
+    length: rows.length,
+    nullCount: 0,
+    children: schema.fields.map(
+      ({ type }, index) =>
+        vectorFromArray(
+          rows.map((row) => row[index]),
+          type,
+        ).data[0]!,
+    ),
+  });
+  const arrow = new Table(schema, new RecordBatch(schema, data));
   return {
     arrowBuffer: Buffer.from(tableToIPC(arrow)).toString("base64"),
     fieldIds: fields.map(({ id }) => id),

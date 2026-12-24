@@ -309,17 +309,60 @@ describe("reading rows", () => {
     ]);
   });
 
-  it("refuses a daily table whose column changed type", async () => {
+  const record = (type: string): BigQueryField => ({
+    name: "id",
+    type: "RECORD",
+    fields: [{ name: "value", type }],
+  });
+  it.each<[string, BigQueryField, BigQueryField]>([
+    ["column", { name: "id", type: "STRING" }, ID],
+    [
+      "array element",
+      { name: "id", type: "STRING", mode: "REPEATED" },
+      { ...ID, mode: "REPEATED" },
+    ],
+    ["record field", record("STRING"), record("INTEGER")],
+  ])("refuses a daily table whose %s changed type", async (_, older, newer) => {
     const { connector } = connectorFor({
-      events_20260130: {
-        schema: [{ name: "id", type: "STRING" }],
-        pages: [[["x"]]],
-      },
-      events_20260131: { schema: [ID], pages: [[["1"]]] },
+      events_20260130: { schema: [older], pages: [[[null]]] },
+      events_20260131: { schema: [newer], pages: [[[null]]] },
     });
     await expect(
       streamed(connector.queryBatches("sales.events_*", TABLE_ID)),
     ).rejects.toThrow("SOURCE_SCHEMA_CHANGED");
+  });
+
+  it("keeps the column order when a name looks like a number", async () => {
+    const { connector } = connectorFor({
+      sales: {
+        schema: [
+          { name: "label", type: "STRING" },
+          { ...ID, name: "2026" },
+        ],
+        pages: [[["a", "1"]]],
+      },
+    });
+    const result = await connector.query("sales.sales", TABLE_ID);
+    const arrow = tableFromIPC(Buffer.from(result.arrowBuffer, "base64"));
+    expect(arrow.schema.fields.map(({ name }) => name)).toEqual(
+      result.fields.map(({ name }) => name),
+    );
+    expect(rowsOf(result)).toEqual([{ label: "a", 2026: 1n }]);
+  });
+
+  it("stops reading pages once a wide result passes its byte ceiling", async () => {
+    const { connector, requests } = connectorFor({
+      notes: {
+        schema: [{ name: "text", type: "STRING" }],
+        pages: Array.from({ length: 5 }, () => [["x".repeat(1_000)]]),
+      },
+    });
+    await expect(
+      connector.query("sales.notes", TABLE_ID, { maxBytes: 1_500 }),
+    ).rejects.toThrow("SOURCE_RESULT_TOO_LARGE");
+    expect(
+      requests.filter(({ pathname }) => pathname.endsWith("/data")),
+    ).toHaveLength(2);
   });
 
   it("publishes the columns of an empty table", async () => {

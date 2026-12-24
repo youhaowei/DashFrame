@@ -254,14 +254,24 @@ export class BigQueryConnector extends RemoteApiConnector {
     options: QueryOptions = {},
   ): Promise<ConnectorQueryResult> {
     const { offset = 0, limit = Infinity } = options.pagination ?? {};
+    const { maxRows = Infinity, maxBytes = Infinity } = options;
     const wanted = offset + limit;
     const source = await this.#source(resource, options.signal);
     const rows: unknown[][] = [];
+    let textBytes = 0;
     for await (const page of source.pages(
       Math.min(wanted, DEFAULT_BATCH_ROWS),
     )) {
+      // Text alone is a lower bound of the result, so a wide table stops here
+      // instead of filling memory before the exact check below.
+      textBytes += textBytesOf(
+        page.slice(
+          Math.max(0, offset - rows.length),
+          Math.max(0, wanted - rows.length),
+        ),
+      );
       for (const row of page) rows.push(row);
-      if (options.maxRows !== undefined && rows.length > options.maxRows)
+      if (rows.length > maxRows || textBytes > maxBytes)
         throw new Error("SOURCE_RESULT_TOO_LARGE");
       if (rows.length >= wanted) break;
     }
@@ -270,10 +280,7 @@ export class BigQueryConnector extends RemoteApiConnector {
       source.columns,
       fieldsFrom(source.columns, tableId),
     );
-    if (
-      options.maxBytes !== undefined &&
-      Buffer.byteLength(result.arrowBuffer, "base64") > options.maxBytes
-    )
+    if (Buffer.byteLength(result.arrowBuffer, "base64") > maxBytes)
       throw new Error("SOURCE_RESULT_TOO_LARGE");
     return result;
   }
@@ -310,6 +317,14 @@ export class BigQueryConnector extends RemoteApiConnector {
       },
     };
   }
+}
+
+function textBytesOf(rows: readonly unknown[][]): number {
+  let bytes = 0;
+  for (const row of rows)
+    for (const value of row)
+      if (typeof value === "string") bytes += Buffer.byteLength(value);
+  return bytes;
 }
 
 const tablePath = (dataset: string, table = "") =>
