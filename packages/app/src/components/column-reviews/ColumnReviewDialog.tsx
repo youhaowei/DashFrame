@@ -2,15 +2,12 @@ import { sampleColumnValues } from "@/app/data-sources/[sourceId]/_components/Ta
 import { useDataFrameData } from "@/hooks/useDataFrameData";
 import {
   classifyUndecidedColumns,
+  columnWarnings,
   countColumns,
 } from "@/lib/column-sensitivity";
 import { api } from "@dashframe/convex-backend/api";
 import type { WaitingColumnReview } from "@dashframe/convex-backend/column-reviews";
-import {
-  buildSensitivityUpdate,
-  suggestSensitivityFromName,
-  suggestSensitivityFromValues,
-} from "@dashframe/types";
+import { buildSensitivityUpdate } from "@dashframe/types";
 import { WorkbenchCheckbox } from "@dashframe/ui";
 import {
   Button,
@@ -93,15 +90,14 @@ function ReviewForm({
       field,
       SAMPLED_ROWS,
     );
-    const warnings = [
-      ...suggestSensitivityFromName(field.name),
-      ...(field.type === "string" ? suggestSensitivityFromValues(values) : []),
-    ];
+    const { likelySensitive, unsampled } = columnWarnings(field, values);
     return {
       field,
       values,
-      warnings,
-      allowed: choices[field.id] ?? warnings.length === 0,
+      likelySensitive,
+      unsampled,
+      allowed:
+        choices[field.id] ?? (likelySensitive.length === 0 && !unsampled),
     };
   });
   const allowedCount = columns.filter(({ allowed }) => allowed).length;
@@ -112,11 +108,11 @@ function ReviewForm({
       const changed = await classifyUndecidedColumns(
         commitBatch,
         tableId,
-        columns.map(({ field, allowed, warnings }) => ({
+        columns.map(({ field, allowed, likelySensitive }) => ({
           fieldId: field.id,
           updates: allowed
             ? buildSensitivityUpdate("cleared")
-            : buildSensitivityUpdate("sensitive", warnings),
+            : buildSensitivityUpdate("sensitive", likelySensitive),
         })),
       );
       if (changed < columns.length)
@@ -159,52 +155,69 @@ function ReviewForm({
             </p>
           ))}
         </section>
+        {preview.error && (
+          <div role="alert" className="flex items-center gap-2 text-sm">
+            <span className="flex-1">Couldn't load sample values.</span>
+            <Button
+              size="sm"
+              variant="outline"
+              label="Try again"
+              onClick={preview.reload}
+            />
+          </div>
+        )}
         <ul>
-          {columns.map(({ field, values, warnings, allowed }) => (
-            <li key={field.id}>
-              <label className="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 rounded-md px-2 py-1.5 text-sm transition-colors duration-150 hover:bg-neutral-bg-subtle motion-reduce:transition-none">
-                <WorkbenchCheckbox
-                  className="mt-0.5"
-                  checked={allowed}
-                  disabled={saving}
-                  aria-label={`Let agents read ${field.name}`}
-                  onCheckedChange={(checked) =>
-                    setChoices((current) => ({
-                      ...current,
-                      [field.id]: checked === true,
-                    }))
-                  }
-                />
-                <span className="min-w-0">
-                  <span className="flex items-baseline gap-2">
-                    <span className="truncate font-medium" title={field.name}>
-                      {field.name}
-                    </span>
-                    <span className="shrink-0 text-xs text-neutral-fg-subtle">
-                      {field.type}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-right text-xs text-neutral-fg-subtle">
-                      {values.slice(0, SHOWN_VALUES).join(", ")}
-                    </span>
-                  </span>
-                  {warnings.length > 0 && (
-                    <span className="flex items-center gap-1.5 text-xs text-neutral-fg-subtle">
-                      <span
-                        aria-hidden
-                        className="size-1.5 shrink-0 rounded-full bg-palette-warning"
-                      />
-                      <span>
-                        <span className="font-medium text-neutral-fg">
-                          Likely sensitive.
-                        </span>{" "}
-                        {warnings[0]}.
+          {columns.map(
+            ({ field, values, likelySensitive, unsampled, allowed }) => (
+              <li key={field.id}>
+                <label className="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 rounded-md px-2 py-1.5 text-sm transition-colors duration-150 hover:bg-neutral-bg-subtle motion-reduce:transition-none">
+                  <WorkbenchCheckbox
+                    className="mt-0.5"
+                    checked={allowed}
+                    disabled={saving}
+                    aria-label={`Let agents read ${field.name}`}
+                    onCheckedChange={(checked) =>
+                      setChoices((current) => ({
+                        ...current,
+                        [field.id]: checked === true,
+                      }))
+                    }
+                  />
+                  <span className="min-w-0">
+                    <span className="flex items-baseline gap-2">
+                      <span className="truncate font-medium" title={field.name}>
+                        {field.name}
+                      </span>
+                      <span className="shrink-0 text-xs text-neutral-fg-subtle">
+                        {field.type}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-right text-xs text-neutral-fg-subtle">
+                        {values.slice(0, SHOWN_VALUES).join(", ")}
                       </span>
                     </span>
-                  )}
-                </span>
-              </label>
-            </li>
-          ))}
+                    {(likelySensitive.length > 0 || unsampled) && (
+                      <span className="flex items-center gap-1.5 text-xs text-neutral-fg-subtle">
+                        <span
+                          aria-hidden
+                          className="size-1.5 shrink-0 rounded-full bg-palette-warning"
+                        />
+                        {likelySensitive.length > 0 ? (
+                          <span>
+                            <span className="font-medium text-neutral-fg">
+                              Likely sensitive.
+                            </span>{" "}
+                            {likelySensitive[0]}.
+                          </span>
+                        ) : (
+                          "No values to check. Allow it only if you know what it holds."
+                        )}
+                      </span>
+                    )}
+                  </span>
+                </label>
+              </li>
+            ),
+          )}
         </ul>
       </div>
       <DialogFooter>

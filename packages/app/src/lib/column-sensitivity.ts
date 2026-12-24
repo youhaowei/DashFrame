@@ -1,11 +1,35 @@
 import type { api } from "@dashframe/convex-backend/api";
 import {
   cmd,
+  suggestSensitivityFromValues,
+  suggestSensitivityReasons,
+  type ColumnAnalysis,
   type Command,
+  type Field,
   type FieldSensitivityUpdate,
   type UUID,
 } from "@dashframe/types";
 import type { FunctionReturnType } from "convex/server";
+
+/**
+ * Why a column should not become Safe without someone looking at it. A text
+ * column whose values could not be sampled counts too: its name alone does not
+ * show what it holds.
+ */
+export function columnWarnings(
+  field: Field,
+  values: readonly string[],
+  analysis?: ColumnAnalysis,
+): { likelySensitive: string[]; unsampled: boolean } {
+  const isText = field.type === "string";
+  return {
+    likelySensitive: [
+      ...suggestSensitivityReasons({ name: field.name, analysis }),
+      ...(isText ? suggestSensitivityFromValues(values) : []),
+    ],
+    unsampled: isText && values.length === 0,
+  };
+}
 
 /** The most commands the backend takes in one batch. */
 const BATCH_COMMAND_LIMIT = 200;

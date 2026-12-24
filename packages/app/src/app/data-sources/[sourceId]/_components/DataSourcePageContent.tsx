@@ -35,6 +35,7 @@ import {
 } from "@/lib/connectors/registry";
 import {
   classifyUndecidedColumns,
+  columnWarnings,
   countColumns,
 } from "@/lib/column-sensitivity";
 import { PerfStage, withPerfAsync } from "@/lib/perf";
@@ -53,7 +54,6 @@ import {
   buildSensitivityUpdate,
   cmd,
   getFieldSensitivity,
-  suggestSensitivityReasons,
 } from "@dashframe/types";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -386,7 +386,11 @@ export default function DataSourcePageContent({
     dataSource?.name,
   );
 
-  const markColumnsSafe = useMarkColumnsSafe(selectedTable, analysisByFieldId);
+  const markColumnsSafe = useMarkColumnsSafe(
+    selectedTable,
+    preview,
+    analysisByFieldId,
+  );
 
   const openDataSources = () => navigate({ to: "/data-sources" } as never);
   const tablesStatus = tablesStatusOf(isLoadingDataTables, isDataTablesError);
@@ -625,10 +629,13 @@ function listColumnNames(fields: Field[]): string {
 /**
  * Marks a table's unclassified columns Safe after confirmation, or `undefined`
  * when there are none to mark. Columns marked Sensitive are never touched, and
- * likely sensitive ones are left for a decision of their own.
+ * likely sensitive ones, and those with no values to check, are left for a
+ * decision of their own.
  */
 function useMarkColumnsSafe(
   table: DataTable | null,
+  /** Its rows' values are checked. */
+  preview: ReturnType<typeof useDataFrameData>,
   analysisByFieldId: Map<string, ColumnAnalysis>,
 ): (() => void) | undefined {
   const { confirm } = useConfirmDialogStore();
@@ -637,13 +644,23 @@ function useMarkColumnsSafe(
   const undecided = table.fields.filter(
     (field) => getFieldSensitivity(field) === "unclassified",
   );
-  const isLikelySensitive = (field: Field) =>
-    suggestSensitivityReasons({
-      name: field.name,
-      analysis: analysisByFieldId.get(field.id),
-    }).length > 0;
-  const likely = undecided.filter(isLikelySensitive);
-  const toMark = undecided.filter((field) => !likely.includes(field));
+  const rows = preview.isLoading ? [] : (preview.data?.rows ?? []);
+  const checked = undecided.map((field) => ({
+    field,
+    ...columnWarnings(
+      field,
+      sampleColumnValues(rows, field, PREVIEW_ROW_LIMIT),
+      analysisByFieldId.get(field.id),
+    ),
+  }));
+  const fieldsOf = (group: typeof checked) => group.map(({ field }) => field);
+  const likely = fieldsOf(checked.filter((c) => c.likelySensitive.length > 0));
+  const unsampled = fieldsOf(
+    checked.filter((c) => c.unsampled && !likely.includes(c.field)),
+  );
+  const toMark = undecided.filter(
+    (field) => !likely.includes(field) && !unsampled.includes(field),
+  );
   if (toMark.length === 0) return undefined;
 
   const markSafe = async () => {
@@ -670,6 +687,8 @@ function useMarkColumnsSafe(
         `Agents will be able to read the values in ${listColumnNames(toMark)}.`,
         likely.length > 0 &&
           `Likely sensitive, so left unclassified: ${listColumnNames(likely)}.`,
+        unsampled.length > 0 &&
+          `No values to check, so left unclassified: ${listColumnNames(unsampled)}.`,
         "Columns marked Sensitive stay as they are.",
       ]
         .filter(Boolean)

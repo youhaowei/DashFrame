@@ -45,15 +45,15 @@ beforeEach(() => {
   useColumnReviewDialog.setState({ open: false, tableId: undefined });
 });
 
-it("answers only the columns on screen, with likely sensitive ones held back unless checked", async () => {
+it("answers only the columns on screen, with likely sensitive and unsampled ones held back", async () => {
   const user = userEvent.setup();
-  state.reviews = [review("region", "contact")];
+  state.reviews = [review("region", "contact", "remarks")];
   const view = render(<ColumnReviewDialog />);
   act(() => useColumnReviewDialog.getState().review());
   expect(screen.getByText("Sales by region")).toBeTruthy();
 
   // Another column asked for while the dialog is open was never seen.
-  state.reviews = [review("region", "contact", "note")];
+  state.reviews = [review("region", "contact", "remarks", "note")];
   view.rerender(<ColumnReviewDialog />);
   await user.click(screen.getByRole("button", { name: "Allow 1 column" }));
 
@@ -69,6 +69,8 @@ it("answers only the columns on screen, with likely sensitive ones held back unl
   ).toEqual([
     ["field-region", "cleared", "unclassified"],
     ["field-contact", "sensitive", "unclassified"],
+    // No values were available to check.
+    ["field-remarks", "sensitive", "unclassified"],
   ]);
 
   // Once nothing waits it stays closed, also when a later request arrives.

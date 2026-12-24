@@ -641,8 +641,11 @@ describe("DataSourcePageContent — table actions", () => {
     const secret = field("field-secret", "Margin", {
       sensitivity: "sensitive",
     });
+    mockUseDataFrameData.mockReturnValue(ORDERS_PREVIEW);
+    // The preview has no values for this one, so nothing vouches for it.
+    const remarks = field("field-remarks", "Remarks");
     givenSource(FILE_SOURCE, [
-      { ...ORDERS, fields: [...ORDERS.fields, secret] },
+      { ...ORDERS, fields: [...ORDERS.fields, secret, remarks] },
     ]);
     render(<Page />);
 
@@ -656,6 +659,7 @@ describe("DataSourcePageContent — table actions", () => {
       name: "Mark 2 columns safe",
     });
     expect(dialog.textContent).toContain("left unclassified: Customer email.");
+    expect(dialog.textContent).toContain("left unclassified: Remarks.");
     expect(dialog.textContent).not.toContain("Margin");
     expect(mockCommitBatch).not.toHaveBeenCalled();
 

@@ -21,6 +21,7 @@ const tables = new Map([
     table(orders, [
       field(orders, "o-city", "city"),
       field(orders, "o-pay", "pay"),
+      field(orders, "o-note", "note"),
       { ...field(orders, "o-owner", "owner"), scope: "user" as const },
     ]),
   ],
@@ -29,6 +30,7 @@ const tables = new Map([
     table(people, [
       field(people, "p-key", "person"),
       field(people, "p-mail", "mail"),
+      field(people, "p-note", "note"),
     ]),
   ],
 ]);
@@ -132,6 +134,22 @@ describe("computeFrameLineage", () => {
         sorts: [{ field: "metric_top", direction: "desc" }],
       },
       ["o-pay"],
+    ],
+    [
+      "a sort on a metric whose column name a joined table shares",
+      {
+        metrics: [metric("top", { aggregation: "max", columnName: "note" })],
+        joins: [
+          {
+            type: "inner",
+            rightTableId: people,
+            leftKey: "owner",
+            rightKey: "person",
+          },
+        ],
+        sorts: [{ field: "metric_top", direction: "desc" }],
+      },
+      ["o-note", "o-owner", "p-key"],
     ],
     [
       "join keys",

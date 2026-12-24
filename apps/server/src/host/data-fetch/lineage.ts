@@ -153,6 +153,16 @@ export function computeFrameLineage(args: {
           )
           .flatMap(({ sources }) => sources)
       : [];
+  /** A measure reads its column from its own table, whatever else is joined. */
+  const measuredSources = ({ columnName, sourceTable }: InsightMetric) => {
+    if (!columnName) return [];
+    const own = matchingColumns(columnName).filter(
+      ({ tableId }) => tableId === sourceTable,
+    );
+    return own.length
+      ? own.flatMap(({ sources }) => sources)
+      : requireField(columnName);
+  };
   const metricSources = (
     metric: InsightMetric,
     visiting: readonly string[] = [],
@@ -162,7 +172,7 @@ export function computeFrameLineage(args: {
       ...(metric.expression
         ? expressionSources(metric.expression, [...visiting, metric.id])
         : []),
-      ...(metric.columnName ? requireField(metric.columnName) : []),
+      ...measuredSources(metric),
       ...(metric.filters ?? []).flatMap(({ field }) => requireField(field)),
       ...contractSources(metric),
     ];
