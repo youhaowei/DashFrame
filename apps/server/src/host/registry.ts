@@ -8,6 +8,7 @@ import * as connectors from "./connectors";
 import * as setup from "./connector-setup";
 import { getConnectorCatalog } from "./connector-catalog";
 import { frameDensitySchema, measureFrameDensity } from "./chart-density";
+import { countTableColumns, profileDataFrame } from "./column-profile";
 import { queryDataFrame } from "./data-frame-query";
 import { ingestLocalDataFrame } from "./local-ingest";
 import {
@@ -106,6 +107,14 @@ export const hostOperations = {
     queryDataFrame,
   ),
   measureFrameDensity: operation(frameDensitySchema, measureFrameDensity),
+  profileDataFrame: operation(
+    z.object({ dataFrameId: z.string().uuid() }).strict(),
+    profileDataFrame,
+  ),
+  countTableColumns: operation(
+    z.object({ dataTableId: z.string().uuid() }).strict(),
+    countTableColumns,
+  ),
   removeDataFrameEntry: operation(id, removeDataFrameEntry),
   clearTableCachedData: operation(
     z

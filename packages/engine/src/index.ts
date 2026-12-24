@@ -136,8 +136,10 @@ export {
   pivotColor,
   DATE_GRAINS,
   measureChartDensity,
+  profileColumns,
   type ChartDensity,
   type ChartDensityInput,
+  type ColumnProfileInput,
 } from "./sql";
 export { frameTableName } from "./sql";
 
