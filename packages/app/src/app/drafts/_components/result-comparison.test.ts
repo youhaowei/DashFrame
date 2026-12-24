@@ -25,11 +25,13 @@ describe("compareResults", () => {
         { product: "a", mrr: 10 },
         { product: "b", mrr: 0.3 },
         { product: null, mrr: 5 },
+        { product: "large", mrr: 1_000_000_000_000 },
       ]),
       result([
         { product: "c", mrr: 1 },
         { product: "b", mrr: 0.1 + 0.2 },
         { product: "a", mrr: 12 },
+        { product: "large", mrr: 1_000_000_000_500 },
       ]),
     )!;
 
@@ -43,10 +45,11 @@ describe("compareResults", () => {
       ["added", undefined, 1],
       ["same", 0.3, 0.1 + 0.2],
       ["changed", 10, 12],
+      ["changed", 1_000_000_000_000, 1_000_000_000_500],
       ["removed", 5, undefined],
     ]);
     expect(comparisonSummary(rows)).toBe(
-      "1 changed, 1 new, 1 gone, 1 unchanged",
+      "2 changed, 1 new, 1 gone, 1 unchanged",
     );
   });
 
@@ -56,6 +59,15 @@ describe("compareResults", () => {
       result([{ channel: "a", mrr: 1 }], {
         columns: [
           { id: "channel", metric: false },
+          { id: "mrr", metric: true },
+        ],
+      }),
+    ],
+    [
+      "grouped by another date interval",
+      result([{ product: "a", mrr: 1 }], {
+        columns: [
+          { id: "product", metric: false, grain: "month" },
           { id: "mrr", metric: true },
         ],
       }),

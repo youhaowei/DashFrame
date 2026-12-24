@@ -9,6 +9,8 @@ export interface ResultData {
 export interface ResultColumn {
   id: string;
   metric: boolean;
+  /** How dates are grouped; "Jan 1" is a year in one and a month in another. */
+  grain?: string;
 }
 
 export type RowChange = "same" | "changed" | "added" | "removed";
@@ -20,11 +22,15 @@ export interface ComparedRow {
   after: Record<string, unknown> | undefined;
 }
 
-/** Sums over the same rows can differ in the last digits between two runs. */
+/** Sums of fractions over the same rows can differ in the last digits between two runs. */
 const RELATIVE_TOLERANCE = 1e-9;
 
 export function sameValue(before: unknown, after: unknown): boolean {
-  if (typeof before === "number" && typeof after === "number")
+  if (
+    typeof before === "number" &&
+    typeof after === "number" &&
+    !(Number.isInteger(before) && Number.isInteger(after))
+  )
     return (
       Object.is(before, after) ||
       Math.abs(before - after) <=
@@ -48,8 +54,14 @@ export function compareResults(
     result.columns
       .filter((column) => column.metric === metric)
       .map(({ id }) => id);
-  const dimensions = ids(after, false).toSorted();
-  if (dimensions.join() !== ids(before, false).toSorted().join()) return null;
+  const grouping = ({ columns }: ResultData) =>
+    columns
+      .filter(({ metric }) => !metric)
+      .map(({ id, grain }) => `${id}:${grain ?? ""}`)
+      .toSorted()
+      .join();
+  if (grouping(before) !== grouping(after)) return null;
+  const dimensions = ids(after, false);
   const metrics = ids(after, true);
   const priorMetrics = ids(before, true);
   if (!metrics.some((id) => priorMetrics.includes(id))) return null;

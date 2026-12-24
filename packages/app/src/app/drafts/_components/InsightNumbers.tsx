@@ -27,6 +27,7 @@ interface ReadColumn {
   id: string;
   label: string;
   metric: boolean;
+  grain?: string;
   format: (value: unknown) => string;
 }
 
@@ -56,6 +57,7 @@ function readColumns(
         id,
         label: labels[id] ?? id,
         metric,
+        grain,
         format: (value) => {
           if (metric)
             return formatted.has(id)
