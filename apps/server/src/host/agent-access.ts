@@ -12,12 +12,14 @@
  * field takes effect on frames that already exist.
  */
 import {
+  getFieldSensitivity,
   isFieldRestricted,
   type Field,
   type InsightFetchResult,
 } from "@dashframe/types";
 import { z } from "zod";
 
+import type { HeldColumns } from "./data-fetch";
 import type { HostContext } from "./context";
 import type { FrameLineage, SourceFieldRef } from "./data-fetch/lineage";
 
@@ -33,11 +35,22 @@ export function isAgentRead(
   return audience === "agent" || ctx.principal.kind !== "user";
 }
 
+/** A source field an agent may not read, or `undefined` when untraceable. */
+export type HeldField =
+  | {
+      tableId: string;
+      fieldId: string;
+      label: string;
+      columnName: string;
+      sensitivity: "unclassified" | "sensitive";
+    }
+  | undefined;
+
 export interface FrameAccess {
   /** Result columns to withhold, each with the restricted fields behind it. */
-  restrictedColumns: Map<string, string[]>;
+  restrictedColumns: Map<string, HeldField[]>;
   /** Restricted fields that chose or ordered the rows. Any means no read. */
-  restrictedRows: string[];
+  restrictedRows: HeldField[];
 }
 
 const refSchema = z.object({ tableId: z.string(), fieldId: z.string() });
@@ -45,8 +58,6 @@ const lineageSchema = z.object({
   columns: z.array(z.object({ id: z.string(), sources: z.array(refSchema) })),
   rows: z.array(refSchema),
 });
-
-const UNKNOWN_LABEL = "a column that can no longer be traced";
 
 type FrameRow = { analysis?: unknown; definitionId?: unknown };
 
@@ -82,8 +93,8 @@ export async function resolveFrameAccess(
   const lineage = frameLineage(row, columnIds);
   if (!lineage)
     return {
-      restrictedColumns: new Map(columnIds.map((id) => [id, [UNKNOWN_LABEL]])),
-      restrictedRows: [UNKNOWN_LABEL],
+      restrictedColumns: new Map(columnIds.map((id) => [id, [undefined]])),
+      restrictedRows: [undefined],
     };
   const refs = [
     ...lineage.rows,
@@ -96,41 +107,92 @@ export async function resolveFrameAccess(
       ),
     ),
   );
-  const restricted = (sources: readonly SourceFieldRef[]): string[] => [
-    ...new Set(
-      sources.flatMap(({ tableId, fieldId }) => {
-        const table = tables.get(tableId);
-        const field = (table?.fields as Field[] | null | undefined)?.find(
-          ({ id }) => id === fieldId,
-        );
-        if (!table || !field) return [UNKNOWN_LABEL];
-        return isFieldRestricted(field) ? [`${table.name}.${field.name}`] : [];
-      }),
-    ),
-  ];
+  const restricted = (sources: readonly SourceFieldRef[]): HeldField[] =>
+    sources.flatMap(({ tableId, fieldId }): HeldField[] => {
+      const table = tables.get(tableId);
+      const field = (table?.fields as Field[] | null | undefined)?.find(
+        ({ id }) => id === fieldId,
+      );
+      if (!table || !field) return [undefined];
+      if (!isFieldRestricted(field)) return [];
+      return [
+        {
+          tableId,
+          fieldId,
+          label: `${table.name}.${field.name}`,
+          columnName: field.columnName ?? field.name,
+          sensitivity:
+            getFieldSensitivity(field) === "sensitive"
+              ? "sensitive"
+              : "unclassified",
+        },
+      ];
+    });
   const byId = new Map(lineage.columns.map((column) => [column.id, column]));
-  const restrictedColumns = new Map<string, string[]>();
+  const restrictedColumns = new Map<string, HeldField[]>();
   for (const id of columnIds) {
     const column = byId.get(id);
-    const names = column ? restricted(column.sources) : [UNKNOWN_LABEL];
-    if (names.length) restrictedColumns.set(id, names);
+    const held = column ? restricted(column.sources) : [undefined];
+    if (held.length) restrictedColumns.set(id, held);
   }
   return { restrictedColumns, restrictedRows: restricted(lineage.rows) };
 }
 
 const MAX_NAMED = 12;
 
-/** Names columns, never values. */
-export function restrictionMessage(names: Iterable<string>): string {
-  const all = [...new Set(names)];
-  const shown = all.slice(0, MAX_NAMED);
-  const more = all.length - shown.length;
-  if (more > 0) shown.push(`and ${more} more`);
-  const listed = shown.join(", ");
-  return (
-    `Not marked Safe: ${listed}. Leave a column out of the query, or ask a ` +
-    "person to mark it Safe on its data source page; a result that can no " +
-    "longer be traced has to be run again."
+/**
+ * Names columns, never values, and says what an agent can do about each: ask a
+ * person about an undecided one, and do without one a person marked Sensitive.
+ */
+export function restrictionMessage(fields: Iterable<HeldField>): string {
+  const all = [...fields];
+  const held = [
+    ...new Map(
+      all.flatMap((field) =>
+        field ? [[`${field.tableId}/${field.fieldId}`, field] as const] : [],
+      ),
+    ).values(),
+  ];
+  const listed = (group: typeof held) => {
+    const names = group.slice(0, MAX_NAMED).map(({ label }) => label);
+    const more = group.length - names.length;
+    return [...names, ...(more > 0 ? [`and ${more} more`] : [])].join(", ");
+  };
+  const undecided = held.filter((field) => field.sensitivity !== "sensitive");
+  const sensitive = held.filter((field) => field.sensitivity === "sensitive");
+  const byTable = new Map<string, string[]>();
+  for (const { tableId, fieldId } of undecided.slice(0, MAX_NAMED))
+    byTable.set(tableId, [...(byTable.get(tableId) ?? []), fieldId]);
+  return [
+    undecided.length &&
+      `Not marked Safe yet: ${listed(undecided)}. To ask a person to review ` +
+        `them, call request_column_review with ${[...byTable]
+          .map(
+            ([tableId, fieldIds]) =>
+              `tableId "${tableId}" and fieldIds ${JSON.stringify(fieldIds)}`,
+          )
+          .join(", then with ")}.`,
+    sensitive.length &&
+      `Marked Sensitive by a person: ${listed(sensitive)}. Leave them out of ` +
+        "the query.",
+    all.includes(undefined) &&
+      "A column behind this result can no longer be traced. Run the query again.",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+type ReadyFrame = {
+  dataFrameId: string;
+  schema: ReadonlyArray<{ id: string }>;
+};
+
+async function frameAccess(ctx: HostContext, frame: ReadyFrame) {
+  const row = await ctx.metadata.getDataFrame(frame.dataFrameId);
+  return resolveFrameAccess(
+    ctx,
+    row ?? {},
+    frame.schema.map(({ id }) => id),
   );
 }
 
@@ -138,16 +200,11 @@ export function restrictionMessage(names: Iterable<string>): string {
  * The part of a ready or stale result an agent may see. The row count goes when
  * a restricted field chose the rows, and column names always stay.
  */
-async function agentFrameMetadata<
-  T extends { dataFrameId: string; schema: ReadonlyArray<{ id: string }> },
->(ctx: HostContext, frame: T) {
-  const row = await ctx.metadata.getDataFrame(frame.dataFrameId);
-  const access = await resolveFrameAccess(
-    ctx,
-    row ?? {},
-    frame.schema.map(({ id }) => id),
-  );
-  const names = [
+function agentFrameMetadata<T extends ReadyFrame>(
+  frame: T,
+  access: FrameAccess,
+) {
+  const held = [
     ...access.restrictedRows,
     ...[...access.restrictedColumns.values()].flat(),
   ];
@@ -160,18 +217,59 @@ async function agentFrameMetadata<
         ? { ...column, restricted: true as const }
         : column,
     ),
-    ...(names.length ? { withheld: restrictionMessage(names) } : {}),
+    ...(held.length ? { withheld: restrictionMessage(held) } : {}),
   };
 }
 
-export async function agentFetchResult(
+/**
+ * Runs a query for an agent. When fields it may not read split or ordered the
+ * rows, the query runs again without them, so the agent keeps the rest of its
+ * answer. A held field that filtered, joined or ranked the rows can't be taken
+ * out without changing the question, so that result stays withheld.
+ */
+export async function runForAgent(
   ctx: HostContext,
-  result: InsightFetchResult,
+  run: (omit?: HeldColumns) => Promise<InsightFetchResult>,
 ) {
-  if (result.status === "ready") return agentFrameMetadata(ctx, result);
-  if (!result.lastSuccessful) return result;
-  return {
-    ...result,
-    lastSuccessful: await agentFrameMetadata(ctx, result.lastSuccessful),
-  };
+  const result = await run();
+  if (result.status !== "ready") {
+    const { lastSuccessful } = result;
+    if (!lastSuccessful) return result;
+    return {
+      ...result,
+      lastSuccessful: agentFrameMetadata(
+        lastSuccessful,
+        await frameAccess(ctx, lastSuccessful),
+      ),
+    };
+  }
+  const access = await frameAccess(ctx, result);
+  if (access.restrictedRows.length) {
+    const narrowed = await run({
+      columnIds: [...access.restrictedColumns.keys()],
+      names: access.restrictedRows.flatMap((field) =>
+        field ? [field.columnName] : [],
+      ),
+    });
+    if (narrowed.status === "ready") {
+      const rest = await frameAccess(ctx, narrowed);
+      // What is left is checked like any other result, and must show something.
+      if (
+        !rest.restrictedRows.length &&
+        rest.restrictedColumns.size < narrowed.schema.length
+      )
+        return {
+          ...agentFrameMetadata(narrowed, rest),
+          leftOut: true as const,
+          withheld:
+            "This result was computed without the columns an agent may not " +
+            "read, so its rows are not split or sorted by them. " +
+            restrictionMessage([
+              ...access.restrictedRows,
+              ...[...rest.restrictedColumns.values()].flat(),
+            ]),
+        };
+    }
+  }
+  return agentFrameMetadata(result, access);
 }

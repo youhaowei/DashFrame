@@ -9,6 +9,7 @@ import {
   isAgentRead,
   resolveFrameAccess,
   restrictionMessage,
+  type HeldField,
   type Audience,
 } from "./agent-access";
 import type { HostContext } from "./context";
@@ -183,8 +184,8 @@ async function agentProjection(
     schema.map(({ id }) => id),
   );
   const visible = schema.filter(({ id }) => !restrictedColumns.has(id));
-  const names = [...restrictedColumns.values()].flat();
-  const refuse = (code: string, reason: string, columns: string[]) => ({
+  const held = [...restrictedColumns.values()].flat();
+  const refuse = (code: string, reason: string, columns: HeldField[]) => ({
     failure: {
       status: "failed" as const,
       code,
@@ -201,17 +202,17 @@ async function agentProjection(
     return refuse(
       "FRAME_RESTRICTED",
       "An agent may not read any column of this DataFrame.",
-      names,
+      held,
     );
   // Row order would rank the hidden values.
-  const sortNames = sort.flatMap(
+  const heldSorts = sort.flatMap(
     ({ fieldId }) => restrictedColumns.get(fieldId) ?? [],
   );
-  if (sortNames.length)
+  if (heldSorts.length)
     return refuse(
       "QUERY_SORT_NOT_ALLOWED",
       "An agent may not sort by a column it may not read.",
-      sortNames,
+      heldSorts,
     );
   return {
     failure: undefined,
@@ -223,7 +224,7 @@ async function agentProjection(
         ? { ...column, restricted: true as const }
         : column,
     ),
-    withheld: names.length ? restrictionMessage(names) : undefined,
+    withheld: held.length ? restrictionMessage(held) : undefined,
   };
 }
 

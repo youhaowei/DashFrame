@@ -8,7 +8,8 @@ import * as connectors from "./connectors";
 import * as setup from "./connector-setup";
 import { getConnectorCatalog } from "./connector-catalog";
 import { frameDensitySchema, measureFrameDensity } from "./chart-density";
-import { agentFetchResult, audienceSchema, isAgentRead } from "./agent-access";
+import { audienceSchema, isAgentRead, runForAgent } from "./agent-access";
+import { requestColumnReview } from "./column-review";
 import { queryDataFrame } from "./data-frame-query";
 import { ingestLocalDataFrame } from "./local-ingest";
 import {
@@ -18,6 +19,7 @@ import {
 } from "./frame-cleanup";
 import {
   createDataFetchFunctions,
+  type HeldColumns,
   insightPresentationSchema,
 } from "./data-fetch";
 import { createProductionFetchExecutor } from "./data-fetch/production";
@@ -108,6 +110,16 @@ export const hostOperations = {
     queryDataFrame,
   ),
   measureFrameDensity: operation(frameDensitySchema, measureFrameDensity),
+  requestColumnReview: operation(
+    z
+      .object({
+        tableId: z.string().uuid(),
+        fieldIds: z.array(z.string().min(1)).min(1).max(100),
+        reason: z.string().trim().min(1).max(300),
+      })
+      .strict(),
+    requestColumnReview,
+  ),
   removeDataFrameEntry: operation(id, removeDataFrameEntry),
   clearTableCachedData: operation(
     z
@@ -129,10 +141,9 @@ export const hostOperations = {
       })
       .strict(),
     async (ctx, { audience, ...input }) => {
-      const result = await fetchOperations.fetchData(ctx, input);
-      return isAgentRead(ctx, audience)
-        ? agentFetchResult(ctx, result)
-        : result;
+      const run = (omit?: HeldColumns) =>
+        fetchOperations.fetchData(ctx, { ...input, omit });
+      return isAgentRead(ctx, audience) ? runForAgent(ctx, run) : run();
     },
   ),
   refreshDataTable: operation(
@@ -149,10 +160,9 @@ export const hostOperations = {
       })
       .strict(),
     async (ctx, { audience, ...input }) => {
-      const result = await fetchOperations.runInsight(ctx, input);
-      return isAgentRead(ctx, audience)
-        ? agentFetchResult(ctx, result)
-        : result;
+      const run = (omit?: HeldColumns) =>
+        fetchOperations.runInsight(ctx, { ...input, omit });
+      return isAgentRead(ctx, audience) ? runForAgent(ctx, run) : run();
     },
   ),
   getConnectorCatalog: operation(empty, getConnectorCatalog),

@@ -539,6 +539,7 @@ describe("MCP route", () => {
         "run_insight",
         "query_data_frame",
         "render_data_frame",
+        "request_column_review",
         "draft_batch",
       ]);
       const renderTool = listed.tools.find(

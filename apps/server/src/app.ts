@@ -419,6 +419,8 @@ export async function createDashframeServer(
       maxStatefulSessions: options.mcpMaxStatefulSessions,
       statefulSessionTtlMs: options.mcpStatefulSessionTtlMs,
       now: options.mcpSessionNow,
+      appOrigin: (request) =>
+        publicOrigin ?? (serveWeb ? new URL(request.url).origin : undefined),
       resolveContext,
     });
     app.all("/mcp", mcp);

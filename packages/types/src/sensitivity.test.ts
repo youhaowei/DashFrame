@@ -39,6 +39,9 @@ describe("suggestSensitivityFromName", () => {
     ["password", "credentials or secrets"],
     ["gender", "demographic attributes"],
     ["ip_address", "IP addresses"],
+    ["客户姓名", "personal names"],
+    ["手机号", "phone numbers"],
+    ["身份证号", "government identifiers"],
   ])("should flag %s", (name, reasonFragment) => {
     const reasons = suggestSensitivityFromName(name);
     expect(reasons.length).toBeGreaterThan(0);

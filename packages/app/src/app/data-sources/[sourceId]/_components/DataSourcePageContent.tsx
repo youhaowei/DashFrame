@@ -1,3 +1,7 @@
+import {
+  useColumnReviewDialog,
+  useWaitingColumnReviews,
+} from "@/components/column-reviews/column-reviews";
 import { ConvexReview } from "@/components/data-sources/ConvexSource";
 import { DataPickerModal } from "@/components/data-sources/DataPickerModal";
 import { Ga4PropertyPicker } from "@/components/data-sources/Ga4PropertyPicker";
@@ -29,6 +33,10 @@ import {
   getConnectorById,
   useRegistryVersion,
 } from "@/lib/connectors/registry";
+import {
+  classifyUndecidedColumns,
+  countColumns,
+} from "@/lib/column-sensitivity";
 import { PerfStage, withPerfAsync } from "@/lib/perf";
 import { useConfirmDialogStore } from "@/lib/stores/confirm-dialog-store";
 import { api } from "@dashframe/convex-backend/api";
@@ -406,6 +414,7 @@ export default function DataSourcePageContent({
 
   const centre = showTable ? (
     <>
+      <ColumnReviewNotice tableId={selectedTable.id} />
       <TableToolbar
         columnQuery={columnQuery}
         onColumnQueryChange={(query) =>
@@ -605,8 +614,6 @@ function useClearTableCache(
     });
 }
 
-/** The most commands the backend takes in one batch. */
-const BATCH_COMMAND_LIMIT = 200;
 const LISTED_COLUMN_LIMIT = 12;
 
 function listColumnNames(fields: Field[]): string {
@@ -614,9 +621,6 @@ function listColumnNames(fields: Field[]): string {
   const more = fields.length - names.length;
   return more > 0 ? `${names.join(", ")} and ${more} more` : names.join(", ");
 }
-
-const countColumns = (count: number) =>
-  `${count} ${count === 1 ? "column" : "columns"}`;
 
 /**
  * Marks a table's unclassified columns Safe after confirmation, or `undefined`
@@ -643,26 +647,15 @@ function useMarkColumnsSafe(
   if (toMark.length === 0) return undefined;
 
   const markSafe = async () => {
-    const commands = toMark.map((field) =>
-      cmd("UpdateField", {
-        nodeId: table.id,
-        fieldId: field.id,
-        updates: buildSensitivityUpdate("cleared"),
-        // Checked as the change is saved, so a column marked Sensitive after
-        // this dialog opened stays Sensitive.
-        onlyIfSensitivity: "unclassified",
-      }),
-    );
     try {
-      let marked = commands.length;
-      for (let at = 0; at < commands.length; at += BATCH_COMMAND_LIMIT) {
-        const { results } = await commitBatch({
-          commands: commands.slice(at, at + BATCH_COMMAND_LIMIT),
-        });
-        marked -= results.filter(
-          ({ value }) => (value as { skipped?: boolean } | null)?.skipped,
-        ).length;
-      }
+      const marked = await classifyUndecidedColumns(
+        commitBatch,
+        table.id,
+        toMark.map((field) => ({
+          fieldId: field.id,
+          updates: buildSensitivityUpdate("cleared"),
+        })),
+      );
       if (marked > 0) toast.success(`Marked ${countColumns(marked)} safe`);
       else toast.info(`${table.name} changed, so no columns were marked`);
     } catch {
@@ -819,6 +812,31 @@ function NoTableCentre({
         />
       }
     />
+  );
+}
+
+/** Tells the person looking at a table that an agent waits on its columns. */
+function ColumnReviewNotice({ tableId }: { tableId: string }) {
+  const waiting = useWaitingColumnReviews()?.find(
+    (entry) => entry.tableId === tableId,
+  );
+  const review = useColumnReviewDialog((state) => state.review);
+  if (!waiting) return null;
+  return (
+    <div
+      role="status"
+      className="mb-2 flex shrink-0 items-center gap-2 rounded-[var(--inner-radius)] bg-neutral-bg-subtle py-1.5 pr-1.5 pl-3 text-sm"
+    >
+      <ShieldIcon
+        aria-hidden
+        className="size-4 shrink-0 text-neutral-fg-subtle"
+      />
+      <span className="min-w-0 flex-1">
+        An agent asks to read {countColumns(waiting.fields.length)} of this
+        table.
+      </span>
+      <Button size="sm" label="Review" onClick={() => review(tableId)} />
+    </div>
   );
 }
 

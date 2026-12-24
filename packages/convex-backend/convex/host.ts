@@ -1,4 +1,9 @@
 import {
+  columnReviewArgs,
+  columnReviewResult,
+  requestColumnReview as requestReview,
+} from "./columnReviews";
+import {
   ga4Repair,
   legacyGa4Source,
   repairedGa4Table,
@@ -565,6 +570,12 @@ export const getDataSource = internalQuery({
     const row = await find(ctx, args.workspaceId, "dataSources", args.id);
     return row ? (rowValue(row) as unknown as DataSourceRow) : null;
   },
+});
+export const requestColumnReview = internalMutation({
+  args: { ...workspace, ...columnReviewArgs },
+  returns: columnReviewResult,
+  handler: async (ctx, { workspaceId, ...input }) =>
+    requestReview(ctx, workspaceId, input),
 });
 export const getDataTable = internalQuery({
   args: { ...workspace, id: v.string() },
@@ -1463,6 +1474,16 @@ export const clearAllData = internalMutation({
           )
           .take(limit),
       erase,
+    );
+    await step(
+      (limit) =>
+        ctx.db
+          .query("columnReviews")
+          .withIndex("by_workspaceId", (q) => q.eq("workspaceId", workspaceId))
+          .take(limit),
+      async (rows) => {
+        for (const row of rows) await ctx.db.delete(row._id);
+      },
     );
     if (complete) {
       await endBulkRun(ctx, workspaceId, "clearAllData", runId);

@@ -481,13 +481,34 @@ describe.runIf(live)("native host and local Convex integration", () => {
       });
       expect(sorted.content.code).toBe("QUERY_SORT_NOT_ALLOWED");
 
+      // A held column that only splits or orders the rows is left out, and the
+      // agent keeps the rest. It is told which one.
+      for (const narrowed of [
+        await fetchInsight({ selectedFields: [cityId, payId] }),
+        await fetchInsight({
+          selectedFields: [cityId],
+          metrics: [maxPay],
+          sorts: [
+            { field: metricIdToColumnAlias(maxPay.id), direction: "desc" },
+          ],
+        }),
+      ]) {
+        expect(narrowed.content).toMatchObject({ rowCount: 2 });
+        expect(narrowed.content.withheld).toContain("People.Renamed pay");
+        const read = await call("query_data_frame", {
+          dataFrameId: narrowed.content.dataFrameId,
+        });
+        expect(read.text).toMatch(/Oslo.*Rome|Rome.*Oslo/);
+        expect(read.text).not.toMatch(/730[12]/);
+      }
+
       // Counting the rows would answer the filter, or count the hidden values.
       const filtered = await fetchInsight({
         selectedFields: [cityId],
         filters: payFilter,
       });
-      const grouped = await fetchInsight({ selectedFields: [cityId, payId] });
-      for (const { content } of [filtered, grouped]) {
+      const hidden = await fetchInsight({ selectedFields: [payId] });
+      for (const { content } of [filtered, hidden]) {
         expect(content.status).toBe("ready");
         expect(content).not.toHaveProperty("rowCount");
         const refused = await call("query_data_frame", {
@@ -551,6 +572,43 @@ describe.runIf(live)("native host and local Convex integration", () => {
         ],
       });
       expect(lifted.text).toContain("cannot mark a column");
+
+      // An agent can ask for an undecided column, and asking reveals nothing.
+      const setPay = (sensitivity: "unclassified" | "sensitive") =>
+        user.mutation(api.app.commitBatch, {
+          commands: [
+            cmd("UpdateField", {
+              nodeId: peopleId,
+              fieldId: payId,
+              updates: { sensitivity },
+            }),
+          ],
+        });
+      const ask = (fieldId: string) =>
+        call("request_column_review", {
+          tableId: peopleId,
+          fieldIds: [fieldId],
+          reason: "Compare pay between cities",
+        });
+      await setPay("unclassified");
+      const undecided = await call("query_data_frame", {
+        dataFrameId: metric.content.dataFrameId,
+      });
+      expect(undecided.content.withheld).toContain(payId);
+      expect((await ask(payId)).content).toMatchObject({
+        status: "pending",
+        columns: [{ id: payId }],
+      });
+      expect(
+        (
+          await call("query_data_frame", {
+            dataFrameId: metric.content.dataFrameId,
+          })
+        ).text,
+      ).not.toMatch(/730[12]/);
+      expect((await ask("missing")).text).toContain("No column missing");
+      await setPay("sensitive");
+      expect((await ask(payId)).content.status).toBe("nothing_to_review");
 
       const issued = (await host("issueAccessCredential", {
         name: "direct",

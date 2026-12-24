@@ -19,6 +19,7 @@ import {
   type CommandName,
   type CommandPayloads,
 } from "@dashframe/types";
+import type { ColumnReviewResult } from "@dashframe/convex-backend/column-reviews";
 import { isSecretRef } from "@wystack/secret-vault";
 import type { ApplicationOperations } from "../host/application";
 
@@ -971,7 +972,7 @@ function createDataTools(
       app,
       context,
       "fetch_data",
-      "Materialize an ephemeral Insight result from an already configured DashFrame source. Returns reusable frame metadata only, never rows or credentials.",
+      "Materialize an ephemeral Insight result from an already configured DashFrame source. Selected or sorting columns not marked Safe are left out, and `withheld` names them. Returns reusable frame metadata only, never rows or credentials.",
       Type.Object({ insight }, closed),
       materializationOutputSchema,
       "fetchData",
@@ -980,7 +981,7 @@ function createDataTools(
       app,
       context,
       "run_insight",
-      "Materialize a saved Insight under its distinct authorization and durable-generation lifecycle. A run with runtime controls returns a temporary frame and leaves the Insight's current result unchanged. Returns reusable frame metadata only, never rows or credentials.",
+      "Materialize a saved Insight under its distinct authorization and durable-generation lifecycle. A run with runtime controls returns a temporary frame and leaves the Insight's current result unchanged. Selected or sorting columns not marked Safe are left out, and `withheld` names them. Returns reusable frame metadata only, never rows or credentials.",
       Type.Object(
         {
           insightId: Type.String({ format: "uuid" }),
@@ -995,7 +996,7 @@ function createDataTools(
       app,
       context,
       "query_data_frame",
-      "Read one bounded page from a project-owned DataFrame. Columns not marked Safe, and results computed, grouped, filtered, joined or sorted by them, are withheld; the answer names the columns a person has to mark. Accepts no SQL, table name, provider, credential, or paging token.",
+      "Read one bounded page from a project-owned DataFrame. Columns not marked Safe, and results computed, grouped, filtered, joined or sorted by them, are withheld; the answer names the columns to ask for with request_column_review. Accepts no SQL, table name, provider, credential, or paging token.",
       Type.Object(
         {
           dataFrameId: Type.String({ format: "uuid" }),
@@ -1028,6 +1029,128 @@ function createDataTools(
     ),
     renderDataFrameTool(app, context),
   ];
+}
+
+const reviewColumnSchema = {
+  id: Type.String(),
+  name: Type.String(),
+};
+
+/** The one way an agent can get at an undecided column: a person decides. */
+function requestColumnReviewTool(
+  app: ApplicationOperations,
+  context: McpRequestContext,
+): McpTool {
+  const inputSchema = Type.Object(
+    {
+      tableId: Type.String({
+        format: "uuid",
+        description: "Data table that owns the columns.",
+      }),
+      fieldIds: Type.Array(Type.String({ minLength: 1 }), {
+        minItems: 1,
+        maxItems: 100,
+        description: "Field ids of the columns whose values you need.",
+      }),
+      reason: Type.String({
+        minLength: 1,
+        maxLength: 300,
+        description:
+          "What you need the values for, in one sentence. The person reads " +
+          "it while deciding, so write it in their language.",
+      }),
+    },
+    CLOSED_SCHEMA,
+  );
+  return {
+    name: "request_column_review",
+    title: "Ask a person to review columns",
+    description:
+      "Ask a person to decide whether agents may read columns that nobody has " +
+      "classified yet. Ask only for columns the task needs, all in one call. " +
+      "It changes no access and does not wait: the person answers in " +
+      "DashFrame by marking each column Safe or Sensitive. Tell them the " +
+      "request is waiting, go on with what does not need these columns, and " +
+      "read the table's column sensitivity later to see the answer. Columns " +
+      "already marked are returned in notRequested; do not ask again for a " +
+      "Sensitive one. Repeating a waiting request returns the same one.",
+    inputSchema,
+    outputSchema: Type.Object(
+      {
+        requestId: Type.Union([Type.String(), Type.Null()]),
+        tableId: Type.String({ format: "uuid" }),
+        status: Type.Union([
+          Type.Literal("pending"),
+          Type.Literal("nothing_to_review"),
+        ]),
+        columns: Type.Array(Type.Object(reviewColumnSchema, CLOSED_SCHEMA)),
+        notRequested: Type.Array(
+          Type.Object(
+            {
+              ...reviewColumnSchema,
+              sensitivity: Type.Union([
+                Type.Literal("cleared"),
+                Type.Literal("sensitive"),
+              ]),
+            },
+            CLOSED_SCHEMA,
+          ),
+        ),
+        reviewUrl: Type.Optional(
+          Type.String({
+            description: "Where the person answers. Give them this link.",
+          }),
+        ),
+      },
+      CLOSED_SCHEMA,
+    ),
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    async execute(args) {
+      const checked = validateToolArgs(inputSchema, args);
+      if (!checked.ok) throw new Error(checked.error.message);
+      const { dataSourceId, ...review } = (await app.execute(
+        "requestColumnReview",
+        checked.value,
+        { principal: context.principal },
+      )) as ColumnReviewResult;
+      const pending = review.status === "pending";
+      const reviewUrl =
+        pending && context.appOrigin
+          ? `${context.appOrigin}/data-sources/${dataSourceId}?table=${review.tableId}`
+          : undefined;
+      const names = (columns: ReadonlyArray<{ name: string }>) =>
+        columns.map(({ name }) => name).join(", ");
+      const decided = (sensitivity: "cleared" | "sensitive", text: string) => {
+        const columns = review.notRequested.filter(
+          (column) => column.sensitivity === sensitivity,
+        );
+        return columns.length ? `${text}: ${names(columns)}.` : undefined;
+      };
+      return {
+        content: [
+          {
+            type: "text",
+            text: [
+              pending
+                ? `Waiting for a person to review: ${names(review.columns)}.`
+                : "Nothing to review.",
+              reviewUrl && `They can answer at ${reviewUrl}`,
+              decided("cleared", "Already readable"),
+              decided("sensitive", "Marked Sensitive, so not asked for"),
+            ]
+              .filter(Boolean)
+              .join(" "),
+          },
+        ],
+        structuredContent: { ...review, ...(reviewUrl ? { reviewUrl } : {}) },
+      };
+    },
+  };
 }
 
 /** One entry of the write tool's batch, as the agent supplies it. */
@@ -1244,7 +1367,8 @@ function draftBatchDescription(mode: McpMode): string {
     "  ChatGPT plugin never accepts credentials. Configure them in DashFrame's",
     "  trusted UI or provider OAuth flow, then retry without credential fields.",
     "- Marking a field `cleared`, or changing an existing field's columnName.",
-    "  Sensitivity decides what agents may read, so a person sets it.",
+    "  Sensitivity decides what agents may read, so a person sets it. Ask with",
+    "  request_column_review.",
     "- Lifecycle procedures (publishDraft, commitBatch, discardDraft,",
     "  reviseDraft). These are not commands and are not on this surface at all.",
     "  Publishing is a person's decision.",
@@ -1335,8 +1459,8 @@ function assertDraftSafeBatch(
     if (changesAgentAccess(type, args)) {
       throw new Error(
         `${DRAFT_BATCH_TOOL_NAME}: an agent cannot mark a column as not ` +
-          "sensitive or point an existing field at another column. Ask a " +
-          "person to do it on the data source page.",
+          "sensitive or point an existing field at another column. Call " +
+          "request_column_review to ask a person.",
       );
     }
     // A table origin's definition passes connector-specific keys through, so
@@ -1726,6 +1850,7 @@ export function createMcpTools(
   return [
     ...readTools.map((tool) => toMcpTool(tool, true, mode, app, context)),
     ...createDataTools(app, context),
+    requestColumnReviewTool(app, context),
     toMcpTool(writeTool as AssistantTool, false, mode, app, context),
   ];
 }
