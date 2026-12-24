@@ -68,11 +68,12 @@ export const useWebMCPPageStore = create<WebMCPPageState>((set) => ({
 
 /** Tells WebMCP which table and column the person is looking at. */
 export function useWebMCPTable(
+  shown: boolean,
   table: { id: string } | null,
   field: { id: string } | null,
 ): void {
   const setTable = useWebMCPPageStore((state) => state.setTable);
-  const tableId = table?.id;
+  const tableId = shown ? table?.id : undefined;
   const selectedFieldId = field?.id;
   useEffect(() => {
     if (!tableId) return;

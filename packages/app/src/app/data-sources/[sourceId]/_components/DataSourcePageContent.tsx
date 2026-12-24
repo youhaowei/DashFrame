@@ -267,7 +267,7 @@ export default function DataSourcePageContent({
         null)
       : null;
 
-  useWebMCPTable(showTable ? selectedTable : null, selectedField);
+  useWebMCPTable(showTable, selectedTable, selectedField);
 
   const connector = dataSource ? getConnectorById(dataSource.type) : null;
   const isFileSource = connector?.sourceType === "file";
