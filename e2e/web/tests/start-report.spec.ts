@@ -26,7 +26,7 @@ test.describe("Start a report from a data source", () => {
 
     await page.getByRole("link", { name: "Data Sources" }).click();
     await page.getByRole("link", { name: /Local Files/ }).click();
-    await page.getByRole("button", { name: "Start a report" }).click();
+    await page.getByRole("button", { name: "Start a dashboard" }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
   });
 
