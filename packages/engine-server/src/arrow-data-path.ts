@@ -58,6 +58,12 @@ export interface ArrowDataPathOptions {
   /** Confirms a durable frame is still canonically owned before registration. */
   isFrameAvailable?: (id: UUID) => Promise<boolean>;
   /**
+   * Requests that pass the same object wait for one load of a frame instead of
+   * each loading it. Defaults to `engine`; a host that wraps one shared engine
+   * per request passes the shared engine here.
+   */
+  loadScope?: object;
+  /**
    * Per-launch loopback bearer token (plaintext). When set, every request must
    * carry `Authorization: Bearer <token>`. When unset, the path is open
    * (loopback `dashframe serve` without `--token`) — the same policy as the
@@ -128,12 +134,14 @@ async function* availableFrameStream(
   yield* source;
 }
 
+type FrameLoadOutcome = "registered" | "missing" | "unavailable";
+
 async function registerStoredFrame(
   options: ArrowDataPathOptions,
   id: UUID,
   name: string,
   checkAvailabilityBeforeRegistration = false,
-): Promise<"registered" | "missing" | "unavailable"> {
+): Promise<FrameLoadOutcome> {
   const storage = options.dataFrameStorage!;
   if (typeof storage.stream === "function")
     return registerStoredFrameWithoutBatches(
@@ -173,7 +181,7 @@ async function registerStoredFrameWithoutBatches(
   id: UUID,
   name: string,
   checkAvailabilityBeforeRegistration: boolean,
-): Promise<"registered" | "missing" | "unavailable"> {
+): Promise<FrameLoadOutcome> {
   const storage = options.dataFrameStorage!;
   if (typeof storage.stream === "function") {
     if (!(await storage.exists(id))) return "missing";
@@ -203,6 +211,62 @@ async function registerStoredFrameWithoutBatches(
   }
   await options.engine.registerArrowTable(name, arrow);
   return "registered";
+}
+
+/** Loads in progress, per load scope and table name. They never reject. */
+const loadsInProgress = new WeakMap<object, Map<string, Promise<unknown>>>();
+
+/**
+ * Load a frame unless the engine already holds it. A frame id always names the
+ * same bytes, so a loaded table never goes stale. Charts on one dashboard ask
+ * for the same frame at once: later callers wait for the first load, and load
+ * the frame themselves only if it failed.
+ */
+async function ensureFrameLoaded(
+  options: ArrowDataPathOptions,
+  id: UUID,
+  name: string,
+): Promise<FrameLoadOutcome> {
+  const { engine } = options;
+  if (engine.hasTable(name)) return "registered";
+  const scope = options.loadScope ?? engine;
+  const loads = loadsInProgress.get(scope) ?? new Map();
+  loadsInProgress.set(scope, loads);
+  const pending = loads.get(name);
+  if (pending) {
+    await pending;
+    if (engine.hasTable(name)) return "registered";
+  }
+  const load = registerStoredFrame(options, id, name, true);
+  const settled = load
+    .catch(() => undefined)
+    .then(() => {
+      if (loads.get(name) === settled) loads.delete(name);
+    });
+  loads.set(name, settled);
+  return load;
+}
+
+/**
+ * Cleanup can drop a loaded table just before the query reads it. Load the
+ * frame again and retry once; any other failure surfaces unchanged.
+ */
+async function queryLoadedFrame(
+  options: ArrowDataPathOptions,
+  id: UUID,
+  name: string,
+  ...query: Parameters<QueryEngine["queryArrow"]>
+): Promise<Uint8Array> {
+  const { engine } = options;
+  try {
+    return await engine.queryArrow(...query);
+  } catch (error) {
+    const signal = query[2];
+    if (signal?.aborted || engine.hasTable(name)) throw error;
+    if ((await ensureFrameLoaded(options, id, name)) !== "registered")
+      throw error;
+    return engine.queryArrow(...query);
+  }
 }
 
 async function frameMissingAfterRegistrationFailure(
@@ -292,7 +356,7 @@ function invalidParamsResponse(body: RequestBody): Response | null {
  * Extracted to keep the Hono handler below the sonarjs cognitive-complexity cap.
  */
 async function dispatchArrowQuery(
-  engine: QueryEngine,
+  queryArrow: QueryEngine["queryArrow"],
   body: RequestBody,
   signal: AbortSignal,
 ): Promise<Response> {
@@ -320,7 +384,7 @@ async function dispatchArrowQuery(
 
   if (queryType === "exec") {
     try {
-      await engine.queryArrow(sql, [], signal);
+      await queryArrow(sql, [], signal);
     } catch {
       return Response.json(
         { error: "Query execution failed" },
@@ -332,7 +396,7 @@ async function dispatchArrowQuery(
 
   let arrow: Uint8Array;
   try {
-    arrow = await engine.queryArrow(sql, parseParams(body), signal);
+    arrow = await queryArrow(sql, parseParams(body), signal);
   } catch {
     return Response.json({ error: "Query execution failed" }, { status: 500 });
   }
@@ -536,11 +600,10 @@ export function createArrowDataPath(options: ArrowDataPathOptions): Hono {
       return c.json({ error: "Invalid JSON body" }, 400);
     }
     try {
-      const registration = await registerStoredFrame(
+      const registration = await ensureFrameLoaded(
         options,
         id as UUID,
         frameTableName(id),
-        true,
       );
       if (registration !== "registered") {
         return c.json({ error: "Frame not found" }, 404);
@@ -564,7 +627,8 @@ export function createArrowDataPath(options: ArrowDataPathOptions): Hono {
     );
     if (registrationRace) return registrationRace;
     const response = await dispatchArrowQuery(
-      options.engine,
+      (...query) =>
+        queryLoadedFrame(options, id as UUID, frameTableName(id), ...query),
       body,
       c.req.raw.signal,
     );

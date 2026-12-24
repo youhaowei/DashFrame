@@ -102,6 +102,7 @@ export function mountHostedBrowserRoutes(
     authenticated(c.req.raw, async (hosted, signal) => {
       const data = createArrowDataPath({
         engine: hosted.context.dataPlaneRuntime!,
+        loadScope: hosted.context.dataPlaneRuntime!.coalescingIdentity,
         dataFrameStorage: hosted.context.dataFrameStorage,
         authorizeRequest: async () => {
           signal.throwIfAborted();
