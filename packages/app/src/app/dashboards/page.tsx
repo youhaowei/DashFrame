@@ -587,7 +587,7 @@ export default function DashboardsPage() {
       naming.kind === "rename"
         ? await renameReport(naming.report, name)
         : await createReport(name);
-    if (saved) setNaming(null);
+    if (saved) setNaming((open) => (open === naming ? null : open));
   };
 
   // Newest first by default: the report worked on last is the likeliest one
@@ -888,7 +888,8 @@ export default function DashboardsPage() {
               placeholder="e.g., Sales overview"
               autoFocus
               onKeyDown={(e) => {
-                if (e.key === "Enter") void handleSaveName();
+                if (e.key === "Enter" && !e.nativeEvent.isComposing)
+                  void handleSaveName();
               }}
             />
           </div>

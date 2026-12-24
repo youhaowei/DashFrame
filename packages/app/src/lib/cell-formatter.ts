@@ -26,7 +26,7 @@ export function formatCellValue(value: unknown, type: ColumnType): string {
   return String(value);
 }
 
-const grouped = new Intl.NumberFormat("en-US", { maximumFractionDigits: 15 });
+const grouped = new Intl.NumberFormat("en-US", { maximumFractionDigits: 20 });
 
 /**
  * A metric value with thousands separators: `28800` → `28,800`. For metrics

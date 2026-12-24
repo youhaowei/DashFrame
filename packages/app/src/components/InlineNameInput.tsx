@@ -51,7 +51,7 @@ export function InlineNameInput({
       commands: [cmd("RenameNode", { id, name: next })],
     }).catch(() => {
       toast.error(failureMessage);
-      setName(currentName);
+      setName((shown) => (shown === next ? currentName : shown));
     });
   };
 
@@ -66,7 +66,9 @@ export function InlineNameInput({
         onChange={(event) => setName(event.target.value)}
         onBlur={save}
         onKeyDown={(event) => {
-          if (event.key === "Enter") event.currentTarget.blur();
+          // Enter also picks an input method's candidate, mid-name.
+          if (event.key === "Enter" && !event.nativeEvent.isComposing)
+            event.currentTarget.blur();
           if (event.key === "Escape") {
             cancelRef.current = true;
             event.currentTarget.blur();
