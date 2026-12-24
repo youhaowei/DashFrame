@@ -23,7 +23,7 @@ import {
 import {
   disambiguateLabels,
   NEW_CHART_SIZE,
-  placeNewTile,
+  buildAddTileCommands,
   resolveChartTabs,
   startNewChartTab,
   tabAfterClose,
@@ -449,27 +449,17 @@ export default function DashboardDetailContent({
     setIsAddPending(true);
     try {
       await commitBatch({
-        commands: [
-          cmd("AddDashboardItem", {
-            dashboardId: dashboardId as UUID,
-            item: {
-              id: crypto.randomUUID() as UUID,
-              type,
-              ...placeNewTile(
-                dashboard.items,
-                type === "visualization"
-                  ? NEW_CHART_SIZE
-                  : { width: 4, height: 3 },
-              ),
-              visualizationId:
-                type === "visualization"
-                  ? (visualizationId as UUID)
-                  : undefined,
-              // A new note starts empty; its tile offers to write it.
-              content: type === "markdown" ? "" : undefined,
-            },
-          }),
-        ],
+        commands: buildAddTileCommands(dashboard.id, dashboard.items, {
+          id: crypto.randomUUID() as UUID,
+          type,
+          ...(type === "visualization"
+            ? NEW_CHART_SIZE
+            : { width: 4, height: 3 }),
+          visualizationId:
+            type === "visualization" ? (visualizationId as UUID) : undefined,
+          // A new note starts empty; its tile offers to write it.
+          content: type === "markdown" ? "" : undefined,
+        }),
       });
       return true;
     } catch (error) {

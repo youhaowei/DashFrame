@@ -4,10 +4,10 @@ import {
   buildLandChartCommands,
   countReportsUsingChart,
   deleteChartDescription,
+  buildAddTileCommands,
   disambiguateLabels,
   isReadyToLand,
   NEW_CHART_SIZE,
-  placeNewTile,
   planChartDeletion,
   resolveChartTabs,
   tabAfterClose,
@@ -35,12 +35,17 @@ function tile(visualizationId: string, y = 0, height = 6): DashboardItem {
   };
 }
 
-describe("placeNewTile", () => {
+describe("buildAddTileCommands", () => {
   const half = (x: number, y: number) => ({ x, y, width: 6, height: 6 });
   const place = (
     items: { x: number; y: number; width: number; height: number }[],
   ) => {
-    const { x, y } = placeNewTile(items, NEW_CHART_SIZE);
+    const commands = buildAddTileCommands(
+      "report",
+      items.map((item, index) => ({ ...item, id: `tile-${index}` as UUID })),
+      { id: "new" as UUID, type: "visualization", ...NEW_CHART_SIZE },
+    );
+    const { x, y } = commands.at(-1)!.args.item as { x: number; y: number };
     return [x, y];
   };
 
@@ -63,11 +68,28 @@ describe("placeNewTile", () => {
       [half(0, 0), { x: 6, y: 3, width: 6, height: 6 }],
       [0, 6],
     ],
-    // Its top-left tile was removed: the grid draws the third in that place
-    // while its saved row stays 6, so the free space starts at 6.
-    ["under a tile the grid has slid up", [half(6, 0), half(0, 6)], [0, 6]],
   ])("places a chart %s", (_, items, expected) => {
     expect(place(items)).toEqual(expected);
+  });
+
+  it("saves drawn rows a removed tile left stale, then fills the space seen", () => {
+    // The top-right chart was removed: "c" is saved at row 6, drawn at 0.
+    const items = [
+      { id: "a", ...half(0, 0) },
+      { id: "b", ...half(0, 6) },
+      { id: "c", ...half(6, 6) },
+      { id: "note", x: 0, y: 12, width: 4, height: 3 },
+      { id: "d", x: 4, y: 12, width: 6, height: 6 },
+    ].map((item) => ({ ...item, id: item.id as UUID }));
+    const commands = buildAddTileCommands("report", items, {
+      id: "new" as UUID,
+      type: "visualization",
+      ...NEW_CHART_SIZE,
+    });
+    expect(commands.map(({ args }) => args)).toMatchObject([
+      { itemId: "c", updates: { y: 0 } },
+      { item: { id: "new", x: 6, y: 6 } },
+    ]);
   });
 });
 

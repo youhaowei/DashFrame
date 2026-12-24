@@ -10,7 +10,6 @@ import {
   COMMAND_PATHS,
   ENCODING_VALUE_CHANNELS,
   AGGREGATIONS,
-  compactTiles,
   isUnmodifiedDraft,
   isMeasureContract,
   isMeasureExpression,
@@ -1419,14 +1418,6 @@ function requireDeclaredFilter(
       `${name} does not let viewers clear its filter on "${field}", so this tile cannot take a cleared filter override. Set allowClear on that filter in runtimeControls.filters first.`,
     );
 }
-/** A dashboard item with a usable grid position. */
-function isPlaced<T extends ObjectValue>(
-  item: T,
-): item is T & Record<"x" | "y" | "width" | "height", number> {
-  return [item.x, item.y, item.width, item.height].every(
-    (value) => typeof value === "number" && Number.isFinite(value),
-  );
-}
 async function dashboardCommand(
   graph: Graph,
   p: string,
@@ -1447,20 +1438,32 @@ async function dashboardCommand(
         "visualizations",
         id(item.visualizationId, "visualizationId"),
       );
-    if (isPlaced(item) && items.every(isPlaced)) {
-      // The client picks the space it sees, so save the rows it draws.
-      const drawn = compactTiles(items);
-      items = drawn;
-      const overlaps = drawn.some(
+    const positioned = [item.x, item.y, item.width, item.height].every(
+      (value) => typeof value === "number" && Number.isFinite(value),
+    );
+    if (
+      positioned &&
+      items.some(
         (existing) =>
-          item.x < existing.x + existing.width &&
-          item.x + item.width > existing.x &&
-          item.y < existing.y + existing.height &&
-          item.y + item.height > existing.y,
+          [existing.x, existing.y, existing.width, existing.height].every(
+            (value) => typeof value === "number" && Number.isFinite(value),
+          ) &&
+          (item.x as number) <
+            (existing.x as number) + (existing.width as number) &&
+          (item.x as number) + (item.width as number) >
+            (existing.x as number) &&
+          (item.y as number) <
+            (existing.y as number) + (existing.height as number) &&
+          (item.y as number) + (item.height as number) > (existing.y as number),
+      )
+    )
+      item.y = items.reduce(
+        (bottom, existing) =>
+          typeof existing.y === "number" && typeof existing.height === "number"
+            ? Math.max(bottom, existing.y + existing.height)
+            : bottom,
+        0,
       );
-      if (overlaps)
-        item.y = Math.max(...drawn.map(({ y, height }) => y + height));
-    }
     items.push(item);
   }
   if (p === "setDashboardLayout") items = objects(a.items, "items");

@@ -2,7 +2,7 @@ import type { ReportTarget } from "@/components/dashboards/ReportPickerDialog";
 import { useCreateInsight } from "@/hooks/useCreateInsight";
 import {
   NEW_CHART_SIZE,
-  placeNewTile,
+  buildAddTileCommands,
   startNewChartTab,
 } from "@/lib/reports/chart-tabs";
 import { api } from "@dashframe/convex-backend/api";
@@ -140,14 +140,11 @@ export function useOpenChartInReport() {
                         name: NEW_REPORT_NAME,
                       }),
                     ]),
-                cmd("AddDashboardItem", {
-                  dashboardId: reportId as UUID,
-                  item: {
-                    id: crypto.randomUUID() as UUID,
-                    type: "visualization",
-                    visualizationId: visualizationId as UUID,
-                    ...placeNewTile(existing?.items ?? [], NEW_CHART_SIZE),
-                  },
+                ...buildAddTileCommands(reportId, existing?.items ?? [], {
+                  id: crypto.randomUUID() as UUID,
+                  type: "visualization",
+                  visualizationId: visualizationId as UUID,
+                  ...NEW_CHART_SIZE,
                 }),
               ],
             });

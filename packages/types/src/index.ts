@@ -173,7 +173,6 @@ export type {
   DashboardItemType,
   InsightFilterOverride,
 } from "./dashboards";
-export { compactTiles } from "./dashboards";
 
 // =============================================================================
 // Column Analysis Types
