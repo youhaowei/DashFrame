@@ -230,7 +230,7 @@ function artifactItems(
           chartCount === undefined
             ? undefined
             : plural(chartCount, "chart", "charts"),
-        keywords: ["report"],
+        keywords: ["dashboard", "report"],
         target: { kind: "report" as const, reportId: report.id },
       },
       recency: recencyOf(report),
