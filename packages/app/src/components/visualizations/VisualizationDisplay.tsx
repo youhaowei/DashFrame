@@ -378,6 +378,15 @@ function useChartFrame(
   return tableTile ? { ...frame, isReady: true, error: undefined } : frame;
 }
 
+/** A page has its own Chart/Table switch to flip; a tile has none. */
+function tableAction(
+  reportId: string | undefined,
+  flipSwitch: () => void,
+  showInTile: () => void,
+) {
+  return reportId === undefined ? flipSwitch : showInTile;
+}
+
 function reportView(reportId: string | undefined, tileView: string) {
   return reportId === undefined ? undefined : tileView;
 }
@@ -796,6 +805,11 @@ function VisualizationDisplayContent({
   });
 
   const plainTable = tableTile || readerTable;
+  const showTable = tableAction(
+    reportId,
+    () => setActiveTab("table"),
+    () => choose({ table: true }),
+  );
   const view = displayedView(readerTable, savedView ?? activeTab);
   const { attachChartBox, onMinimumHeight } = useEmbedChartHeight();
   // Check if there's enough space to show both views
@@ -957,7 +971,7 @@ function VisualizationDisplayContent({
             density={density}
             shown={{ ...activeViz, encoding: chartStorageEncoding }}
             onRestyle={(restyle) => choose({ restyle })}
-            onShowTable={() => choose({ table: true })}
+            onShowTable={showTable}
             onMinimumHeight={onMinimumHeight}
             detailRowsOnly={detailRowsOnly}
             tableName={tableName}
@@ -1006,7 +1020,7 @@ function VisualizationDisplayContent({
               density={density}
               shown={{ ...activeViz, encoding: chartStorageEncoding }}
               onRestyle={(restyle) => choose({ restyle })}
-              onShowTable={() => choose({ table: true })}
+              onShowTable={showTable}
               detailRowsOnly={detailRowsOnly}
               tableName={tableName}
               visualizationType={activeViz.visualizationType}

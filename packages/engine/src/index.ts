@@ -132,6 +132,7 @@ export { applyDateTransformToSql } from "./sql";
 
 export {
   buildChartPresentation,
+  canGroupDates,
   pivotColor,
   DATE_GRAINS,
   measureChartDensity,

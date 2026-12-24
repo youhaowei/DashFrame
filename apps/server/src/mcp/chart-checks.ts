@@ -4,6 +4,7 @@
  */
 import {
   buildChartPresentation,
+  canGroupDates,
   fieldIdToColumnAlias,
   metricIdToColumnAlias,
   pivotColor,
@@ -101,18 +102,7 @@ async function checkChart(
     scope,
   )) as Insight | null;
   if (!insight) return undefined;
-  // Dashboards split the chart by a pivot, which adds marks.
-  const encoding: VisualizationEncoding = {
-    ...chart.encoding,
-    color:
-      chart.encoding.color ??
-      pivotColor(
-        chart.encoding,
-        insight,
-        insight.selectedFields,
-        chart.visualizationType,
-      ),
-  };
+  const encoding = dashboardEncoding(chart.encoding, insight, chart);
 
   const presentation = buildChartPresentation(
     insight,
@@ -151,19 +141,42 @@ async function checkChart(
     { principal: scope.principal, signal: scope.signal },
   )) as ChartDensity | undefined;
   if (!density) return undefined;
-  const { mark, count, limit, dates } = density;
+  const { mark, count, limit } = density;
+  const dates = usableDates(encoding, chart, density);
   if (!density.tooDense)
     return { visualizationId: id, status: "ready", mark, count, limit };
   return {
     visualizationId: id,
     status: "too_dense",
     code: "CHART_TOO_DENSE",
-    message: denseMessage(chart, density),
+    message: denseMessage(chart, { ...density, dates }),
     mark,
     count,
     limit,
     ...(dates ? { dates } : {}),
   };
+}
+
+/** Date groupings are offered only where the chart can take one. */
+function usableDates(
+  encoding: VisualizationEncoding,
+  { visualizationType }: Visualization,
+  { dates }: ChartDensity,
+): ChartDensity["dates"] {
+  const axis = visualizationType === "barX" ? "y" : "x";
+  return canGroupDates(encoding, axis) ? dates : undefined;
+}
+
+/** Dashboards split a chart without a color by a pivot, which adds marks. */
+function dashboardEncoding(
+  encoding: VisualizationEncoding,
+  insight: Insight,
+  { visualizationType }: Visualization,
+): VisualizationEncoding {
+  const color =
+    encoding.color ??
+    pivotColor(encoding, insight, insight.selectedFields, visualizationType);
+  return { ...encoding, color };
 }
 
 function axisInput(

@@ -1,7 +1,10 @@
-import { DATE_GRAINS, type ChartDensity } from "@dashframe/engine";
+import {
+  canGroupDates,
+  DATE_GRAINS,
+  type ChartDensity,
+} from "@dashframe/engine";
 import {
   CHART_TYPE_METADATA,
-  parseEncoding,
   type TemporalAggregation,
   type Visualization,
   type VisualizationEncoding,
@@ -88,15 +91,6 @@ function groupingChoices(
     }));
 }
 
-// Only a metric can be recalculated per period, and a field carries one date
-// grouping per chart, so it can't also be the color.
-function canGroup(encoding: VisualizationEncoding, axis: Axis): boolean {
-  return (
-    parseEncoding(encoding[axis === "x" ? "y" : "x"])?.type === "metric" &&
-    encoding.color !== encoding[axis]
-  );
-}
-
 /**
  * The changes that make a chart with too many marks readable. `chart` is what
  * is on screen. Pass `saved` where a choice is written to the saved chart: a
@@ -118,7 +112,8 @@ export function denseChartChoices(
   const { encoding = {} } = chart;
   const field = encoding[axis] ?? "";
   const counts =
-    saved[axis] === field && [encoding, saved].every((e) => canGroup(e, axis))
+    saved[axis] === field &&
+    [encoding, saved].every((e) => canGroupDates(e, axis))
       ? density.dates?.counts
       : undefined;
   const choices = counts

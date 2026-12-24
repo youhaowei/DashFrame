@@ -42,6 +42,21 @@ export function pivotColor(
   return pivot ? fieldEncoding(pivot) : undefined;
 }
 
+/**
+ * Whether the dates on an axis can be grouped by period. Only a metric can be
+ * recalculated per period, and a field carries one date grouping per chart, so
+ * it can't also be the color.
+ */
+export function canGroupDates(
+  encoding: VisualizationEncoding,
+  axis: "x" | "y",
+): boolean {
+  return (
+    parseEncoding(encoding[axis === "x" ? "y" : "x"])?.type === "metric" &&
+    encoding.color !== encoding[axis]
+  );
+}
+
 /** Ask the host to recompute measures at the dimensions actually drawn by a chart. */
 export function buildChartPresentation(
   insight: Insight | null | undefined,

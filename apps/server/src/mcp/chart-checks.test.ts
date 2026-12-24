@@ -33,25 +33,26 @@ const readable = {
   },
   fetchData: { status: "ready", dataFrameId: "frame" },
 };
+const denseDates = {
+  mark: "bar",
+  count: 6672,
+  limit: 100,
+  tooDense: true,
+  x: "date",
+  y: "number",
+  dates: {
+    from: "2024-01-01",
+    to: "2024-10-04",
+    counts: { day: 278, week: 40, month: 10, year: 1 },
+  },
+};
 const scope = { principal: {}, draftId: "draft" };
 
 it("gives the agent the counts it needs to choose a fix", async () => {
   const [check] = await checkDraftedCharts(
     appWith({
       ...readable,
-      measureFrameDensity: {
-        mark: "bar",
-        count: 6672,
-        limit: 100,
-        tooDense: true,
-        x: "date",
-        y: "number",
-        dates: {
-          from: "2024-01-01",
-          to: "2024-10-04",
-          counts: { day: 278, week: 40, month: 10, year: 1 },
-        },
-      },
+      measureFrameDensity: denseDates,
     }),
     scope,
     ["chart"],
@@ -109,4 +110,22 @@ it("counts the marks a pivot adds on a dashboard", async () => {
   expect(fetchData).toHaveBeenCalledWith(
     expect.objectContaining({ presentation: { dimensions: [FIELD, PIVOT] } }),
   );
+});
+
+it("offers no date grouping where the chart can't take one", async () => {
+  const [check] = await checkDraftedCharts(
+    appWith({
+      ...readable,
+      getVisualization: {
+        ...chart,
+        encoding: { ...chart.encoding, color: chart.encoding.x },
+      },
+      measureFrameDensity: denseDates,
+    }),
+    scope,
+    ["chart"],
+  );
+  expect(check).toMatchObject({ status: "too_dense" });
+  expect(check?.dates).toBeUndefined();
+  expect(check?.message).not.toContain("yearWeek");
 });
