@@ -2659,7 +2659,11 @@ function eligibleTopNSource(
   return `(SELECT "__eligible_source".* FROM (SELECT * FROM ${fromClause} ${whereClause}) AS "__eligible_source" WHERE EXISTS (SELECT 1 FROM (${eligible}) AS "__eligible_groups" WHERE ${matches.join(" AND ")})) AS "__eligible_rank_source"`;
 }
 
-function singleFilterValue({ operator, value }: InsightFilter): unknown {
+function singleFilterValue({
+  operator,
+  value: operand,
+}: InsightFilter): unknown {
+  const value = literalOperand(operand);
   if (operator === "eq") return value;
   if (operator !== "in") return undefined;
   if (!Array.isArray(value)) return value;

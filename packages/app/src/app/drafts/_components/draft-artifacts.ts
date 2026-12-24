@@ -19,6 +19,8 @@ export interface ArtifactSet {
 /** What a draft changes, as saved now and as it will be once published. */
 export interface DraftArtifacts {
   isLoading: boolean;
+  /** A list failed to load, so an artifact missing here may still exist. */
+  isError: boolean;
   before: ArtifactSet;
   after: ArtifactSet;
 }
@@ -49,6 +51,9 @@ function useArtifactSet(args: { draftId?: string } | "skip") {
     isLoading: [insights, charts, tables].some(
       ({ status }) => status === "pending",
     ),
+    isError: [insights, charts, tables].some(
+      ({ status }) => status === "error",
+    ),
   };
 }
 
@@ -57,6 +62,7 @@ export function useDraftArtifacts(draftId: string | null): DraftArtifacts {
   const drafted = useArtifactSet(draftId ? { draftId } : "skip");
   return {
     isLoading: saved.isLoading || drafted.isLoading,
+    isError: saved.isError || drafted.isError,
     before: saved.set,
     after: drafted.set,
   };

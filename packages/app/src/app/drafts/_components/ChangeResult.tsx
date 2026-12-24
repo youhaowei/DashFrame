@@ -7,7 +7,7 @@ import type {
   PreviewDirectNode,
   Visualization,
 } from "@dashframe/types";
-import { cn } from "@wystack/ui-react";
+import { Button, cn } from "@wystack/ui-react";
 import type { ReactNode } from "react";
 import {
   draftChangesSource,
@@ -56,8 +56,7 @@ export function ChangeResult({
       {node.kind === "dashboard" ? (
         <Notes node={node} />
       ) : (
-        seen &&
-        !artifacts.isLoading && (
+        seen && (
           <ComputedResult change={change} diff={diff} artifacts={artifacts} />
         )
       )}
@@ -70,6 +69,23 @@ function ComputedResult({
   diff,
   artifacts,
 }: Parameters<typeof ChangeResult>[0]) {
+  // With a list missing, a chart the draft keeps would look deleted.
+  if (artifacts.isError)
+    return (
+      <p
+        role="alert"
+        className="flex items-center gap-2 text-xs text-neutral-fg-subtle"
+      >
+        Couldn&apos;t load this result.
+        <Button
+          variant="ghost"
+          size="sm"
+          label="Try again"
+          onClick={() => globalThis.location.reload()}
+        />
+      </p>
+    );
+  if (artifacts.isLoading) return null;
   const deleted = node.proposedDefinition.deleted === true;
   if (node.kind === "visualization")
     return (

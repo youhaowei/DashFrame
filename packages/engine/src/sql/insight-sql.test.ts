@@ -279,6 +279,14 @@ describe("buildInsightSQL — measure aggregation contracts", () => {
     expect(
       rank({ field: "channel", operator: "eq", value: "Search" }),
     ).toContain("ORDER BY SUM(");
+    // Agents store a literal as { kind: "value", v }.
+    expect(
+      rank({
+        field: "channel",
+        operator: "eq",
+        value: { kind: "value", v: "Search" },
+      }),
+    ).toContain("ORDER BY SUM(");
     expect(
       rank({ field: regionAlias, operator: "in", value: ["Search"] }),
     ).toContain("ORDER BY SUM(");
