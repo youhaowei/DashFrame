@@ -14,6 +14,10 @@
     "./read/floor": {
       "bun": "./src/read/floor.ts",
       "default": "./src/read/floor.ts"
+    },
+    "./shared-tools": {
+      "bun": "./src/shared-tools/index.ts",
+      "default": "./src/shared-tools/index.ts"
     }
   },
   "engines": {
@@ -28,6 +32,7 @@
     "check": "bun run typecheck && bun run lint && bun run test"
   },
   "dependencies": {
+    "@dashframe/engine": "workspace:*",
     "@dashframe/types": "workspace:*",
     "@earendil-works/pi-agent-core": "0.79.6",
     "typebox": "1.1.38"

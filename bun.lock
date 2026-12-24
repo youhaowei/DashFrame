@@ -481,6 +481,7 @@
       "name": "@dashframe/assistant",
       "version": "0.1.0",
       "dependencies": {
+        "@dashframe/engine": "workspace:*",
         "@dashframe/types": "workspace:*",
         "@earendil-works/pi-agent-core": "0.79.6",
         "typebox": "1.1.38",

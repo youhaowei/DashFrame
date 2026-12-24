@@ -1,0 +1,21 @@
+import type { SharedTool } from "./contract.js";
+import { PROPOSE_CHANGE_TOOLS } from "./propose-change-tools.js";
+import { PROPOSE_TOOLS } from "./propose-tools.js";
+import { READ_TOOLS } from "./read-tools.js";
+
+export type {
+  JsonSchema,
+  ProjectLists,
+  RowPage,
+  SharedTool,
+  SharedToolPort,
+  StagedDraft,
+} from "./contract.js";
+export { inputRecord, stringValue } from "./input.js";
+
+/** Add a tool here and MCP, the command line and WebMCP all offer it. */
+export const SHARED_TOOLS: readonly SharedTool[] = [
+  ...READ_TOOLS,
+  ...PROPOSE_TOOLS,
+  ...PROPOSE_CHANGE_TOOLS,
+];
