@@ -5,7 +5,9 @@ import type { FetchDataResult, VirtualTableProps } from "@dashframe/ui";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { ReportDataTable, TileResultTable } from "./ReportDataTable";
 
-vi.mock("@dashframe/ui", () => ({
+vi.mock("@dashframe/ui", async (original) => ({
+  formatDateValue: (await original<typeof import("@dashframe/ui")>())
+    .formatDateValue,
   VirtualTable: function TestTable({
     rows,
     onFetchData,
@@ -75,19 +77,21 @@ const insight: Insight = {
 };
 describe("ReportDataTable", () => {
   it("pages formatted detail tiles beyond the pivot limit and preserves measure formatting", async () => {
-    const fetchData = vi
-      .fn()
-      .mockResolvedValue({ rows: [{ metric_rate: 0.25 }], totalCount: 250001 });
+    const fetchData = vi.fn().mockResolvedValue({
+      rows: [{ field_day: Date.UTC(2024, 7, 15), metric_rate: 0.25 }],
+      totalCount: 250001,
+    });
     render(
       <TileResultTable
         insight={{ ...insight, reporting: undefined }}
         totalCount={250001}
         fetchData={fetchData}
         columnDisplayNames={{ metric_rate: "Conversion" }}
-        columns={[{ name: "metric_rate" }]}
+        columns={[{ name: "field_day", type: "date" }, { name: "metric_rate" }]}
       />,
     );
     expect(await screen.findByText("25.0%")).toBeTruthy();
+    expect(screen.getByText("Aug 15, 2024")).toBeTruthy();
     expect(fetchData).toHaveBeenCalledTimes(1);
     expect(fetchData).toHaveBeenCalledWith({ offset: 0, limit: 100 });
   });

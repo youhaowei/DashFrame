@@ -127,7 +127,11 @@ export type {
   VisualizationType,
 } from "./visualizations";
 
-export { CHART_TYPE_METADATA, chartTypeDraws } from "./visualizations";
+export {
+  CHART_MARK_LIMITS,
+  CHART_TYPE_METADATA,
+  chartTypeDraws,
+} from "./visualizations";
 
 // =============================================================================
 // Encoding Helpers

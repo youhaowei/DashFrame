@@ -214,6 +214,7 @@ function channelValueProblem(
 const AXIS_TYPES = new Set(["quantitative", "nominal", "ordinal", "temporal"]);
 const TEMPORAL_AGGREGATIONS = new Set([
   "none",
+  "yearMonthDay",
   "yearWeek",
   "yearMonth",
   "year",
@@ -229,7 +230,7 @@ const CATEGORICAL_DATE_GROUPS = new Set(["monthName", "dayOfWeek", "quarter"]);
  * defect, same gate.
  */
 function transformProblem(key: string, value: unknown): string | undefined {
-  const shape = `{ type: "date", transform: { kind: "temporal", aggregation: "none"|"yearWeek"|"yearMonth"|"year" } | { kind: "categorical", groupBy: "monthName"|"dayOfWeek"|"quarter" } }`;
+  const shape = `{ type: "date", transform: { kind: "temporal", aggregation: "none"|"yearMonthDay"|"yearWeek"|"yearMonth"|"year" } | { kind: "categorical", groupBy: "monthName"|"dayOfWeek"|"quarter" } }`;
   const reject = () =>
     `encoding.${key} must be ${shape} — received ${describeValue(value)}`;
 
@@ -403,13 +404,19 @@ function describeValue(value: unknown): string {
  * Uses DuckDB's `date_trunc()` function to group dates.
  *
  * - `none`: No aggregation, use raw timestamps
+ * - `yearMonthDay`: Group by day (date_trunc('day', col))
  * - `yearWeek`: Group by week (date_trunc('week', col))
  * - `yearMonth`: Group by month (date_trunc('month', col))
  * - `year`: Group by year (date_trunc('year', col))
  *
  * Output is still a timestamp, so x-axis remains temporal (continuous time flow).
  */
-export type TemporalAggregation = "none" | "yearWeek" | "yearMonth" | "year";
+export type TemporalAggregation =
+  | "none"
+  | "yearMonthDay"
+  | "yearWeek"
+  | "yearMonth"
+  | "year";
 
 /**
  * Categorical date grouping - extracts period names for seasonal analysis.

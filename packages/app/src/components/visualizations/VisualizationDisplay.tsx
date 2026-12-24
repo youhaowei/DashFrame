@@ -30,19 +30,34 @@ import {
   resolveDashboardRuntime,
 } from "@/lib/insights/dashboard-runtime";
 import { api } from "@dashframe/convex-backend/api";
-import { getMetricDisplayLabel, reportMeasureFormats } from "@dashframe/engine";
+import {
+  DATE_GRAINS,
+  getMetricDisplayLabel,
+  reportMeasureFormats,
+} from "@dashframe/engine";
 import type {
   ChartEncoding,
   DashboardItemOverrides,
   Insight,
   InsightRuntimeInput,
   Visualization,
+  VisualizationEncoding,
 } from "@dashframe/types";
-import { parseEncoding } from "@dashframe/types";
+import { CHART_TYPE_METADATA, parseEncoding } from "@dashframe/types";
 import { VirtualTable, type VirtualTableColumnConfig } from "@dashframe/ui";
-import { Chart, useVisualization } from "@dashframe/visualization";
+import {
+  Chart,
+  useChartDensity,
+  useVisualization,
+} from "@dashframe/visualization";
 
-import { ErrorState, Spinner, Surface, Toggle } from "@wystack/ui-react";
+import {
+  Button,
+  ErrorState,
+  Spinner,
+  Surface,
+  Toggle,
+} from "@wystack/ui-react";
 import {
   ChartIcon,
   DatabaseIcon,
@@ -58,7 +73,13 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
 } from "react";
+import {
+  groupAxis,
+  type ChartRestyle,
+} from "@/lib/visualizations/dense-chart-choices";
+import { DenseChartNotice } from "./DenseChartNotice";
 import { EngineUnavailableState } from "./EngineUnavailableState";
 import {
   chartedRowCount,
@@ -189,6 +210,84 @@ function useViewerRuntime(visualizationId?: string) {
   return { runtime, onChange };
 }
 
+/**
+ * What a reader picked on the "too many marks" notice. It lasts for this visit
+ * and never edits the saved chart; an edit to that chart clears it.
+ */
+type ReaderChoice = { restyle: ChartRestyle } | { table: true };
+
+function useReaderChoice(saved: Visualization | null) {
+  const [state, setState] = useState<{
+    saved: Visualization | null;
+    choice?: ReaderChoice;
+  }>({ saved });
+  const choice =
+    state.saved?.id === saved?.id && state.saved?.updatedAt === saved?.updatedAt
+      ? state.choice
+      : undefined;
+  const restyle = choice && "restyle" in choice ? choice.restyle : undefined;
+  const visualizationType = restyle?.visualizationType;
+  const activeViz = useMemo(
+    () =>
+      saved && visualizationType ? { ...saved, visualizationType } : saved,
+    [saved, visualizationType],
+  );
+  return {
+    activeViz,
+    // Applied to the encoding on screen, after a viewer's own field choices.
+    grouping: restyle?.grouping,
+    choice,
+    readerTable: Boolean(choice && "table" in choice),
+    choose: (next: ReaderChoice | undefined) =>
+      setState({ saved, choice: next }),
+  };
+}
+
+function displayedView<View extends string>(readerTable: boolean, view: View) {
+  return readerTable ? "table" : view;
+}
+
+function readerChoiceLabel(
+  choice: ReaderChoice,
+  encoding: VisualizationEncoding,
+): string {
+  if ("table" in choice) return "Showing as table";
+  const { visualizationType, grouping } = choice.restyle;
+  const grain =
+    grouping && encoding[grouping.axis] === grouping.field
+      ? DATE_GRAINS.find(
+          ({ aggregation }) => aggregation === grouping.aggregation,
+        )?.grain
+      : undefined;
+  return [
+    visualizationType &&
+      `Showing as ${CHART_TYPE_METADATA[visualizationType].displayName.toLowerCase()}`,
+    grain && `${visualizationType ? "g" : "G"}rouped by ${grain}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+/** Says how the chart differs from the saved one, with the way back. */
+function ReaderChoiceBar({
+  choice,
+  encoding,
+  onReset,
+}: {
+  choice: ReaderChoice | undefined;
+  encoding: VisualizationEncoding;
+  onReset: () => void;
+}) {
+  const label = choice && readerChoiceLabel(choice, encoding);
+  if (!label) return null;
+  return (
+    <div className="flex shrink-0 items-center gap-2 px-5 text-xs text-neutral-fg-subtle">
+      <span>{label}</span>
+      <Button label="Reset" variant="ghost" size="sm" onClick={onReset} />
+    </div>
+  );
+}
+
 function MissingSavedViewState() {
   return (
     <div className="flex h-full w-full items-center justify-center px-6">
@@ -279,6 +378,15 @@ function useChartFrame(
   return tableTile ? { ...frame, isReady: true, error: undefined } : frame;
 }
 
+/** A page has its own Chart/Table switch to flip; a tile has none. */
+function tableAction(
+  reportId: string | undefined,
+  flipSwitch: () => void,
+  showInTile: () => void,
+) {
+  return reportId === undefined ? flipSwitch : showInTile;
+}
+
 function reportView(reportId: string | undefined, tileView: string) {
   return reportId === undefined ? undefined : tileView;
 }
@@ -353,10 +461,12 @@ function VisualizationDisplayContent({
   );
 
   // Get the visualization
-  const activeViz = useMemo((): Visualization | null => {
+  const savedViz = useMemo((): Visualization | null => {
     if (!visualizationId) return null;
     return visualizations.find((v) => v.id === visualizationId) ?? null;
   }, [visualizationId, visualizations]);
+  const { activeViz, grouping, choice, readerTable, choose } =
+    useReaderChoice(savedViz);
 
   // Get insight for the visualization
   const insight = useMemo(() => {
@@ -430,15 +540,18 @@ function VisualizationDisplayContent({
   const chartStorageEncoding = useMemo(
     () =>
       activeViz && insight
-        ? reportEncoding(
-            activeViz.encoding ?? {},
-            insight,
-            effectiveRuntime,
-            instanceAwareFields,
-            activeViz.visualizationType,
+        ? groupAxis(
+            reportEncoding(
+              activeViz.encoding ?? {},
+              insight,
+              effectiveRuntime,
+              instanceAwareFields,
+              activeViz.visualizationType,
+            ),
+            grouping,
           )
         : {},
-    [activeViz, insight, effectiveRuntime, instanceAwareFields],
+    [activeViz, insight, effectiveRuntime, instanceAwareFields, grouping],
   );
   const chartPresentation = useMemo(
     () =>
@@ -673,18 +786,31 @@ function VisualizationDisplayContent({
     displayInsight.selectedFields.length &&
     displayInsight.metrics.length,
   );
+  const { isChecking, density } = useChartDensity({
+    tableName,
+    visualizationType: activeViz?.visualizationType,
+    encoding: resolvedEncoding,
+    detailRowsOnly,
+  });
   const tileSource = tileSourceLabel(insight, insights, dataTables);
   const chartRows = chartedRowCount({
     isReady: isInsightViewReady,
     error: insightViewError,
     totalCount: chartFrameCount,
     detailRowsOnly,
+    tooDense: density?.tooDense,
     hasRequiredEncoding: Boolean(
       tableName && resolvedEncoding.x && resolvedEncoding.y,
     ),
   });
 
-  const view = savedView ?? activeTab;
+  const plainTable = tableTile || readerTable;
+  const showTable = tableAction(
+    reportId,
+    () => setActiveTab("table"),
+    () => choose({ table: true }),
+  );
+  const view = displayedView(readerTable, savedView ?? activeTab);
   const { attachChartBox, onMinimumHeight } = useEmbedChartHeight();
   // Check if there's enough space to show both views
   const canShowBoth = visibleRows >= MIN_VISIBLE_ROWS_FOR_BOTH;
@@ -825,6 +951,12 @@ function VisualizationDisplayContent({
         />
       </div>
 
+      <ReaderChoiceBar
+        choice={choice}
+        encoding={chartStorageEncoding}
+        onReset={() => choose(undefined)}
+      />
+
       {view === "chart" && tableName && (
         <div
           ref={attachChartBox}
@@ -834,7 +966,12 @@ function VisualizationDisplayContent({
               : "min-h-0 flex-1 overflow-hidden px-3"
           }
         >
-          <Chart
+          <ReadableChart
+            isChecking={isChecking}
+            density={density}
+            shown={{ ...activeViz, encoding: chartStorageEncoding }}
+            onRestyle={(restyle) => choose({ restyle })}
+            onShowTable={showTable}
             onMinimumHeight={onMinimumHeight}
             detailRowsOnly={detailRowsOnly}
             tableName={tableName}
@@ -847,33 +984,17 @@ function VisualizationDisplayContent({
         </div>
       )}
 
-      {tableTile && (
-        <div className="mt-3 flex flex-auto flex-col px-4">
-          <TileResultTable
-            insight={displayInsight}
-            fetchData={fetchData}
-            totalCount={totalCount}
-            columns={columns}
-            columnDisplayNames={columnDisplayNames}
-          />
-        </div>
-      )}
-      {view === "table" && !tableTile && (
-        <div className="mt-3 flex min-h-0 flex-1 flex-col px-4">
-          <Surface
-            elevation="inset"
-            className="flex min-h-0 flex-1 flex-col p-4"
-          >
-            <SavedResultTable
-              insight={displayInsight}
-              fetchData={fetchData}
-              totalCount={totalCount}
-              columns={columns}
-              columnDisplayNames={columnDisplayNames}
-              columnConfigs={columnConfigs}
-            />
-          </Surface>
-        </div>
+      {view === "table" && (
+        <TableOnly
+          growsWithRows={tableTile}
+          framed={!plainTable}
+          insight={displayInsight}
+          fetchData={fetchData}
+          totalCount={totalCount}
+          columns={columns}
+          columnDisplayNames={columnDisplayNames}
+          columnConfigs={columnConfigs}
+        />
       )}
 
       {reportId !== undefined && (
@@ -881,7 +1002,7 @@ function VisualizationDisplayContent({
           sourceName={tileSource}
           chartRows={chartRows}
           totalCount={totalCount}
-          tableTile={tableTile}
+          tableTile={plainTable}
           provenance={tileProvenance(
             activeViz.name,
             insight?.name,
@@ -894,7 +1015,12 @@ function VisualizationDisplayContent({
         <div className="mt-3 flex min-h-0 flex-1 flex-col overflow-hidden">
           {/* Chart takes 60% of space */}
           <div className="h-[60%] min-h-[200px] overflow-hidden px-4 pb-4">
-            <Chart
+            <ReadableChart
+              isChecking={isChecking}
+              density={density}
+              shown={{ ...activeViz, encoding: chartStorageEncoding }}
+              onRestyle={(restyle) => choose({ restyle })}
+              onShowTable={showTable}
               detailRowsOnly={detailRowsOnly}
               tableName={tableName}
               visualizationType={activeViz.visualizationType}
@@ -924,6 +1050,61 @@ function VisualizationDisplayContent({
       )}
     </div>
   );
+}
+
+/**
+ * The result with no chart beside it. A table tile grows with its rows; every
+ * other table fills the space the chart had.
+ */
+function TableOnly({
+  growsWithRows,
+  framed,
+  columnConfigs,
+  ...table
+}: ComponentProps<typeof SavedResultTable> & {
+  growsWithRows: boolean;
+  framed: boolean;
+}) {
+  return (
+    <div
+      className={`mt-3 flex flex-col px-4 ${growsWithRows ? "flex-auto" : "min-h-0 flex-1"}`}
+    >
+      {framed ? (
+        <Surface elevation="inset" className="flex min-h-0 flex-1 flex-col p-4">
+          <SavedResultTable {...table} columnConfigs={columnConfigs} />
+        </Surface>
+      ) : (
+        <TileResultTable {...table} />
+      )}
+    </div>
+  );
+}
+
+/** The chart, or why it isn't drawn and what the reader can do about it. */
+function ReadableChart({
+  isChecking,
+  density,
+  shown,
+  onRestyle,
+  onShowTable,
+  ...chart
+}: ComponentProps<typeof Chart> &
+  ReturnType<typeof useChartDensity> & {
+    shown: Visualization;
+    onRestyle: (restyle: ChartRestyle) => void;
+    onShowTable: () => void;
+  }) {
+  if (isChecking) return <div aria-busy="true" className="h-full w-full" />;
+  if (density?.tooDense)
+    return (
+      <DenseChartNotice
+        chart={shown}
+        density={density}
+        onRestyle={onRestyle}
+        onShowTable={onShowTable}
+      />
+    );
+  return <Chart {...chart} />;
 }
 
 /**

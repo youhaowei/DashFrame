@@ -1720,7 +1720,7 @@ function validatePresentation(
 function isValidPresentationTransform(transform: DateTransform): boolean {
   if (!transform) return false;
   if (transform.kind === "temporal")
-    return ["none", "year", "yearMonth", "yearWeek"].includes(
+    return ["none", "year", "yearMonth", "yearWeek", "yearMonthDay"].includes(
       transform.aggregation,
     );
   if (transform.kind === "categorical")
@@ -1739,6 +1739,7 @@ function transformDateExpression(
       year: "year",
       yearMonth: "month",
       yearWeek: "week",
+      yearMonthDay: "day",
     }[transform.aggregation];
     if (!grain) throw new Error("Invalid presentation date transform");
     return `DATE_TRUNC('${grain}', ${expression})`;

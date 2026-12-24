@@ -30,7 +30,7 @@ const requestSchema = z.object({
     .default([]),
 });
 
-function frameSchema(analysis: unknown, fieldIds: unknown) {
+export function frameSchema(analysis: unknown, fieldIds: unknown) {
   const ids = Array.isArray(fieldIds)
     ? fieldIds.filter((id): id is string => typeof id === "string")
     : [];
@@ -67,7 +67,7 @@ function frameSchema(analysis: unknown, fieldIds: unknown) {
   };
 }
 
-async function ensureRegistered(
+export async function ensureRegistered(
   ctx: HostContext,
   id: UUID,
   name: string,
@@ -80,7 +80,10 @@ async function ensureRegistered(
   await registerStoredFrame(storage, runtime, name, id);
 }
 
-async function frameIsOwned(ctx: HostContext, id: UUID): Promise<boolean> {
+export async function frameIsOwned(
+  ctx: HostContext,
+  id: UUID,
+): Promise<boolean> {
   const row = (await ctx.metadata.getDataFrame(id)) as
     | { id: UUID; storage: unknown }
     | undefined;
@@ -98,16 +101,16 @@ async function frameIsOwned(ctx: HostContext, id: UUID): Promise<boolean> {
  * the failure, so the answer reflects settled state instead of opening
  * another check-then-act window.
  *
- * Returns undefined when the frame is still owned and the fault is genuine.
+ * False when the frame is still owned and the fault is genuine.
  */
 async function revokedDuringRegistration(
   ctx: HostContext,
   id: UUID,
   name: string,
-) {
+): Promise<boolean> {
   const owned = await frameIsOwned(ctx, id);
   const exists = await ctx.dataFrameStorage!.exists(id);
-  if (owned && exists) return undefined;
+  if (owned && exists) return false;
   // Best-effort, like the sibling routes: drop any table an earlier request
   // registered under this name so a revoked frame keeps no rows in the engine.
   // Cleanup must not change the classification — a disposed runtime rejects
@@ -122,11 +125,38 @@ async function revokedDuringRegistration(
     // HostResourceCleanup owns the durable retry, retaining its record until
     // the drop succeeds.
   }
-  return {
-    status: "failed" as const,
-    code: "FRAME_NOT_FOUND",
-    message: "The requested DataFrame is unavailable.",
-  };
+  return true;
+}
+
+/**
+ * Loads a frame and reads it, but only for as long as the project owns it.
+ * Loading and reading both cross asynchronous boundaries where the frame can
+ * be revoked, so ownership is checked after each, and a revoked frame leaves
+ * no table behind. Undefined means the frame is gone.
+ */
+export async function readOwnedFrame<T>(
+  ctx: HostContext,
+  id: UUID,
+  read: (table: string) => Promise<T>,
+): Promise<{ value: T } | undefined> {
+  const name = frameTableName(id);
+  try {
+    await ensureRegistered(ctx, id, name);
+  } catch (error) {
+    if (await revokedDuringRegistration(ctx, id, name)) return undefined;
+    throw error;
+  }
+  if (!(await frameIsOwned(ctx, id))) {
+    await ctx.dataPlaneRuntime?.unregisterTable(name);
+    return undefined;
+  }
+  const value = await read(name);
+  // Never return what was read unless the project still owns the frame.
+  if (!(await frameIsOwned(ctx, id))) {
+    await ctx.dataPlaneRuntime?.unregisterTable(name);
+    return undefined;
+  }
+  return { value };
 }
 
 export async function queryDataFrame(
@@ -189,26 +219,7 @@ export async function queryDataFrame(
       message: "The requested sort field is not in this DataFrame schema.",
     };
   }
-  const name = frameTableName(row.id);
   try {
-    try {
-      await ensureRegistered(ctx, row.id, name);
-    } catch (error) {
-      const revoked = await revokedDuringRegistration(ctx, row.id, name);
-      if (revoked) return revoked;
-      throw error;
-    }
-    // Registration crosses an asynchronous storage/runtime boundary. The
-    // frame may be revoked while bytes are loading, so re-check project
-    // ownership before executing any SQL against the registered table.
-    if (!(await frameIsOwned(ctx, row.id))) {
-      await ctx.dataPlaneRuntime?.unregisterTable(name);
-      return {
-        status: "failed" as const,
-        code: "FRAME_NOT_FOUND",
-        message: "The requested DataFrame is unavailable.",
-      };
-    }
     const orderBy = parsed.data.sort.length
       ? ` ORDER BY ${parsed.data.sort
           .map(
@@ -217,26 +228,25 @@ export async function queryDataFrame(
           )
           .join(", ")}`
       : "";
-    const [pageArrow, countArrow] = await Promise.all([
-      ctx.dataPlaneRuntime!.queryArrow(
-        `SELECT * FROM ${quoteIdentifier(name)}${orderBy} LIMIT ? OFFSET ?`,
-        [parsed.data.limit, parsed.data.offset],
-      ),
-      ctx.dataPlaneRuntime!.queryArrow(
-        `SELECT COUNT(*) AS "count" FROM ${quoteIdentifier(name)}`,
-      ),
-    ]);
-    // A revocation can also race the DuckDB reads themselves. Never decode
-    // or return those bytes unless the project still owns the handle after
-    // both queries settle.
-    if (!(await frameIsOwned(ctx, row.id))) {
-      await ctx.dataPlaneRuntime?.unregisterTable(name);
+    const read = await readOwnedFrame(ctx, row.id, (name) =>
+      Promise.all([
+        ctx.dataPlaneRuntime!.queryArrow(
+          `SELECT * FROM ${quoteIdentifier(name)}${orderBy} LIMIT ? OFFSET ?`,
+          [parsed.data.limit, parsed.data.offset],
+        ),
+        ctx.dataPlaneRuntime!.queryArrow(
+          `SELECT COUNT(*) AS "count" FROM ${quoteIdentifier(name)}`,
+        ),
+      ]),
+    );
+    if (!read) {
       return {
         status: "failed" as const,
         code: "FRAME_NOT_FOUND",
         message: "The requested DataFrame is unavailable.",
       };
     }
+    const [pageArrow, countArrow] = read.value;
     const rows = arrowIpcToJsonRows(pageArrow);
     const count = arrowIpcToJsonRows(countArrow)[0]?.count;
     const totalCount =

@@ -1,3 +1,4 @@
+import { checkDraftedCharts, draftedChartIds } from "./chart-checks";
 import {
   COMMAND_GUIDE,
   createReadTools,
@@ -341,6 +342,41 @@ const draftBatchOutputSchema = Type.Object(
   {
     draftId: Type.String({ format: "uuid" }),
     commandCount: Type.Integer({ minimum: 1 }),
+    charts: Type.Optional(
+      Type.Array(
+        Type.Object(
+          {
+            visualizationId: Type.String(),
+            status: Type.Union([
+              Type.Literal("ready"),
+              Type.Literal("too_dense"),
+              Type.Literal("unchecked"),
+            ]),
+            code: Type.Optional(Type.Literal("CHART_TOO_DENSE")),
+            message: Type.Optional(Type.String()),
+            mark: Type.Optional(
+              Type.Union([Type.Literal("bar"), Type.Literal("point")]),
+            ),
+            count: Type.Optional(Type.Integer({ minimum: 0 })),
+            limit: Type.Optional(Type.Integer({ minimum: 1 })),
+            dates: Type.Optional(
+              Type.Object(
+                {
+                  from: Type.String(),
+                  to: Type.String(),
+                  counts: Type.Record(
+                    Type.String(),
+                    Type.Integer({ minimum: 0 }),
+                  ),
+                },
+                CLOSED_SCHEMA,
+              ),
+            ),
+          },
+          CLOSED_SCHEMA,
+        ),
+      ),
+    ),
   },
   CLOSED_SCHEMA,
 );
@@ -1145,6 +1181,10 @@ function draftBatchDescription(mode: McpMode): string {
     "as a new operation without the rejected operationId.",
     "If the outcome is unconfirmed, retry the unchanged batch with the returned",
     "operationId. It may already be saved; do not submit it as a new operation.",
+    "Each chart the batch creates or changes is counted against the published",
+    "data and listed in `charts`. too_dense means people see a notice instead of",
+    "the chart: use the counts given to pick a date grouping, chart type or",
+    "narrower insight. unchecked means its data could not be read yet.",
     ...continuity,
     "",
     "Each entry is { type, args } where `type` is a command NAME from the guide",
@@ -1570,16 +1610,34 @@ export function createMcpTools(
         mode === "stateful"
           ? await serializeStatefulAppend(performAppend)
           : await performAppend();
+      const chartIds = draftedChartIds(batch);
+      const charts = await checkDraftedCharts(
+        app,
+        { principal: context.principal, draftId: result.draftId },
+        chartIds,
+      );
+      const dense = charts.flatMap(({ code, message }) =>
+        code && message ? [`${code}: ${message}`] : [],
+      );
       return {
         content: [
           {
             type: "text" as const,
-            text: `Appended ${commands.length} command(s) to draft ${result.draftId}.`,
+            text: [
+              `Appended ${commands.length} command(s) to draft ${result.draftId}.`,
+              ...dense,
+              ...(dense.length
+                ? [
+                    "The draft is saved. Fix these charts with SetChartEncoding or SetChartType on the same draft; do not create them again.",
+                  ]
+                : []),
+            ].join("\n"),
           },
         ],
         details: {
           draftId: result.draftId,
           commandCount: commands.length,
+          ...(charts.length ? { charts } : {}),
         },
       };
     },

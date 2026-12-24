@@ -27,6 +27,19 @@ export {
 
 export { applyDateTransformToSql } from "./date-transforms";
 
+export {
+  DATE_GRAINS,
+  measureChartDensity,
+  type ChartDensity,
+  type ChartDensityInput,
+} from "./chart-density";
+
+export {
+  buildChartPresentation,
+  canGroupDates,
+  pivotColor,
+} from "./chart-presentation";
+
 export { frameTableName } from "./frame-table-name";
 
 export { quoteIdentifier, quoteLiteral } from "./quoting";

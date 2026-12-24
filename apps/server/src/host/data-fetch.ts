@@ -203,11 +203,17 @@ const runtimeSchema = z
     limit: z.number().int().positive().optional(),
   })
   .strict();
-const dateTransformSchema = z.discriminatedUnion("kind", [
+export const dateTransformSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("temporal"),
-      aggregation: z.enum(["none", "yearWeek", "yearMonth", "year"]),
+      aggregation: z.enum([
+        "none",
+        "yearMonthDay",
+        "yearWeek",
+        "yearMonth",
+        "year",
+      ]),
     })
     .strict(),
   z

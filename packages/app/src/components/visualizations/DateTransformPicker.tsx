@@ -24,6 +24,7 @@ const TEMPORAL_OPTIONS: Array<{
   description: string;
 }> = [
   { value: "none", label: "Raw dates", description: "No aggregation" },
+  { value: "yearMonthDay", label: "Daily", description: "Group by day" },
   { value: "yearWeek", label: "Weekly", description: "Group by week" },
   { value: "yearMonth", label: "Monthly", description: "Group by month" },
   { value: "year", label: "Yearly", description: "Group by year" },
@@ -61,7 +62,7 @@ interface DateTransformPickerProps {
  *
  * Provides two modes:
  * 1. **Time Series** (temporal aggregation): For continuous time charts
- *    - Options: Raw dates, Weekly, Monthly, Yearly
+ *    - Options: Raw dates, Daily, Weekly, Monthly, Yearly
  *    - Preserves time continuity on x-axis
  *
  * 2. **Seasonal Analysis** (categorical grouping): For comparing periods

@@ -130,6 +130,15 @@ export { applyDateTransformToSql } from "./sql";
 // SQL Quoting Utilities
 // ============================================================================
 
+export {
+  buildChartPresentation,
+  canGroupDates,
+  pivotColor,
+  DATE_GRAINS,
+  measureChartDensity,
+  type ChartDensity,
+  type ChartDensityInput,
+} from "./sql";
 export { frameTableName } from "./sql";
 
 export { quoteIdentifier, quoteLiteral } from "./sql";

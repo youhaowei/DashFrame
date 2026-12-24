@@ -6,6 +6,7 @@ import {
   reportEncoding,
   reportPivotColor,
   reportPresentation,
+  viewerChangedChart,
 } from "./report-runtime";
 const insight: Insight = {
   id: "report",
@@ -69,6 +70,16 @@ describe("report runtime presentation", () => {
       xTransform: encoding.xTransform,
     });
     expect(encoding.color).toBe("field:channel");
+  });
+  it("tells a viewer's own field choice from a pivot the author saved", () => {
+    const encoding: VisualizationEncoding = {
+      x: "field:date",
+      y: "metric:orders",
+    };
+    const changed = (dimensions: string[]) =>
+      viewerChangedChart(encoding, insight, { dimensions }, fields, "barY");
+    expect(changed(["date", "channel"])).toBe(false);
+    expect(changed(["country", "channel"])).toBe(true);
   });
   it("rebinds removed dimensions one-to-one by their saved positions", () => {
     const result = reportEncoding(

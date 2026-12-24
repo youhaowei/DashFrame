@@ -9,6 +9,7 @@ import {
 } from "@dashframe/engine";
 import type { ColumnType, DateGrain, Insight } from "@dashframe/types";
 import {
+  formatDateValue,
   VirtualTable,
   type FetchDataParams,
   type FetchDataResult,
@@ -88,6 +89,11 @@ function configureMeasure(
   }
 }
 
+/** Dates arrive as epoch milliseconds; the totals row holds "Total" instead. */
+function dateLabel(value: unknown): string {
+  return formatDateValue(value) ?? String(value ?? "—");
+}
+
 function tileColumns({
   insight,
   columns,
@@ -99,6 +105,7 @@ function tileColumns({
       id: name,
       label: columnDisplayNames[name] ?? name,
       align: type === "number" ? "right" : undefined,
+      format: type === "date" ? dateLabel : undefined,
     });
   }
   for (const [field, grain] of Object.entries(

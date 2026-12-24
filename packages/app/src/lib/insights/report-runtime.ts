@@ -1,3 +1,4 @@
+import { pivotColor } from "@dashframe/engine";
 import {
   chartTypeDraws,
   fieldEncoding,
@@ -195,31 +196,6 @@ function rebindRemovedMetric(
 }
 
 /**
- * Splits the chart by the first pivoted field when the chart leaves color
- * free, so the chart shows the same breakdown as the pivoted table.
- */
-function withPivotColor(
-  result: VisualizationEncoding,
-  insight: Insight,
-  runtime: InsightRuntimeInput | undefined,
-  chartType: VisualizationType,
-) {
-  // A chart that computes its own fill has no color to give the pivot.
-  if (result.color || !chartTypeDraws(chartType, "color")) return;
-  const selected = runtime?.dimensions ?? insight.selectedFields;
-  // A channel this chart type leaves out shows nothing, whatever it holds.
-  const drawn = new Set(
-    (["x", "y", "size"] as const)
-      .filter((channel) => chartTypeDraws(chartType, channel))
-      .map((channel) => parseEncoding(result[channel])?.id),
-  );
-  // Selected order, which is how the table nests its pivot columns.
-  const pivots = new Set(insight.reporting?.pivotFields);
-  const pivot = selected.find((id) => pivots.has(id) && !drawn.has(id));
-  if (pivot) result.color = fieldEncoding(pivot);
-}
-
-/**
  * The encoding a report chart draws for this run: removed fields rebound to
  * the viewer's replacement, and a pivot shown as color. Saved charts stay as
  * they are.
@@ -302,12 +278,34 @@ export function reportEncoding(
       );
     }
   }
-  withPivotColor(result, insight, runtime, chartType);
+  result.color ??= pivotColor(
+    result,
+    insight,
+    runtime?.dimensions ?? insight.selectedFields,
+    chartType,
+  );
   if (result.color !== encoding.color) {
     delete result.seriesColors;
     delete result.seriesOrder;
   }
   return result;
+}
+
+/**
+ * Whether a viewer's field choices put something else on the chart than its
+ * author saved. An edit made from what is on screen then doesn't fit the saved
+ * chart.
+ */
+export function viewerChangedChart(
+  ...[encoding, insight, runtime, fields, chartType]: Parameters<
+    typeof reportEncoding
+  >
+): boolean {
+  const shown = reportEncoding(encoding, insight, runtime, fields, chartType);
+  const saved = reportEncoding(encoding, insight, undefined, fields, chartType);
+  return (["x", "y", "color"] as const).some(
+    (channel) => shown[channel] !== saved[channel],
+  );
 }
 
 /** The field a saved chart takes its color from because of a pivot, if any. */

@@ -149,6 +149,11 @@ const DATE_TRUNC_PATTERN = /^date_trunc\([^)]+\)$/i;
  */
 const CATEGORICAL_DATE_PATTERN = /^(monthname|dayname|quarter)\([^)]+\)$/i;
 
+/** Whether an encoding value is a date transform DuckDB evaluates as written. */
+export function isDateExpression(value: string): boolean {
+  return DATE_TRUNC_PATTERN.test(value) || CATEGORICAL_DATE_PATTERN.test(value);
+}
+
 /**
  * AggregateNode type with distinct() method for count distinct support.
  */
@@ -986,6 +991,31 @@ export function monthTicks(
   return hasRoom ? times.map((time) => new Date(time)) : undefined;
 }
 
+/** Narrowest space a date label reads well in along a vertical axis. */
+const DATE_TICK_HEIGHT = 18;
+
+/**
+ * Ticks for bars along a date axis: evenly spaced bars, when there are more
+ * than have room for a label. Each bar is its own band, so Plot would label
+ * every one of them.
+ */
+export function barDateTicks(
+  values: unknown[] | undefined,
+  length: number,
+  labelSize: number,
+): Date[] | undefined {
+  if (!values || !isDateColumn(values)) return undefined;
+  const times = new Set(
+    values.flatMap((value) => (value instanceof Date ? [value.getTime()] : [])),
+  );
+  const step = Math.ceil((times.size * labelSize) / Math.max(length, 1));
+  if (step <= 1) return undefined;
+  return [...times]
+    .sort((a, b) => a - b)
+    .filter((_, index) => index % step === 0)
+    .map((time) => new Date(time));
+}
+
 /**
  * Set margins, tick rotation and a truncating tick format from the rows the
  * mark received. Returns the category ticks so the rendered labels that were
@@ -1010,6 +1040,19 @@ function applyDataAwareLayout(
     set("xTicks", monthTicks(dates, width - marginLeft));
   }
   if (type !== "barX" && type !== "barY") return undefined;
+  const dates = markColumn(instance, type, type === "barX" ? "y" : "x");
+  if (isDateColumn(dates)) {
+    if (type === "barX") {
+      const height = Number(instance.getAttribute("height")) || 400;
+      set("yTicks", barDateTicks(dates, height, DATE_TICK_HEIGHT));
+    } else {
+      const width = Number(instance.getAttribute("width")) || 640;
+      set("xTicks", barDateTicks(dates, width - marginLeft, MONTH_TICK_WIDTH));
+      // Plot puts the month or year on a second line under the first label.
+      set("marginBottom", BASE_MARGIN_BOTTOM + DATE_TICK_HEIGHT);
+    }
+    return undefined;
+  }
   return applyCategoryAxisLayout(
     instance,
     type,
@@ -1380,6 +1423,27 @@ function reportMarkSource(
   return api.from(tableName, { filterBy: selection });
 }
 
+/** Density charts fill by a count, so their color runs along one hue. */
+const DENSITY_TYPES: ReadonlySet<VisualizationType> = new Set([
+  "hexbin",
+  "heatmap",
+  "raster",
+]);
+
+/**
+ * From a tint of the page to the full series color, so more points always
+ * stand out more, in light and dark. Raster pixels need resolved colors, and
+ * more than two of them: vgplot paints a two-color range solid black.
+ */
+function densityRange(container: HTMLElement, accent: string): string[] {
+  const surface =
+    getComputedStyle(container).getPropertyValue("--neutral-bg").trim() ||
+    "white";
+  return [12, 56, 100].map((share) =>
+    colorToHex(`color-mix(in oklab, ${accent} ${share}%, ${surface})`),
+  );
+}
+
 function buildMark(
   api: VgplotAPI,
   type: VisualizationType,
@@ -1581,7 +1645,13 @@ export function createVgplotRenderer(api: VgplotAPI): ChartRenderer {
 
         const { color, seriesOrder, seriesColors } = config.encoding;
         const applyColorRange = (ascendingDomain?: unknown[]) => {
-          if (chartColors.length > 0) {
+          if (chartColors.length > 0 && DENSITY_TYPES.has(type)) {
+            plotOptions.push(
+              // Without this, three colors read as three unordered categories.
+              api.colorScale("linear"),
+              api.colorRange(densityRange(container, chartColors[0]!)),
+            );
+          } else if (chartColors.length > 0) {
             plotOptions.push(
               api.colorRange(
                 seriesRange(chartColors, seriesColors, ascendingDomain),

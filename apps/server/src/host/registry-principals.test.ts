@@ -18,6 +18,15 @@ const cases = {
     openToService:
       "API clients may read bounded pages of project-owned frames.",
   },
+  measureFrameDensity: {
+    input: {
+      dataFrameId: id,
+      visualizationType: "barY",
+      x: { column: "x" },
+      y: { column: "y" },
+    },
+    openToService: "Agents may count the marks a drafted chart would draw.",
+  },
   removeDataFrameEntry: { input: { id } },
   clearTableCachedData: { input: { tableId: id, expectedDataFrameId: id } },
   clearAllData: { input: {} },
