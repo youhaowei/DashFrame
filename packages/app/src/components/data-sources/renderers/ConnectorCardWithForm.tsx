@@ -6,6 +6,7 @@ import {
   runOAuthSetup,
   type PollToken,
 } from "@/lib/connector-oauth-setup";
+import { restFailureMessage } from "@dashframe/connector-rest/src/failures";
 import {
   isFileConnector,
   isRemoteApiConnector,
@@ -156,7 +157,9 @@ export function ConnectorCardWithForm({
     // resolver throws by design). execute() validates the form and returns the
     // credential values; the parent creates the DataSource (storing the key as a
     // vault SecretRef) and lists databases via the listNotionDatabases mutation.
-    const result = await execute((data) => onConnect(connector, data));
+    const result = await execute((data) => onConnect(connector, data), {
+      errorMessage: restFailureMessage,
+    });
     if (result === null) {
       onActivityChange?.(false);
     }

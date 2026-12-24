@@ -10,6 +10,8 @@ import {
 } from "@dashframe/connector-ga4";
 import { makeNotionConnector } from "@dashframe/connector-notion";
 import { makePostgresConnector } from "@dashframe/connector-postgres";
+import { makeRestConnector } from "@dashframe/connector-rest";
+import { requestPublic } from "@dashframe/connector-rest/src/public-request";
 import type { SecretResolver as BoundSecretResolver } from "@dashframe/engine";
 import { inspectArrowIpc } from "@dashframe/engine-server/arrow-data-path";
 import { CREDENTIAL_CLASS } from "@dashframe/server-core";
@@ -497,6 +499,39 @@ export const listBigQueryTables = hostOperation({
   },
 });
 
+export async function restConnectorFor(
+  ctx: HostContext,
+  dataSourceId: UUID,
+): Promise<ReturnType<typeof makeRestConnector>> {
+  const row = (await ctx.metadata.getDataSource(dataSourceId)) as
+    | DataSourceRow
+    | undefined;
+  if (!row) throw new Error(`DataSource ${dataSourceId} not found`);
+  if (row.kind !== "rest") {
+    throw new Error(`DataSource ${dataSourceId} is not a REST source`);
+  }
+  const { endpoint } = (row.config ?? {}) as { endpoint?: unknown };
+  return makeRestConnector(requestPublic, {
+    endpoint: typeof endpoint === "string" ? endpoint : "",
+  });
+}
+
+export const listRestTables = hostOperation({
+  input: z.object({ dataSourceId: z.string().uuid() }).strict(),
+  run: async (
+    ctx,
+    { dataSourceId },
+  ): Promise<{ id: string; title: string; description: string }[]> => {
+    const connector = await restConnectorFor(ctx, dataSourceId);
+    const lists = await connector.connect({ signal: ctx.requestSignal });
+    return lists.map(({ id, name, description }) => ({
+      id,
+      title: name,
+      description,
+    }));
+  },
+});
+
 export async function ga4ConnectorFor(
   ctx: HostContext,
   dataSourceId: UUID,
@@ -786,6 +821,11 @@ export const prepareRemoteDataTable = hostOperation({
       result = await (
         await bigQueryConnectorFor(ctx, source.id)
       ).query(table.table, table.id, pagination);
+    } else if (source.kind === "rest") {
+      // Its columns come from the records themselves, so it reads all of them.
+      result = await (
+        await restConnectorFor(ctx, source.id)
+      ).query(table.table, table.id, { signal: ctx.requestSignal });
     } else if (source.kind === "googleAnalytics") {
       const connector = await ga4ConnectorFor(ctx, source.id);
       result = await connector.query(table.table, table.id, pagination);

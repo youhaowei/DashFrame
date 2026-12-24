@@ -1,5 +1,6 @@
 /** Server-only Source Binding resolution for live data fetches. */
 import { GoogleAuthorizationError } from "@dashframe/connector-ga4";
+import { isRestFailure } from "@dashframe/connector-rest/src/failures";
 import {
   CONNECTOR_SIGN_IN_EXPIRED,
   MAX_LOCAL_ARROW_BYTES,
@@ -14,6 +15,7 @@ import {
   ga4ConnectorFor,
   notionConnectorFor,
   postgresConnectorFor,
+  restConnectorFor,
 } from "../connectors";
 
 import { DEFAULT_TRANSFER_LIMITS } from "./transfer";
@@ -107,6 +109,8 @@ type QueryConnector = {
       pagination?: { offset: number; limit: number };
       maxBytes?: number;
       maxRows?: number;
+      /** Columns saved at import, for sources that declare none of their own. */
+      fields?: readonly Field[];
       signal?: AbortSignal;
     },
   ) => Promise<{
@@ -222,7 +226,7 @@ async function fetchPagedRemoteBinding(
 async function fetchExhaustiveRemoteBinding(
   ctx: HostContext,
   binding: SourceBinding,
-  kind: "bigquery" | "notion" | "postgres",
+  kind: "bigquery" | "notion" | "postgres" | "rest",
   connectorFor: (ctx: HostContext, sourceId: UUID) => Promise<QueryConnector>,
 ): Promise<LiveSourceResult> {
   if (
@@ -232,6 +236,10 @@ async function fetchExhaustiveRemoteBinding(
     throw new Error("TARGET_NOT_READY");
   try {
     const connector = await connectorFor(ctx, binding.dataSourceId);
+    const common = {
+      signal: ctx.requestSignal,
+      ...(kind === "rest" ? { fields: binding.table.fields as Field[] } : {}),
+    };
     const hostedRemoteOptions =
       ctx.workspaceOwnerId !== undefined
         ? {
@@ -242,18 +250,14 @@ async function fetchExhaustiveRemoteBinding(
             // JSON text is only a prebuffer proxy for Arrow/in-memory size.
             // Keep a conservative quarter-budget before the shared host reads rows.
             maxBytes: HOSTED_REMOTE_MAX_BYTES,
-            signal: ctx.requestSignal,
+            ...common,
           }
         : undefined;
-    const result = hostedRemoteOptions
-      ? await connector.query(
-          binding.table.table,
-          binding.table.id,
-          hostedRemoteOptions,
-        )
-      : await connector.query(binding.table.table, binding.table.id, {
-          signal: ctx.requestSignal,
-        });
+    const result = await connector.query(
+      binding.table.table,
+      binding.table.id,
+      hostedRemoteOptions ?? common,
+    );
     pageSignature(result);
     if (hostedRemoteOptions) assertHostedRemoteResult(result);
     return {
@@ -267,7 +271,8 @@ async function fetchExhaustiveRemoteBinding(
     throw new Error(
       error instanceof Error &&
         (error.message === "TARGET_NOT_READY" ||
-          error.message === "SOURCE_SCHEMA_CHANGED")
+          error.message === "SOURCE_SCHEMA_CHANGED" ||
+          isRestFailure(error.message))
         ? error.message
         : "FETCH_EXECUTION_FAILED",
       { cause: error },
@@ -336,6 +341,13 @@ export async function fetchBigQueryBinding(
     "bigquery",
     bigQueryConnectorFor,
   );
+}
+
+export async function fetchRestBinding(
+  ctx: HostContext,
+  binding: SourceBinding,
+): Promise<LiveSourceResult> {
+  return fetchExhaustiveRemoteBinding(ctx, binding, "rest", restConnectorFor);
 }
 
 type LocalFrame = {
@@ -609,6 +621,10 @@ sourceBindingRegistry.set(
 sourceBindingRegistry.set(
   bindingKey("bigquery", SOURCE_BINDING_VERSION),
   fetchBigQueryBinding,
+);
+sourceBindingRegistry.set(
+  bindingKey("rest", SOURCE_BINDING_VERSION),
+  fetchRestBinding,
 );
 sourceBindingRegistry.set(
   bindingKey("local", SOURCE_BINDING_VERSION),
