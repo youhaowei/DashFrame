@@ -11,7 +11,10 @@ import { useArtifactList } from "@/data/artifact-lists";
 import { useCreateInsight } from "@/hooks/useCreateInsight";
 import { CHART_ICONS, type WorkbenchTabItem } from "@dashframe/ui";
 import { useMutation } from "convex/react";
-import { DashboardControlBar } from "@/components/dashboards/DashboardControlBar";
+import {
+  controlInputType,
+  DashboardControlBar,
+} from "@/components/dashboards/DashboardControlBar";
 import { DashboardControlsManager } from "@/components/dashboards/DashboardControlsManager";
 import { DashboardGrid } from "@/components/dashboards/DashboardGrid";
 import { ReportChartTab } from "@/components/dashboards/ReportChartTab";
@@ -363,15 +366,6 @@ export default function DashboardDetailContent({
   const [controlTransientValues, setControlTransientValues] = useState<
     Map<string, InsightFilter["value"]>
   >(new Map());
-  const setWebMCPDashboard = useWebMCPPageStore((state) => state.setDashboard);
-  useEffect(() => {
-    setWebMCPDashboard({
-      dashboardId,
-      transientControlValues: Object.fromEntries(controlTransientValues),
-    });
-    return () => setWebMCPDashboard(null);
-  }, [controlTransientValues, dashboardId, setWebMCPDashboard]);
-
   // Build fieldsByName map from all data tables referenced by the dashboard's
   // visualizations/insights.  Used by DashboardControlBar to detect field type
   // so the correct input (text/number/date) is rendered per control.
@@ -403,6 +397,31 @@ export default function DashboardDetailContent({
     }
     return map;
   }, [dashboard, visualizations, insights, dataTables]);
+
+  // WebMCP reads the controls on screen from here, and turns them the way the
+  // person would.
+  const setWebMCPDashboard = useWebMCPPageStore((state) => state.setDashboard);
+  const controls = dashboard?.controls;
+  useEffect(() => {
+    setWebMCPDashboard({
+      dashboardId,
+      transientControlValues: Object.fromEntries(controlTransientValues),
+      controlTypes: Object.fromEntries(
+        (controls ?? []).map((control) => [
+          control.id,
+          controlInputType(control, fieldsByName),
+        ]),
+      ),
+      setTransientControlValues: setControlTransientValues,
+    });
+    return () => setWebMCPDashboard(null);
+  }, [
+    controlTransientValues,
+    controls,
+    dashboardId,
+    fieldsByName,
+    setWebMCPDashboard,
+  ]);
 
   // ── Local UI state ────────────────────────────────────────────────────────
   const [isEditable, setIsEditable] = useState(false);

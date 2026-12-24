@@ -9,6 +9,7 @@ export interface WebMCPToolDefinition {
   title?: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  outputSchema?: Record<string, unknown>;
   annotations?: {
     readOnlyHint?: boolean;
     untrustedContentHint?: boolean;
@@ -19,14 +20,51 @@ export interface WebMCPToolDefinition {
   ) => unknown | Promise<unknown>;
 }
 
-export interface WebMCPModelContext {
+interface RegisterOptions {
+  signal?: AbortSignal;
+}
+
+interface ToolReadiness {
+  /** Chrome 160+. Agents wait for the promise before they read the tools. */
+  waitForToolsUntil?(promise: Promise<unknown>): void;
+}
+
+/** `document.modelContext`, and `navigator.modelContext` before Chrome 152. */
+export interface WebMCPModelContext extends ToolReadiness {
   registerTool(
     tool: WebMCPToolDefinition,
-    options?: { signal?: AbortSignal },
+    options?: RegisterOptions,
   ): void | Promise<void>;
 }
 
+/** The tool shape `window.toolManager` takes; agents see only the nested part. */
+export interface WebMCPToolManagerTool {
+  name: string;
+  execute: WebMCPToolDefinition["execute"];
+  naturalLanguageProperties: {
+    title?: string;
+    description: string;
+    inputSchema: Record<string, unknown>;
+    outputSchema: Record<string, unknown>;
+    annotations: {
+      effectHint: "unknown" | "none" | "modifies" | "consequential";
+      outputTrustHint: "unknown" | "trusted" | "untrusted";
+      audienceHint: "unknown" | "user" | "developer";
+    };
+  };
+}
+
+export interface WebMCPToolManager extends ToolReadiness {
+  registerTool(
+    tool: WebMCPToolManagerTool,
+    options?: RegisterOptions,
+  ): Promise<void>;
+}
+
 declare global {
+  interface Window {
+    toolManager?: WebMCPToolManager;
+  }
   interface Document {
     modelContext?: WebMCPModelContext;
   }
@@ -35,27 +73,74 @@ declare global {
   }
 }
 
+/** Every tool returns a plain object; `toolManager` requires a schema for it. */
+const ANY_OBJECT = { type: "object" } as const;
+
+function toToolManagerTool({
+  name,
+  title,
+  description,
+  inputSchema,
+  outputSchema,
+  annotations,
+  execute,
+}: WebMCPToolDefinition): WebMCPToolManagerTool {
+  let outputTrustHint: "unknown" | "trusted" | "untrusted" = "unknown";
+  if (annotations?.untrustedContentHint !== undefined)
+    outputTrustHint = annotations.untrustedContentHint
+      ? "untrusted"
+      : "trusted";
+  return {
+    name,
+    execute,
+    naturalLanguageProperties: {
+      ...(title ? { title } : {}),
+      description,
+      inputSchema,
+      outputSchema: outputSchema ?? ANY_OBJECT,
+      annotations: {
+        // Every tool that is not a read stages a draft or moves the view, and
+        // both are undone in a click. None is "consequential".
+        effectHint: annotations?.readOnlyHint ? "none" : "modifies",
+        outputTrustHint,
+        audienceHint: "user",
+      },
+    },
+  };
+}
+
+interface WebMCPRegistry {
+  register(tool: WebMCPToolDefinition, signal: AbortSignal): unknown;
+  waitForToolsUntil(promise: Promise<unknown>): void;
+}
+
 /**
- * Both spellings are live, so we cannot pick one.
+ * Three entry points are live, so we cannot pick one.
  *
- * The spec moved the entry point from `navigator` to `document` — tools belong
- * to a page, not to the browser — and Chrome deprecated `navigator.modelContext`
- * in Chrome 150. But the WebMCP origin trial (Chrome 149-156) still ships the
- * `navigator` form, which is how visitors reach us on an origin-trial token
- * rather than a `chrome://flags` opt-in. Detecting only `document` registers
- * nothing for those visitors, and it fails silently: the page looks fine and
- * simply has no tools. Prefer `document`, fall back to `navigator`.
+ * The December 2026 draft registers tools on `window.toolManager`, with a new
+ * tool shape. Chrome 161 ships it beside `document.modelContext`, which goes
+ * once its use drops. Chrome 149 to 151 origin-trial visitors may have only
+ * `navigator.modelContext`. Missing one fails silently: the page looks fine
+ * and simply has no tools. Take the newest, and only one, since a second
+ * registration of the same name is refused.
  */
-function resolveModelContext(): WebMCPModelContext | undefined {
-  const fromDocument =
-    typeof document === "undefined" ? undefined : document.modelContext;
-  if (typeof fromDocument?.registerTool === "function") return fromDocument;
-
-  const fromNavigator =
-    typeof navigator === "undefined" ? undefined : navigator.modelContext;
-  if (typeof fromNavigator?.registerTool === "function") return fromNavigator;
-
-  return undefined;
+function resolveRegistry(): WebMCPRegistry | undefined {
+  if (typeof window === "undefined") return undefined;
+  const manager = window.toolManager;
+  if (typeof manager?.registerTool === "function")
+    return {
+      register: (tool, signal) =>
+        manager.registerTool(toToolManagerTool(tool), { signal }),
+      waitForToolsUntil: (promise) => manager.waitForToolsUntil?.(promise),
+    };
+  const context = [document.modelContext, navigator.modelContext].find(
+    (candidate) => typeof candidate?.registerTool === "function",
+  );
+  if (!context) return undefined;
+  return {
+    register: (tool, signal) => context.registerTool(tool, { signal }),
+    waitForToolsUntil: (promise) => context.waitForToolsUntil?.(promise),
+  };
 }
 
 function descriptorKey(tools: readonly WebMCPToolDefinition[]): string {
@@ -75,8 +160,26 @@ function executeCurrentTool(
   return current.execute(input, options);
 }
 
-/** Register one stable tool set for a React mount and abort it on unmount. */
-export function useWebMCPTools(tools: readonly WebMCPToolDefinition[]): void {
+/**
+ * Register one stable tool set for a React mount and abort it on unmount.
+ * While `ready` is false, agents are asked to wait: the tools exist, but the
+ * lists they read are still loading.
+ */
+export function useWebMCPTools(
+  tools: readonly WebMCPToolDefinition[],
+  ready = true,
+): void {
+  useEffect(() => {
+    if (ready) return;
+    let release: (() => void) | undefined;
+    resolveRegistry()?.waitForToolsUntil(
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+    return () => release?.();
+  }, [ready]);
+
   const toolsRef = useRef(tools);
   useLayoutEffect(() => {
     toolsRef.current = tools;
@@ -97,18 +200,21 @@ export function useWebMCPTools(tools: readonly WebMCPToolDefinition[]): void {
   );
 
   useEffect(() => {
-    const modelContext = resolveModelContext();
-    if (!modelContext) return;
+    const registry = resolveRegistry();
+    if (!registry) return;
 
     const controller = new AbortController();
     for (const tool of registeredTools) {
       try {
-        Promise.resolve(
-          modelContext.registerTool(tool, { signal: controller.signal }),
-        ).catch((error: unknown) => {
-          if (!controller.signal.aborted)
-            console.warn(`[dashframe] Could not register ${tool.name}`, error);
-        });
+        Promise.resolve(registry.register(tool, controller.signal)).catch(
+          (error: unknown) => {
+            if (!controller.signal.aborted)
+              console.warn(
+                `[dashframe] Could not register ${tool.name}`,
+                error,
+              );
+          },
+        );
       } catch (error) {
         if (!controller.signal.aborted)
           console.warn(`[dashframe] Could not register ${tool.name}`, error);

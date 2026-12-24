@@ -1,10 +1,23 @@
 import type { InsightCanvasView } from "@/lib/insights/canvas-view";
 import type { InsightFilter, InsightSort } from "@dashframe/types";
+import type { Dispatch, SetStateAction } from "react";
 import { create } from "zustand";
 
 export interface WebMCPDashboardPageState {
   dashboardId: string;
   transientControlValues: Record<string, InsightFilter["value"]>;
+  /** The kind of value each control takes, by control id. */
+  controlTypes: Record<string, "text" | "number" | "date" | "boolean">;
+  /** Turns the controls on screen; nothing is saved. */
+  setTransientControlValues: Dispatch<
+    SetStateAction<Map<string, InsightFilter["value"]>>
+  >;
+}
+
+export interface WebMCPTablePageState {
+  tableId: string;
+  /** The column whose details are open. */
+  selectedFieldId?: string;
 }
 
 export interface WebMCPInsightPageState {
@@ -18,6 +31,8 @@ export interface WebMCPInsightPageState {
 interface WebMCPPageState {
   dashboard: WebMCPDashboardPageState | null;
   insight: WebMCPInsightPageState | null;
+  table: WebMCPTablePageState | null;
+  setTable: (table: WebMCPTablePageState | null) => void;
   setDashboard: (dashboard: WebMCPDashboardPageState | null) => void;
   setInsight: (insight: WebMCPInsightPageState | null) => void;
   updateInsight: (
@@ -35,6 +50,8 @@ interface WebMCPPageState {
 export const useWebMCPPageStore = create<WebMCPPageState>((set) => ({
   dashboard: null,
   insight: null,
+  table: null,
+  setTable: (table) => set({ table }),
   setDashboard: (dashboard) => set({ dashboard }),
   setInsight: (insight) => set({ insight }),
   updateInsight: (insightId, updates) =>
