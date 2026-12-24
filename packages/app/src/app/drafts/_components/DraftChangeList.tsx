@@ -235,7 +235,7 @@ function ChangeButton({
       aria-pressed={selected}
       onClick={onSelect}
       className={cn(
-        "flex w-full flex-col gap-1 rounded-[var(--inner-radius)] px-3 py-2 text-left",
+        "relative flex w-full flex-col gap-1 rounded-[var(--inner-radius)] px-3 py-2 text-left focus-visible:z-10",
         "focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:outline-none",
       )}
     >
