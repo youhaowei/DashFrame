@@ -27,6 +27,11 @@ import { isPrincipal } from "@wystack/identity";
 const DRAFT_UNAVAILABLE = "Draft unavailable";
 import { assertKnownCommandPaths } from "../host/commands";
 import { REPORT_APP_URI } from "./report-app";
+import {
+  createDraftReviewTools,
+  draftIntentSchema,
+  type DraftRevision,
+} from "./draft-tools";
 import type { McpMode, McpRequestContext } from "./route";
 
 type AssistantTool = {
@@ -64,6 +69,9 @@ export interface McpTool {
 
 /** The write tool's name — snake_case, matching the read tools. */
 export const DRAFT_BATCH_TOOL_NAME = "draft_batch";
+const LIST_DRAFTS_TOOL_NAME = "list_drafts";
+const READ_DRAFT_TOOL_NAME = "read_draft";
+const REVISE_DRAFT_TOOL_NAME = "revise_draft";
 
 const DATA_QUERY_MAX_LIMIT = 500;
 const REPORT_PREVIEW_LIMIT = 50;
@@ -338,45 +346,44 @@ const readToolOutputSchemas: Readonly<Record<string, TSchema>> = {
   ),
 };
 
+const draftedChartsSchema = Type.Optional(
+  Type.Array(
+    Type.Object(
+      {
+        visualizationId: Type.String(),
+        status: Type.Union([
+          Type.Literal("ready"),
+          Type.Literal("too_dense"),
+          Type.Literal("unchecked"),
+        ]),
+        code: Type.Optional(Type.Literal("CHART_TOO_DENSE")),
+        message: Type.Optional(Type.String()),
+        mark: Type.Optional(
+          Type.Union([Type.Literal("bar"), Type.Literal("point")]),
+        ),
+        count: Type.Optional(Type.Integer({ minimum: 0 })),
+        limit: Type.Optional(Type.Integer({ minimum: 1 })),
+        dates: Type.Optional(
+          Type.Object(
+            {
+              from: Type.String(),
+              to: Type.String(),
+              counts: Type.Record(Type.String(), Type.Integer({ minimum: 0 })),
+            },
+            CLOSED_SCHEMA,
+          ),
+        ),
+      },
+      CLOSED_SCHEMA,
+    ),
+  ),
+);
+
 const draftBatchOutputSchema = Type.Object(
   {
     draftId: Type.String({ format: "uuid" }),
     commandCount: Type.Integer({ minimum: 1 }),
-    charts: Type.Optional(
-      Type.Array(
-        Type.Object(
-          {
-            visualizationId: Type.String(),
-            status: Type.Union([
-              Type.Literal("ready"),
-              Type.Literal("too_dense"),
-              Type.Literal("unchecked"),
-            ]),
-            code: Type.Optional(Type.Literal("CHART_TOO_DENSE")),
-            message: Type.Optional(Type.String()),
-            mark: Type.Optional(
-              Type.Union([Type.Literal("bar"), Type.Literal("point")]),
-            ),
-            count: Type.Optional(Type.Integer({ minimum: 0 })),
-            limit: Type.Optional(Type.Integer({ minimum: 1 })),
-            dates: Type.Optional(
-              Type.Object(
-                {
-                  from: Type.String(),
-                  to: Type.String(),
-                  counts: Type.Record(
-                    Type.String(),
-                    Type.Integer({ minimum: 0 }),
-                  ),
-                },
-                CLOSED_SCHEMA,
-              ),
-            ),
-          },
-          CLOSED_SCHEMA,
-        ),
-      ),
-    ),
+    charts: draftedChartsSchema,
   },
   CLOSED_SCHEMA,
 );
@@ -1014,6 +1021,7 @@ export function draftSafeCommandNames(): string[] {
 
 const REPORT_DRAFT_EXAMPLE = JSON.stringify(
   {
+    intent: "Show which products bring in the most revenue, as you asked",
     commands: [
       {
         type: "CreateInsight",
@@ -1175,6 +1183,10 @@ function draftBatchDescription(mode: McpMode): string {
   return [
     "Append a batch of draft-safe DashFrame commands to a DashFrame draft.",
     "Nothing here reaches canonical state; only a person can publish the draft.",
+    "State the draft's purpose in `intent`: it titles the draft for the person",
+    "who reviews it, so say what changes for them and why, not which steps ran.",
+    "To fix or remove steps already in a draft, or to continue one a person sent",
+    `back, use ${LIST_DRAFTS_TOOL_NAME}, ${READ_DRAFT_TOOL_NAME} and ${REVISE_DRAFT_TOOL_NAME}.`,
     "The batch is atomic: if any command fails, none of its commands are saved.",
     "An existing draft stays unchanged; a failed first batch creates no draftId.",
     "After a command validation failure, correct and resubmit the entire batch",
@@ -1200,8 +1212,8 @@ function draftBatchDescription(mode: McpMode): string {
     "- Credential material in CreateDataSource. The",
     "  ChatGPT plugin never accepts credentials. Configure them in DashFrame's",
     "  trusted UI or provider OAuth flow, then retry without credential fields.",
-    "- Lifecycle procedures (publishDraft, commitBatch, discardDraft,",
-    "  reviseDraft). These are not commands and are not on this surface at all.",
+    "- Lifecycle procedures (publishDraft, commitBatch, discardDraft). These are",
+    "  not commands and are not on this surface at all.",
     "  Publishing is a person's decision.",
     "",
     renderMcpCommandGuide(),
@@ -1232,17 +1244,18 @@ function containsCredentialMaterial(value: unknown): boolean {
  */
 function assertDraftSafeBatch(
   commands: readonly DraftBatchCommandInput[],
+  toolName: string,
 ): void {
   for (const { type, args } of commands) {
     if (!isMcpDraftSafeCommand(type)) {
       throw new Error(
-        `${DRAFT_BATCH_TOOL_NAME}: command "${type}" is not draft-safe. ` +
+        `${toolName}: command "${type}" is not draft-safe. ` +
           `Use one of: ${draftSafeCommandList()}.`,
       );
     }
     if (!(type in COMMAND_PATHS)) {
       throw new Error(
-        `${DRAFT_BATCH_TOOL_NAME}: command "${type}" is not a known DashFrame ` +
+        `${toolName}: command "${type}" is not a known DashFrame ` +
           "command name.",
       );
     }
@@ -1253,7 +1266,7 @@ function assertDraftSafeBatch(
         !Object.hasOwn(CHART_TYPE_METADATA, chartType)
       ) {
         throw new Error(
-          `${DRAFT_BATCH_TOOL_NAME}: unsupported visualizationType ` +
+          `${toolName}: unsupported visualizationType ` +
             `${JSON.stringify(chartType)}. Use one of: ` +
             `${Object.keys(CHART_TYPE_METADATA).join(", ")}.`,
         );
@@ -1267,7 +1280,7 @@ function assertDraftSafeBatch(
       containsCredentialMaterial(args.origin)
     ) {
       throw new Error(
-        `${DRAFT_BATCH_TOOL_NAME}: credential material is not accepted through ` +
+        `${toolName}: credential material is not accepted through ` +
           "MCP. Configure the source credential in DashFrame's trusted UI or " +
           "provider OAuth flow, then retry without credential fields.",
       );
@@ -1281,11 +1294,14 @@ function assertDraftSafeBatch(
  * name-level allow-list above is the primary gate, but if `COMMAND_PATHS` ever
  * drifts from the registry, the server's own vocabulary check still fires.
  */
-function lowerCommands(commands: readonly DraftBatchCommandInput[]): Command[] {
+function lowerCommands(
+  commands: readonly DraftBatchCommandInput[],
+  toolName: string,
+): Command[] {
   const lowered = commands.map(({ type, args }) =>
     cmd(type as CommandName, args as CommandPayloads[CommandName]),
   );
-  assertKnownCommandPaths(lowered, DRAFT_BATCH_TOOL_NAME);
+  assertKnownCommandPaths(lowered, toolName);
   return lowered;
 }
 
@@ -1478,6 +1494,32 @@ function toMcpTool(
   };
 }
 
+/** The charts these commands touched, and what the agent must fix in them. */
+async function draftedChartReport(
+  app: ApplicationOperations,
+  context: McpRequestContext,
+  draftId: string,
+  batch: readonly DraftBatchCommandInput[],
+) {
+  const charts = await checkDraftedCharts(
+    app,
+    { principal: context.principal, draftId },
+    draftedChartIds(batch),
+  );
+  const dense = charts.flatMap(({ code, message }) =>
+    code && message ? [`${code}: ${message}`] : [],
+  );
+  return {
+    charts,
+    notes: dense.length
+      ? [
+          ...dense,
+          "The draft is saved. Fix these charts with SetChartEncoding or SetChartType on the same draft; do not create them again.",
+        ]
+      : [],
+  };
+}
+
 function checkedPrincipal(principal: unknown) {
   if (!isPrincipal(principal)) throw new Error("Unauthorized");
   return principal;
@@ -1515,9 +1557,45 @@ export function createMcpTools(
     context.draftId = result.draftId;
     return result;
   }
+  async function reviseDraft(revision: DraftRevision) {
+    const { replaceSteps, commands, ...rest } = revision;
+    const added = [...replaceSteps, ...commands];
+    assertDraftSafeBatch(added, REVISE_DRAFT_TOOL_NAME);
+    const lowered = lowerCommands(added, REVISE_DRAFT_TOOL_NAME);
+    const result = (await app.execute(
+      "amendDraft",
+      {
+        ...rest,
+        replacements: replaceSteps.map(({ step }, index) => ({
+          commandIndex: step,
+          command: lowered[index],
+        })),
+        commands: lowered.slice(replaceSteps.length),
+      },
+      { principal: context.principal },
+    )) as { draftId: string; commandCount: number; logSignature: string };
+    return {
+      ...result,
+      ...(await draftedChartReport(app, context, result.draftId, added)),
+    };
+  }
   const readTools = Object.values(
     createReadTools(createDelegatingReader(app, undefined)),
   ) as AssistantTool[];
+
+  const draftCommandSchema = Type.Object({
+    type: Type.String({
+      enum: draftSafeCommandNames(),
+      description:
+        `Draft-safe DashFrame command name from the ${DRAFT_BATCH_TOOL_NAME} ` +
+        "guide. Not a registry path.",
+    }),
+    args: Type.Record(Type.String(), Type.Any(), {
+      description:
+        "Arguments for that command. Credential-bearing commands and " +
+        "credential fields are not available through this plugin.",
+    }),
+  });
 
   const writeTool = defineToolHandler({
     name: DRAFT_BATCH_TOOL_NAME,
@@ -1533,6 +1611,7 @@ export function createMcpTools(
             "batch and draftId; omit for a new operation.",
         }),
       ),
+      intent: Type.Optional(draftIntentSchema),
       ...(mode === "stateless"
         ? {
             draftId: Type.Optional(
@@ -1544,30 +1623,15 @@ export function createMcpTools(
             ),
           }
         : {}),
-      commands: Type.Array(
-        Type.Object({
-          type: Type.String({
-            enum: draftSafeCommandNames(),
-            description:
-              "Draft-safe DashFrame command name from the guide below. " +
-              "Not a registry path.",
-          }),
-          args: Type.Record(Type.String(), Type.Any(), {
-            description:
-              "Arguments for that command. Credential-bearing commands and " +
-              "credential fields are not available through this plugin.",
-          }),
-        }),
-        {
-          minItems: 1,
-          description: "One or more draft-safe artifact commands.",
-        },
-      ),
+      commands: Type.Array(draftCommandSchema, {
+        minItems: 1,
+        description: "One or more draft-safe artifact commands.",
+      }),
     }),
     async execute(_toolCallId, params) {
       const batch = params.commands as DraftBatchCommandInput[];
-      assertDraftSafeBatch(batch);
-      const commands = lowerCommands(batch);
+      assertDraftSafeBatch(batch, DRAFT_BATCH_TOOL_NAME);
+      const commands = lowerCommands(batch, DRAFT_BATCH_TOOL_NAME);
       let operationId = params.operationId ?? crypto.randomUUID();
 
       const append = async (
@@ -1578,6 +1642,7 @@ export function createMcpTools(
           {
             commands,
             operationId,
+            ...(params.intent === undefined ? {} : { intent: params.intent }),
             ...(draftId === undefined ? {} : { draftId }),
           },
           { principal: context.principal },
@@ -1585,6 +1650,7 @@ export function createMcpTools(
         return response as { draftId: string };
       };
 
+      let continued = false;
       const performAppend = async () => {
         const draftId =
           mode === "stateless"
@@ -1592,6 +1658,7 @@ export function createMcpTools(
             : context.draftId;
         try {
           const result = await append(draftId);
+          continued = draftId !== undefined;
           if (mode === "stateful") context.draftId = result.draftId;
           return result;
         } catch (error) {
@@ -1610,25 +1677,23 @@ export function createMcpTools(
         mode === "stateful"
           ? await serializeStatefulAppend(performAppend)
           : await performAppend();
-      const chartIds = draftedChartIds(batch);
-      const charts = await checkDraftedCharts(
+      const { charts, notes } = await draftedChartReport(
         app,
-        { principal: context.principal, draftId: result.draftId },
-        chartIds,
+        context,
+        result.draftId,
+        batch,
       );
-      const dense = charts.flatMap(({ code, message }) =>
-        code && message ? [`${code}: ${message}`] : [],
-      );
+      const untitled = !continued && params.intent === undefined;
       return {
         content: [
           {
             type: "text" as const,
             text: [
               `Appended ${commands.length} command(s) to draft ${result.draftId}.`,
-              ...dense,
-              ...(dense.length
+              ...notes,
+              ...(untitled
                 ? [
-                    "The draft is saved. Fix these charts with SetChartEncoding or SetChartType on the same draft; do not create them again.",
+                    `This draft has no stated intent. Add one with ${REVISE_DRAFT_TOOL_NAME} before you hand it over.`,
                   ]
                 : []),
             ].join("\n"),
@@ -1646,6 +1711,27 @@ export function createMcpTools(
   return [
     ...readTools.map((tool) => toMcpTool(tool, true, mode, app, context)),
     ...createDataTools(app, context),
+    ...createDraftReviewTools({
+      app,
+      context,
+      names: {
+        list: LIST_DRAFTS_TOOL_NAME,
+        read: READ_DRAFT_TOOL_NAME,
+        revise: REVISE_DRAFT_TOOL_NAME,
+        batch: DRAFT_BATCH_TOOL_NAME,
+      },
+      commandSchema: draftCommandSchema,
+      chartsSchema: draftedChartsSchema,
+      revise: (revision) =>
+        mode === "stateful"
+          ? serializeStatefulAppend(async () => {
+              const result = await reviseDraft(revision);
+              // Later batches in this session continue the revised draft.
+              context.draftId = result.draftId;
+              return result;
+            })
+          : reviseDraft(revision),
+    }),
     toMcpTool(writeTool as AssistantTool, false, mode, app, context),
   ];
 }

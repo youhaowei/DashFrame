@@ -56,6 +56,7 @@ export const prepareHostBatch = mutation({
     commands: v.array(command),
     mode: v.union(v.literal("commit"), v.literal("draft")),
     draftId: v.optional(v.string()),
+    intent: v.optional(v.string()),
     stagedRefs: v.array(v.string()),
   },
   returns: hostBatchState,

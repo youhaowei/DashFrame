@@ -64,11 +64,13 @@ const registeredFunctions = {
   getDashboard: app.getDashboard,
   listDrafts: app.listDrafts,
   getDraftLog: app.getDraftLog,
+  getDraft: app.getDraft,
   draftPublishReview: app.draftPublishReview,
   previewDiff: app.previewDiff,
   publishDraft: app.publishDraft,
   discardDraft: app.discardDraft,
   reviseDraft: app.reviseDraft,
+  amendDraft: app.amendDraft,
 };
 
 // The generated API is a lazy proxy, so check the actual registered exports.

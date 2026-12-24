@@ -29,6 +29,18 @@ const cases = {
   },
   publishDraft: { args: { draftId } },
   reviseDraft: { args: { draftId, expectedLogSignature: "missing", ops: [] } },
+  sendDraftBack: { args: { draftId, message: "Wrong month" } },
+  amendDraft: {
+    args: {
+      draftId,
+      expectedLogSignature: "missing",
+      removals: [],
+      replacements: [],
+      commands: [],
+      replies: [],
+    },
+    openToService: "An agent may fix only drafts it owns.",
+  },
 } satisfies {
   [K in MutationName]: {
     args: FunctionArgs<(typeof api.app)[K]>;

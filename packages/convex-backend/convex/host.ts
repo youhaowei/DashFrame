@@ -1463,6 +1463,18 @@ export const clearAllData = internalMutation({
           .take(limit),
       erase,
     );
+    await step(
+      (limit) =>
+        ctx.db
+          .query("draftFeedback")
+          .withIndex("by_workspaceId_and_draftId", (q) =>
+            q.eq("workspaceId", workspaceId),
+          )
+          .take(limit),
+      async (rows) => {
+        for (const row of rows) await ctx.db.delete(row._id);
+      },
+    );
     if (complete) {
       await endBulkRun(ctx, workspaceId, "clearAllData", runId);
       return { complete: true };
