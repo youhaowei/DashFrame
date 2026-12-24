@@ -34,6 +34,10 @@ export function draftLifecycleErrorDescription(error: unknown): string {
   if (message.includes("late-bound operands")) {
     return "This draft still has values that need binding before it can publish.";
   }
+  if (message.includes("conflicts with canonical"))
+    return "The project changed after this draft was made. Choose which version to keep, then publish.";
+  if (message.includes("no longer applies"))
+    return "Another step in this draft depends on a change you dropped. Use the draft's version, or remove that step first.";
   // No drift branch here on purpose: `isDriftError` already matches
   // "changed since review" and every caller checks it FIRST, so a branch for it
   // in the fallback would be unreachable and would drift out of sync with

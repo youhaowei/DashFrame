@@ -814,3 +814,200 @@ it("carries untouched staged rows forward when a draft is appended", async () =>
     (await listAll(user(), api.app.listInsights, {})).map((r) => r.name).sort(),
   ).toEqual(["First", "Second"]);
 });
+
+const conflictsOf = async (draftId: string) => {
+  const review = await user().query(api.app.draftPublishReview, { draftId });
+  return review.conflicts;
+};
+async function resolve(draftId: string, keep: "live" | "draft") {
+  const review = await user().query(api.app.draftPublishReview, { draftId });
+  await user().mutation(api.app.resolveDraftConflicts, {
+    draftId,
+    expectedLogSignature: review.logSignature,
+    choices: review.conflicts.map(({ key }) => ({ key, keep })),
+  });
+}
+const commit = (...commands: ReturnType<typeof cmd>[]) =>
+  user().mutation(api.app.commitBatch, { commands });
+const propose = async (...commands: ReturnType<typeof cmd>[]) =>
+  (await user().mutation(api.app.draftBatch, { commands })).draftId;
+
+it.each([
+  { keep: "draft" as const, name: "Draft", steps: 2 },
+  { keep: "live" as const, name: "Live", steps: 1 },
+])(
+  "names a conflict before publish and keeps the $keep version",
+  async ({ keep, name, steps }) => {
+    const { sourceId, tableId } = await seed();
+    const draftId = await propose(
+      rename(tableId, "Draft"),
+      rename(sourceId, "Unrelated"),
+    );
+    await commit(rename(tableId, "Live"));
+    const review = await user().query(api.app.draftPublishReview, { draftId });
+    expect(review.publishBlocked).toBe(true);
+    expect(review.conflicts).toEqual([
+      expect.objectContaining({
+        reason: "edited",
+        commandIndexes: [0],
+        canKeepDraft: true,
+        places: [
+          {
+            kind: "dataTable",
+            nodeId: tableId,
+            name: "Live",
+            property: "name",
+            live: "Live",
+            draft: "Draft",
+          },
+        ],
+      }),
+    ]);
+
+    await resolve(draftId, keep);
+    const resolved = await user().query(api.app.draftPublishReview, {
+      draftId,
+    });
+    expect(resolved).toMatchObject({
+      conflicts: [],
+      publishBlocked: false,
+      commandCount: steps,
+    });
+    await user().mutation(api.app.publishDraft, await publication(draftId));
+    expect(
+      (await user().query(api.app.getDataTable, { id: tableId }))?.name,
+    ).toBe(name);
+    expect(
+      (await user().query(api.app.getDataSource, { id: sourceId }))?.name,
+    ).toBe("Unrelated");
+  },
+);
+
+it("rejects choices made before the live version moved again", async () => {
+  const { tableId } = await seed();
+  const draftId = await propose(rename(tableId, "Draft"));
+  await commit(rename(tableId, "Live"));
+  const review = await user().query(api.app.draftPublishReview, { draftId });
+  await commit(rename(tableId, "Live again"));
+  await expect(
+    user().mutation(api.app.resolveDraftConflicts, {
+      draftId,
+      expectedLogSignature: review.logSignature,
+      choices: review.conflicts.map(({ key }) => ({
+        key,
+        keep: "draft" as const,
+      })),
+    }),
+  ).rejects.toThrow("changed since review");
+});
+
+it("offers only the live version of an artifact deleted since the draft", async () => {
+  const { tableId, sourceId } = await seed();
+  const draftId = await propose(
+    rename(tableId, "Draft"),
+    rename(sourceId, "Unrelated"),
+  );
+  await commit(cmd("DeleteNode", { id: tableId }));
+  expect(await conflictsOf(draftId)).toEqual([
+    expect.objectContaining({
+      reason: "liveDeleted",
+      canKeepDraft: false,
+      commandIndexes: [0],
+    }),
+  ]);
+  await expect(resolve(draftId, "draft")).rejects.toThrow();
+  await resolve(draftId, "live");
+  await user().mutation(api.app.publishDraft, await publication(draftId));
+  expect(await user().query(api.app.getDataTable, { id: tableId })).toBeNull();
+});
+
+it("merges edits to different tiles but not a layout that overwrites a live move", async () => {
+  const dashboardId = uuid(),
+    note = uuid(),
+    other = uuid();
+  const tile = (id: string, content: string, y: number) => ({
+    id,
+    type: "markdown" as const,
+    content,
+    x: 0,
+    y,
+    width: 4,
+    height: 2,
+  });
+  await commit(
+    cmd("CreateDashboard", { id: dashboardId, name: "Board" }),
+    cmd("SetDashboardLayout", {
+      dashboardId,
+      items: [tile(note, "Note", 0), tile(other, "Other", 2)],
+    }),
+  );
+  const edit = (content: string) =>
+    cmd("UpdateDashboardItem", {
+      dashboardId,
+      itemId: note,
+      updates: { content },
+    });
+  const merges = await propose(edit("Drafted"));
+  // Restates the first note where it was; the draft changes only the second.
+  const overwrites = await propose(
+    cmd("SetDashboardLayout", {
+      dashboardId,
+      items: [tile(note, "Note", 0), tile(other, "Drafted", 2)],
+    }),
+  );
+  await commit(
+    cmd("SetDashboardLayout", {
+      dashboardId,
+      items: [tile(note, "Note", 9), tile(other, "Other", 2)],
+    }),
+  );
+  expect(await conflictsOf(overwrites)).toEqual([
+    expect.objectContaining({
+      commandIndexes: [0],
+      places: [expect.objectContaining({ property: "tilePlace" })],
+    }),
+  ]);
+  expect(await conflictsOf(merges)).toEqual([]);
+  await user().mutation(api.app.publishDraft, await publication(merges));
+  const board = await user().query(api.app.getDashboard, { id: dashboardId });
+  expect(board?.items.find((item) => item.id === note)).toMatchObject({
+    content: "Drafted",
+    y: 9,
+  });
+});
+
+it("separates an insight's filters from its other settings", async () => {
+  const { tableId } = await seed(),
+    id = uuid();
+  const filter = (value: string) =>
+    cmd("SetInsightFilter", {
+      id,
+      filters: [
+        { field: "region", operator: "eq", value: { kind: "value", v: value } },
+      ],
+    });
+  await commit(
+    cmd("CreateInsight", {
+      id,
+      name: "Insight",
+      source: { sourceType: "dataTable", sourceId: tableId },
+    }),
+  );
+  const filters = await propose(filter("EMEA"));
+  const metrics = await propose(
+    cmd("AddMetric", {
+      nodeId: id,
+      metric: {
+        id: uuid(),
+        name: "Rows",
+        sourceTable: tableId,
+        aggregation: "count",
+      },
+    }),
+  );
+  await commit(filter("APAC"));
+  expect(await conflictsOf(metrics)).toEqual([]);
+  expect((await conflictsOf(filters))[0]?.places).toEqual([
+    expect.objectContaining({ kind: "insight", property: "filters" }),
+  ]);
+});

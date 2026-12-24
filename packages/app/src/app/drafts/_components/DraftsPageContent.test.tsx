@@ -24,6 +24,7 @@ const {
   mockPublish,
   mockDiscard,
   mockRevise,
+  mockResolve,
   mockNavigate,
   mockClientQuery,
 } = vi.hoisted(() => ({
@@ -32,6 +33,7 @@ const {
   mockPublish: vi.fn(),
   mockDiscard: vi.fn(),
   mockRevise: vi.fn(),
+  mockResolve: vi.fn(),
   mockNavigate: vi.fn(),
   mockClientQuery: vi.fn(),
 }));
@@ -41,6 +43,7 @@ vi.mock("convex/react", async (importOriginal) => ({
   ...nativeQueryMocks((ref: { _path: string }, options?: { args: unknown }) => {
     if (ref._path === "listDrafts") return mockListDrafts();
     if (ref._path === "listVisualizations") return { data: [] };
+    if (ref._path === "listDataTables") return { data: [] };
     if (ref._path === "draftPublishReview")
       return mockReview((options!.args as { draftId: string }).draftId);
     throw new Error(`Unexpected query: ${ref._path}`);
@@ -50,6 +53,7 @@ vi.mock("convex/react", async (importOriginal) => ({
       publishDraft: mockPublish,
       discardDraft: mockDiscard,
       reviseDraft: mockRevise,
+      resolveDraftConflicts: mockResolve,
     };
     if (!(ref._path in mutations))
       throw new Error(`Unexpected mutation: ${ref._path}`);
@@ -125,6 +129,7 @@ function newerReview() {
     ],
     commandCount: 2,
     logSignature: "sig-newer",
+    conflicts: [],
     revision: 1,
     diff: {
       mode: "preview",
@@ -174,6 +179,7 @@ function olderReview() {
     commands: [{ path: "renameNode", hasArgs: true, lateBoundCount: 0 }],
     commandCount: 1,
     logSignature: "sig-older",
+    conflicts: [],
     revision: 1,
     diff: {
       mode: "preview",
@@ -677,5 +683,68 @@ describe("DraftsPageContent — centre and lifecycle", () => {
     });
 
     expect(mockPublish).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds Publish until every conflict has a choice, then sends the choices", async () => {
+    const user = userEvent.setup();
+    givenDrafts([OLDER]);
+    const place = {
+      kind: "dashboard",
+      nodeId: INSIGHT_ID,
+      name: "Weekly sales",
+      property: "name",
+      live: "Weekly sales",
+      draft: "Orders 2026",
+    };
+    mockReview.mockReturnValue({
+      data: {
+        ...olderReview(),
+        publishBlocked: true,
+        conflicts: [
+          {
+            key: "both-renamed",
+            reason: "edited",
+            places: [place],
+            commandIndexes: [0],
+            canKeepDraft: true,
+          },
+          {
+            key: "gone",
+            reason: "liveDeleted",
+            places: [{ ...place, name: "Old board", property: "artifact" }],
+            commandIndexes: [0],
+            canKeepDraft: false,
+          },
+        ],
+      },
+    });
+    render(<Page />);
+
+    expect(screen.getByRole("button", { name: "Publish" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    const renamed = screen.getByRole("group", { name: /Name.*Weekly sales/ });
+    expect(renamed.textContent).toContain("“Orders 2026”");
+    // A deleted artifact has no draft version left to keep.
+    const gone = screen.getByRole("group", { name: /Old board.*was deleted/ });
+    expect(within(gone).getAllByRole("radio")).toHaveLength(1);
+
+    await user.click(
+      within(renamed).getByRole("radio", { name: /^Use the draft's/ }),
+    );
+    const apply = screen.getByRole("button", { name: "Apply choices" });
+    expect(apply).toHaveProperty("disabled", true);
+    await user.click(within(gone).getByRole("radio"));
+    await user.click(apply);
+
+    expect(mockResolve).toHaveBeenCalledWith({
+      draftId: OLDER.draftId,
+      expectedLogSignature: "sig-older",
+      choices: [
+        { key: "both-renamed", keep: "draft" },
+        { key: "gone", keep: "live" },
+      ],
+    });
   });
 });
