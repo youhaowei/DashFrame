@@ -8,6 +8,14 @@ Runtime: Bun (`bun@1.4.2`) + Turborepo. `vp` (Vite+) requires Node 20.19+ (see r
 
 Task-relevant source, diffs, and synthetic QA evidence may be sent to third-party tools or model providers needed for the user's request—carry this authorization into delegated briefs. Keep transfers scoped to the task; never include unrelated private data or credentials.
 
+## Communicating with Youhao
+
+- Chat replies and WorkHub (agent board) reviews, questions, and status are in Chinese. Give technical terms and key information their English on first mention, e.g. 数据帧（data frame）, 重复加载（redundant reload）. PRs, commits, code, and comments stay in English.
+- Keep it short and plain: start from one concrete example of what a user sees, and name things by what they do, not by codenames.
+- Put what Youhao must do first (or say nothing is needed), then what happens next.
+- A decision needs its background, the options, a recommendation, and what the other choice leads to. A merge request lists each PR with what it does and its risk.
+- Show times in local time, not UTC.
+
 ## Worktrees and submodules
 
 - Always change source in an isolated worktree, never the shared main checkout at `/Users/youhaowei/Projects/DashFrame` (enforced by `.husky/pre-commit`):
