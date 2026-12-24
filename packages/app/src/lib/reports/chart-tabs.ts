@@ -7,12 +7,7 @@ import type {
   Visualization,
   VisualizationType,
 } from "@dashframe/types";
-import {
-  cmd,
-  compactTiles,
-  fieldEncoding,
-  metricEncoding,
-} from "@dashframe/types";
+import { cmd, fieldEncoding, metricEncoding } from "@dashframe/types";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
@@ -357,40 +352,81 @@ export const NEW_CHART_SIZE = { width: 6, height: 6 } as const;
 
 type TileRect = Pick<DashboardItem, "x" | "y" | "width" | "height">;
 
+/** Tiles sharing a grid column. */
+const sharesColumn = (a: TileRect, b: TileRect) =>
+  a.x < b.x + b.width && b.x < a.x + a.width;
+
 /**
- * Where a new tile goes: the first free space the user sees, reading top to
- * bottom, left to right, so a second half-width chart sits beside the first.
- * Below every tile when nothing above has room. Adding the tile saves the
- * others at their drawn rows too, so they never move.
+ * Tiles at the rows the grid draws them: each slides up to the one above it.
+ * The grid does this on screen without saving, so saved rows go stale once a
+ * tile is removed.
  */
-export function placeNewTile<S extends Pick<TileRect, "width" | "height">>(
-  savedItems: readonly TileRect[],
-  size: S,
-): S & Pick<TileRect, "x" | "y"> {
-  const items = compactTiles(savedItems);
+function drawnTiles<T extends TileRect>(tiles: readonly T[]): T[] {
+  const drawn: T[] = [];
+  for (const tile of [...tiles].sort((a, b) => a.y - b.y || a.x - b.x)) {
+    const above = drawn.filter((other) => sharesColumn(other, tile));
+    const y = Math.max(0, ...above.map((other) => other.y + other.height));
+    drawn.push({ ...tile, y });
+  }
+  return drawn;
+}
+
+/** The first free space, reading top to bottom, left to right. */
+function firstFreeSpace(
+  tiles: readonly TileRect[],
+  size: Pick<TileRect, "width" | "height">,
+): Pick<TileRect, "x" | "y"> {
   const ascending = (a: number, b: number) => a - b;
   // A free space always starts at the edge of the report or of a tile.
-  const rows = [0, ...items.map((item) => item.y + item.height)].sort(
+  const rows = [0, ...tiles.map((tile) => tile.y + tile.height)].sort(
     ascending,
   );
-  const columns = [0, ...items.map((item) => item.x + item.width)]
+  const columns = [0, ...tiles.map((tile) => tile.x + tile.width)]
     .filter((x) => x + size.width <= REPORT_COLUMNS)
     .sort(ascending);
   for (const y of rows) {
     const x = columns.find((left) =>
-      items.every(
-        (item) =>
-          left + size.width <= item.x ||
-          item.x + item.width <= left ||
-          y + size.height <= item.y ||
-          item.y + item.height <= y,
+      tiles.every(
+        (tile) =>
+          !sharesColumn(tile, { ...size, x: left, y }) ||
+          y + size.height <= tile.y ||
+          tile.y + tile.height <= y,
       ),
     );
-    if (x !== undefined) return { ...size, x, y };
+    if (x !== undefined) return { x, y };
   }
   // The last row is below every tile, so this is reached only by a tile wider
   // than the report.
-  return { ...size, x: 0, y: rows[rows.length - 1]! };
+  return { x: 0, y: rows[rows.length - 1]! };
+}
+
+/**
+ * Adds a tile in the first free space the user sees, so a second half-width
+ * chart sits beside the first. Tiles whose saved row is stale are saved where
+ * they are drawn, as a drag does, so none of them moves.
+ */
+export function buildAddTileCommands(
+  dashboardId: string,
+  items: readonly Pick<DashboardItem, "id" | keyof TileRect>[],
+  tile: Omit<DashboardItem, "x" | "y">,
+): Command[] {
+  const drawn = drawnTiles(items);
+  const savedRows = new Map(items.map((item) => [item.id, item.y]));
+  return [
+    ...drawn
+      .filter((item) => item.y !== savedRows.get(item.id))
+      .map((item) =>
+        cmd("UpdateDashboardItem", {
+          dashboardId: dashboardId as UUID,
+          itemId: item.id,
+          updates: { y: item.y },
+        }),
+      ),
+    cmd("AddDashboardItem", {
+      dashboardId: dashboardId as UUID,
+      item: { ...tile, ...firstFreeSpace(drawn, tile) },
+    }),
+  ];
 }
 
 /**
@@ -425,14 +461,11 @@ export function buildLandChartCommands(input: {
           ? { x: value, y: group }
           : { x: group, y: value },
     }),
-    cmd("AddDashboardItem", {
-      dashboardId: report.id,
-      item: {
-        id: crypto.randomUUID() as UUID,
-        type: "visualization",
-        visualizationId: chartId as UUID,
-        ...placeNewTile(report.items, NEW_CHART_SIZE),
-      },
+    ...buildAddTileCommands(report.id, report.items, {
+      id: crypto.randomUUID() as UUID,
+      type: "visualization",
+      visualizationId: chartId as UUID,
+      ...NEW_CHART_SIZE,
     }),
   ];
 }
