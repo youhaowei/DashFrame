@@ -650,12 +650,14 @@ function configEdit(
   }
   if (extra) Object.assign(config, extra);
 }
+/** Who a created artifact is recorded as made by; the caller when omitted. */
+type Author = { kind: "user" | "agent"; name?: string };
 export async function execute(
   graph: Graph,
   commands: Command[],
   workspaceId: string,
   now: number,
-  options: { host?: boolean; service?: boolean } = {},
+  options: { host?: boolean; service?: boolean; author?: Author } = {},
 ) {
   if (commands.length > 200)
     throw new Error("A batch is limited to 200 commands");
@@ -702,6 +704,7 @@ async function run(
   options: {
     host?: boolean;
     service?: boolean;
+    author?: Author;
     deferMetricValidation?: boolean;
   },
 ): Promise<Json> {
@@ -713,6 +716,10 @@ async function run(
       p === "refreshDataTableCmd")
   )
     throw new Error("Service principal cannot perform this command");
+  const madeBy: ObjectValue = {
+    kind: options.author?.kind ?? (options.service ? "agent" : "user"),
+    ...(options.author?.name ? { name: options.author.name } : {}),
+  };
   const create = async (table: ArtifactTable, attrs: Partial<ArtifactRow>) => {
     const key = id(a.id);
     if (await graph.has(table, key))
@@ -749,9 +756,7 @@ async function run(
       kind: type,
       storage: "live",
       config,
-      createdBy: a.createdBy
-        ? record(a.createdBy)
-        : { kind: options.service ? "agent" : "user" },
+      createdBy: a.createdBy ? record(a.createdBy) : madeBy,
     });
   }
   if (p === "setDataSourceConfig") {
@@ -845,7 +850,7 @@ async function run(
     await validateDerived(graph, def, options.deferMetricValidation);
     return await create("insights", {
       definition: def,
-      createdBy: { kind: options.service ? "agent" : "user" },
+      createdBy: madeBy,
     });
   }
   if (
@@ -1124,7 +1129,7 @@ async function run(
       chartType: str(a.visualizationType, "visualizationType"),
       encoding,
       options: { spec: stripSpec(a.spec ?? {}) },
-      createdBy: { kind: "user" },
+      createdBy: madeBy,
     });
   }
   if (p === "setChartType" || p === "setChartEncoding") {
@@ -1142,7 +1147,7 @@ async function run(
       description: typeof a.description === "string" ? a.description : null,
       layout: [],
       controls: null,
-      createdBy: { kind: "user" },
+      createdBy: madeBy,
     });
   if (
     [

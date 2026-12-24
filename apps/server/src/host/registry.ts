@@ -62,9 +62,18 @@ export const hostOperations = {
     return result;
   }),
   draftBatch: operation(
-    batch.extend({ draftId: z.string().uuid().optional() }),
+    batch.extend({
+      draftId: z.string().uuid().optional(),
+      agent: z.string().optional(),
+    }),
     async (ctx, input) => {
-      const result = await executeHostCommandBatch(ctx, input, "draft");
+      // A key the owner named says who this is better than the client does.
+      const agent = (await access.credentialName(ctx)) ?? input.agent;
+      const result = await executeHostCommandBatch(
+        ctx,
+        { ...input, ...(agent ? { agent } : {}) },
+        "draft",
+      );
       if (!result || !("draftId" in result))
         throw new Error("Unexpected host draft result");
       return result;

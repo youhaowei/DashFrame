@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { getAccessCapabilities } from "./access-credentials";
+import { credentialName, getAccessCapabilities } from "./access-credentials";
 import type { HostContext } from "./context";
 
 const store = {
@@ -15,6 +15,29 @@ function context(overrides: Partial<HostContext>): HostContext {
     ...overrides,
   } as unknown as HostContext;
 }
+
+describe("credentialName", () => {
+  it("labels a draft with its access key's name and never fails the draft", async () => {
+    const named = (list: () => Promise<unknown>) =>
+      credentialName(
+        context({
+          principal: { kind: "service", credentialId: "k" },
+          accessCredentials: {
+            ...store,
+            list,
+          } as unknown as HostContext["accessCredentials"],
+        }),
+      );
+    expect(await named(async () => [{ id: "k", name: "Nightly bot" }])).toBe(
+      "Nightly bot",
+    );
+    expect(
+      await named(async () => {
+        throw new Error("vault unavailable");
+      }),
+    ).toBeUndefined();
+  });
+});
 
 describe("getAccessCapabilities", () => {
   it("lets the owner manage credentials when the host has a secret key", async () => {

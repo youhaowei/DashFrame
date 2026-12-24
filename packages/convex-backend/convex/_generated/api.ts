@@ -6,6 +6,7 @@ import {
 } from "convex/server";
 import type * as charts from "../charts";
 import type * as app from "../app";
+import type * as publications from "../publications";
 import type * as host from "../host";
 import type * as connectorSetup from "../connectorSetup";
 import type * as admission from "../admission";
@@ -17,6 +18,7 @@ import type * as agentGrants from "../agentGrants";
 const fullApi = anyApi as unknown as ApiFromModules<{
   app: typeof app;
   charts: typeof charts;
+  publications: typeof publications;
   host: typeof host;
   connectorSetup: typeof connectorSetup;
   admission: typeof admission;

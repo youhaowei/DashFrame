@@ -1579,6 +1579,7 @@ export function createMcpTools(
             commands,
             operationId,
             ...(draftId === undefined ? {} : { draftId }),
+            ...(context.agent ? { agent: context.agent } : {}),
           },
           { principal: context.principal },
         );

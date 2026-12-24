@@ -6,6 +6,7 @@ import { findLateBound } from "./lateBound";
 import { redact } from "./preview";
 import { openGraph, persist, draft, readGraph, log } from "./store";
 import { execute } from "./engine";
+import { agentName, draftAuthor } from "./publications";
 
 export async function operation(
   ctx: QueryCtx,
@@ -104,9 +105,11 @@ export async function runHostDraft(
     principal: typeof hostPrincipal.type;
     commands: (typeof command.type)[];
     draftId?: string;
+    agent?: string;
   },
 ) {
   const who = await hostIdentity(ctx, args.workspaceId, args.principal);
+  const agent = agentName(args.agent);
   let row;
   if (args.draftId) row = await draft(ctx, who, args.draftId, true);
   else {
@@ -121,6 +124,7 @@ export async function runHostDraft(
         updatedAt: now,
         commandCount: 0,
         channel: "host",
+        ...(agent ? { agent } : {}),
       });
     row = (await ctx.db.get(id))!;
   }
@@ -134,7 +138,7 @@ export async function runHostDraft(
       args.commands,
       args.workspaceId,
       Date.now(),
-      { host: true, service: who.kind === "service" },
+      { host: true, service: who.kind === "service", author: draftAuthor(row) },
     );
   await replaceDraft(ctx, row, commands, graph);
   return { draftId: row.draftId, results };

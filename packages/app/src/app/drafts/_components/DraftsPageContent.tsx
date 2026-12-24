@@ -11,6 +11,7 @@ import {
   WorkbenchPaneToggle,
   useWorkbenchPanes,
 } from "@/components/workbench/Workbench";
+import { PublishHistorySheet } from "@/components/publish-history/PublishHistorySheet";
 import { queryStatus } from "@/data/query-status";
 import { useArtifactList } from "@/data/artifact-lists";
 import type { PreviewDiff } from "@dashframe/types";
@@ -32,6 +33,7 @@ import {
   MoreIcon,
 } from "@wystack/ui-react/icons";
 import { useQuery_experimental as useQuery, useMutation } from "convex/react";
+import { HistoryIcon } from "lucide-react";
 import {
   useEffect,
   useLayoutEffect,
@@ -190,6 +192,7 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
   const lifecycleInFlight = useRef(false);
   // The draft the open Discard dialog asks about, as the reviewer saw it.
   const [discarding, setDiscarding] = useState<DiscardSnapshot | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   // Selections and errors belong to the draft they were made on.
   const [selection, setSelection] = useState({ draftId: "", key: "" });
   const [reviewError, setReviewError] = useState({
@@ -370,6 +373,10 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
     />
   );
 
+  const historySheet = (
+    <PublishHistorySheet open={historyOpen} onOpenChange={setHistoryOpen} />
+  );
+
   if (isLoadingDrafts || isDraftsError || !selectedDraft) {
     return (
       <AppLayout pageHeader={null} childrenClassName="overflow-hidden">
@@ -379,10 +386,12 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
               status={draftsStatusOf(isLoadingDrafts, isDraftsError)}
               waiting={drafts.length}
               onReopenAll={reopenAll}
+              onShowHistory={() => setHistoryOpen(true)}
             />
           </div>
         </Workbench>
         {discardDialog}
+        {historySheet}
       </AppLayout>
     );
   }
@@ -489,6 +498,10 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
               }
             />
             <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={() => setHistoryOpen(true)}>
+                <HistoryIcon className="mr-2 h-4 w-4" />
+                Publish history
+              </DropdownMenuItem>
               <DropdownMenuItem
                 disabled={busy !== null || !discardTarget}
                 onClick={handleDiscard}
@@ -519,6 +532,7 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
         </div>
       </Workbench>
       {discardDialog}
+      {historySheet}
     </AppLayout>
   );
 }
@@ -580,10 +594,12 @@ function NoOpenDraft({
   status,
   waiting,
   onReopenAll,
+  onShowHistory,
 }: {
   status: DraftsStatus;
   waiting: number;
   onReopenAll: () => void;
+  onShowHistory: () => void;
 }) {
   if (status === "loading") return <CentreLoading label="Loading drafts…" />;
   if (status === "error")
@@ -609,6 +625,13 @@ function NoOpenDraft({
     <CentreMessage
       title="No changes waiting for review"
       line="When an agent proposes changes to your project, they wait here until you publish them."
+      action={
+        <Button
+          variant="outline"
+          label="Publish history"
+          onClick={onShowHistory}
+        />
+      }
     />
   );
 }

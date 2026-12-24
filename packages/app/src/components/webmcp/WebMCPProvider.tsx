@@ -14,6 +14,9 @@ import { useWebMCPHighlightController } from "./highlight";
 import { createWebMCPTools, defineWebMCPToolDependencies } from "./tools";
 import { useWebMCPTools } from "./webmcp";
 
+/** WebMCP does not say which agent calls it, so its drafts name the route. */
+const BROWSER_AGENT = "Browser agent";
+
 /**
  * Shared web/Electron capability provider. Browsers without WebMCP, including
  * the Electron renderer, take the feature-detected no-op path in the hook.
@@ -72,6 +75,7 @@ export function WebMCPProvider({ children }: { children: ReactNode }) {
             stageDraft: async (commands: readonly Command[], draftId) =>
               draftBatch({
                 commands: [...commands],
+                agent: BROWSER_AGENT,
                 ...(draftId ? { draftId } : {}),
               }),
           },

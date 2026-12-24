@@ -63,6 +63,8 @@ export interface CommandResult {
 export type ArtifactProvenance = {
   kind: "user" | "agent";
   id?: string;
+  /** What the agent calls itself. */
+  name?: string;
   runId?: string;
 };
 

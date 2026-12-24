@@ -25,6 +25,8 @@ const DASHFRAME_ICON =
 export interface McpRequestContext {
   principal: unknown;
   draftId?: string;
+  /** What the client called itself when it connected; a stateless call cannot know. */
+  agent?: string;
 }
 
 export type McpMode = "stateful" | "stateless";
@@ -84,6 +86,13 @@ function requestDraftId(body: unknown): string | undefined {
   if (typeof args !== "object" || args === null) return undefined;
   const draftId = (args as Record<string, unknown>).draftId;
   return typeof draftId === "string" ? draftId : undefined;
+}
+
+/** The connecting agent's own name for itself, as its `initialize` states it. */
+function clientName(body: unknown): string | undefined {
+  if (!isInitializeRequest(body)) return undefined;
+  const { title, name } = body.params.clientInfo;
+  return title || name || undefined;
 }
 
 /**
@@ -422,7 +431,11 @@ export function createMcpRoute(opts: McpRouteOptions) {
           }
           await closeSession(eligible[0]);
         }
-        const opened = await openSession(principal, key);
+        const opened = await openSession(
+          principal,
+          key,
+          clientName(parsedBody),
+        );
         // Keep admission reserved through handleRequest: the transport inserts
         // into `sessions` only from onsessioninitialized during this call.
         return opened.transport.handleRequest(c.req.raw, { parsedBody });
@@ -440,8 +453,12 @@ export function createMcpRoute(opts: McpRouteOptions) {
   async function openSession(
     principal: unknown,
     key: string,
+    agent: string | undefined,
   ): Promise<ActiveMcpSession> {
-    const context: McpRequestContext = { principal };
+    const context: McpRequestContext = {
+      principal,
+      ...(agent ? { agent } : {}),
+    };
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: () => crypto.randomUUID(),
       enableJsonResponse: true,

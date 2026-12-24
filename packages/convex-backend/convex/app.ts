@@ -58,6 +58,7 @@ import {
   DRAFT_COMMAND_LIMIT,
 } from "./store";
 import { execute } from "./engine";
+import { agentName, draftAuthor, persistPublication } from "./publications";
 import { type Graph, type Where, capMessage, graphKey, canRead } from "./graph";
 import {
   describeCommand,
@@ -456,11 +457,17 @@ export async function replaceDraft(
   });
 }
 export const draftBatch = mutation({
-  args: { commands: v.array(publicCommand), ...draftArg },
+  args: {
+    commands: v.array(publicCommand),
+    ...draftArg,
+    /** Set when an agent in the browser makes the draft, to name it. */
+    agent: v.optional(v.string()),
+  },
   returns: v.object({ draftId: v.string(), results: resultValidator }),
   handler: async (ctx, args) => {
     const who = await principal(ctx);
     let row: Doc<"drafts">;
+    const agent = agentName(args.agent);
     if (args.draftId) row = await draft(ctx, who, args.draftId, true);
     else {
       const draftId = crypto.randomUUID(),
@@ -473,6 +480,7 @@ export const draftBatch = mutation({
           createdAt: now,
           updatedAt: now,
           commandCount: 0,
+          ...(agent ? { agent } : {}),
         });
       row = (await ctx.db.get(_id))!;
     }
@@ -486,7 +494,7 @@ export const draftBatch = mutation({
       args.commands,
       who.workspaceId,
       Date.now(),
-      { service: who.kind === "service" },
+      { service: who.kind === "service", author: draftAuthor(row) },
     );
     await replaceDraft(ctx, row, commands, graph);
     return { draftId: row.draftId, results };
@@ -565,6 +573,8 @@ export const listDrafts = query({
         v.literal("service"),
         v.literal("host"),
       ),
+      /** What the agent that made it calls itself. */
+      agent: v.optional(v.string()),
     }),
   ),
   handler: async (ctx) => {
@@ -597,6 +607,7 @@ export const listDrafts = query({
           : row.channel === "host"
             ? ("host" as const)
             : ("user" as const),
+        ...(row.agent ? { agent: row.agent } : {}),
       };
     });
   },
@@ -685,6 +696,7 @@ export const publishDraft = mutation({
     results: resultValidator,
     commands: v.array(publicCommand),
     tablesWritten: v.array(v.string()),
+    publicationId: v.string(),
   }),
   handler: async (ctx, args) => {
     const who = await principal(ctx);
@@ -732,15 +744,24 @@ export const publishDraft = mutation({
     const graph = openGraph(ctx, who),
       results = await execute(graph, commands, who.workspaceId, Date.now(), {
         host: true,
+        author: draftAuthor(row),
       });
     await guardDraftMeasures(graph, concurrent);
-    const tablesWritten = await persist(ctx, who.workspaceId, graph);
+    const { publicationId, tablesWritten } = await persistPublication(
+      ctx,
+      who,
+      graph,
+      row,
+      commands,
+      results,
+    );
     await eraseDraft(ctx, row);
     return {
       mode: "commit" as const,
       results,
       commands: commands.map((c) => ({ ...c, args: redact(record(c.args)) })),
       tablesWritten,
+      publicationId,
     };
   },
 });
@@ -823,7 +844,10 @@ export const reviseDraft = mutation({
       who,
       prior.filter((c) => c.editedKeys),
     );
-    await execute(graph, next, who.workspaceId, row.createdAt, { host: true });
+    await execute(graph, next, who.workspaceId, row.createdAt, {
+      host: true,
+      author: draftAuthor(row),
+    });
     await replaceDraft(ctx, row, next, graph, prior);
     return {
       draftId: row.draftId,

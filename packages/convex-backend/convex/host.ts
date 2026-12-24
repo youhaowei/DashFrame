@@ -1463,6 +1463,42 @@ export const clearAllData = internalMutation({
           .take(limit),
       erase,
     );
+    // The history of what is gone goes too. It holds no frame or secret.
+    const forget = async (
+      rows: Doc<
+        "publications" | "publicationChanges" | "publicationDashboards"
+      >[],
+    ) => {
+      for (const row of rows) await ctx.db.delete(row._id);
+    };
+    await step(
+      (limit) =>
+        ctx.db
+          .query("publications")
+          .withIndex("by_workspaceId", (q) => q.eq("workspaceId", workspaceId))
+          .take(limit),
+      forget,
+    );
+    await step(
+      (limit) =>
+        ctx.db
+          .query("publicationChanges")
+          .withIndex("by_workspaceId_and_publicationId", (q) =>
+            q.eq("workspaceId", workspaceId),
+          )
+          .take(limit),
+      forget,
+    );
+    await step(
+      (limit) =>
+        ctx.db
+          .query("publicationDashboards")
+          .withIndex("by_workspaceId_and_dashboardId", (q) =>
+            q.eq("workspaceId", workspaceId),
+          )
+          .take(limit),
+      forget,
+    );
     if (complete) {
       await endBulkRun(ctx, workspaceId, "clearAllData", runId);
       return { complete: true };

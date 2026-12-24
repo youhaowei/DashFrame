@@ -79,6 +79,7 @@ export function DraftConfigPane({ draft, review }: DraftConfigPaneProps) {
             </Setting>
           )}
 
+          {draft.agent && <Setting label="Made by">{draft.agent}</Setting>}
           <Setting label="Made through">{ORIGIN_COPY[draft.createdBy]}</Setting>
 
           {created && (
