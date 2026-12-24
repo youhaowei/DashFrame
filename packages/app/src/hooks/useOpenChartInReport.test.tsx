@@ -104,7 +104,7 @@ describe("startChart", () => {
     const [create] = sentCommands();
     expect(create).toMatchObject({
       path: "createDashboardCmd",
-      args: { name: "Untitled report" },
+      args: { name: "Untitled dashboard" },
     });
     expect(mockCommitBatch.mock.invocationCallOrder[0]).toBeLessThan(
       mockCreateChartInsight.mock.invocationCallOrder[0]!,
@@ -159,7 +159,7 @@ describe("startChart", () => {
     });
     expect(opened).toBe(false);
     expect(mockToastError).toHaveBeenCalledWith(
-      "That report no longer exists. Pick another one.",
+      "That dashboard no longer exists. Pick another one.",
     );
     expect(mockCreateChartInsight).not.toHaveBeenCalled();
     expect(sentCommands()).toEqual([]);
@@ -195,7 +195,7 @@ describe("startChart", () => {
       opened = await result.current.startChart({ kind: "new" }, TABLE);
     });
     expect(opened).toBe(false);
-    expect(mockToastError).toHaveBeenCalledWith("Couldn't start a report");
+    expect(mockToastError).toHaveBeenCalledWith("Couldn't start a dashboard");
     expect(mockCreateChartInsight).not.toHaveBeenCalled();
   });
 });
@@ -284,7 +284,7 @@ describe("openChart", () => {
     expect(opened).toBe(false);
     expect(sentCommands()).toEqual([]);
     expect(mockToastError).toHaveBeenCalledWith(
-      "That report no longer exists. Pick another one.",
+      "That dashboard no longer exists. Pick another one.",
     );
   });
 
@@ -301,7 +301,7 @@ describe("openChart", () => {
     });
     expect(opened).toBe(false);
     expect(mockToastError).toHaveBeenCalledWith(
-      "Couldn't place the chart on the report",
+      "Couldn't place the chart on the dashboard",
     );
     expect(mockNavigate).not.toHaveBeenCalled();
   });

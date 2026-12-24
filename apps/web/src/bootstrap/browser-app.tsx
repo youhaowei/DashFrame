@@ -66,7 +66,7 @@ export async function createBrowserApp(
             </ChartEngineProvider>
           </Provider>
         ) : (
-          <p>Report unavailable.</p>
+          <p>Dashboard unavailable.</p>
         );
     return {
       element,

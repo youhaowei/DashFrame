@@ -53,9 +53,9 @@ type NavItem = {
 
 const navItems: NavItem[] = [
   {
-    name: "Reports",
+    name: "Dashboards",
     href: "/dashboards",
-    description: "Build and view reports",
+    description: "Build and view dashboards",
     icon: GridIcon,
     activePrefixes: ["/dashboards"],
   },

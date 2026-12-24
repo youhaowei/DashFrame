@@ -191,7 +191,7 @@ export function ReportChartTab({
           return;
         console.error("[ReportChartTab] placing the chart failed:", error);
         lastAttempt.current = null;
-        toast.error("Couldn't place the chart on the report");
+        toast.error("Couldn't place the chart on the dashboard");
         return;
       } finally {
         if (landing.get(id) === pending) landing.delete(id);
@@ -234,7 +234,7 @@ export function ReportChartTab({
     return (
       <CentreMessage>
         {insightsLoaded
-          ? "This chart is gone. Close its tab to go back to the report."
+          ? "This chart is gone. Close its tab to go back to the dashboard."
           : "Loading chart..."}
       </CentreMessage>
     );
@@ -333,12 +333,12 @@ function UnfinishedChartHeader({
   insight: Insight;
   discard: ReactNode;
 }) {
-  let hint = "Add a field and a metric to place it on the report";
-  if (isReadyToLand(insight)) hint = "Ready to place on the report";
+  let hint = "Add a field and a metric to place it on the dashboard";
+  if (isReadyToLand(insight)) hint = "Ready to place on the dashboard";
   else if (insight.selectedFields.length)
-    hint = "Add a metric to place it on the report";
+    hint = "Add a metric to place it on the dashboard";
   else if (insight.metrics?.length)
-    hint = "Add a field to place it on the report";
+    hint = "Add a field to place it on the dashboard";
   return (
     <>
       <span className="max-w-48 truncate px-1 text-sm font-semibold text-neutral-fg">
@@ -384,7 +384,7 @@ function DiscardChart({
     confirm({
       title: "Discard unfinished chart?",
       description:
-        "This removes the unfinished chart from this report. To keep your work, close the tab and reopen it from Unfinished charts.",
+        "This removes the unfinished chart from this dashboard. To keep your work, close the tab and reopen it from Unfinished charts.",
       confirmLabel: "Discard",
       variant: "destructive",
       onCancel: () => {

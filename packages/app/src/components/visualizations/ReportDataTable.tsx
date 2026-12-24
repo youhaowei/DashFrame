@@ -217,7 +217,7 @@ export function ReportDataTable({
     if (!dimensionColumns.length)
       dimensionColumns.push({
         id: "report_label",
-        label: "Report",
+        label: "Records",
         width: REPORT_DIMENSION_COLUMN_WIDTH,
         format: dimensionLabel,
       });
@@ -261,7 +261,7 @@ export function ReportDataTable({
   if (state?.fetch === fetchData && state.error)
     return (
       <ErrorState
-        title="Couldn't load report"
+        title="Couldn't load table"
         description={state.error}
         retryAction={{ label: "Retry", onClick: state.retry }}
         size="sm"
@@ -273,7 +273,7 @@ export function ReportDataTable({
         className="flex h-full items-center justify-center"
         role="status"
         aria-busy="true"
-        aria-label="Loading report"
+        aria-label="Loading table"
       >
         <Spinner />
       </div>

@@ -395,8 +395,8 @@ export function VisualizationConfigPanel({
         />
         {seriesColumn && colorReplaced && (
           <p className="mt-3 text-[11px] leading-4 text-neutral-fg-subtle">
-            Series colors follow the saved Color field. Reset the report’s field
-            choices to edit them.
+            Series colors follow the saved Color field. Reset the dashboard’s
+            field choices to edit them.
           </p>
         )}
         {frameId &&

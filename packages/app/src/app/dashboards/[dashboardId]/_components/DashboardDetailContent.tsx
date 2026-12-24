@@ -168,7 +168,7 @@ export default function DashboardDetailContent({
     };
     cleanup().catch(() =>
       toast.error(
-        "Couldn't clean up old unfinished charts. Reopen this report to retry.",
+        "Couldn't clean up old unfinished charts. Reopen this dashboard to retry.",
       ),
     );
     return () => {
@@ -316,7 +316,7 @@ export default function DashboardDetailContent({
     return [
       {
         id: REPORT_TAB_ID,
-        label: dashboard?.name || "Untitled report",
+        label: dashboard?.name || "Untitled dashboard",
         icon: <DashboardIcon className="size-3.5" />,
         pinned: "start",
       },
@@ -340,7 +340,7 @@ export default function DashboardDetailContent({
     () =>
       dashboard
         ? {
-            label: "Report and its charts",
+            label: "Dashboard and its charts",
             tabs: topBarTabItems,
             activeId: activeTabId,
             onSelect: (id: string) =>
@@ -427,7 +427,7 @@ export default function DashboardDetailContent({
       <div className="flex h-full items-center justify-center px-6 text-center">
         <div>
           <h1 className="text-lg font-semibold text-neutral-fg">
-            Couldn&apos;t load report contents
+            Couldn&apos;t load dashboard contents
           </h1>
           <p className="mt-2 text-sm text-neutral-fg-subtle">
             Something went wrong. Check your connection and try again.
@@ -439,7 +439,7 @@ export default function DashboardDetailContent({
 
   // Show loading state until we have the dashboard (or any fetch is in progress)
   if (isLoading || isFetching || visualizationsLoading || !dashboard) {
-    return <LoadingState title="Loading report..." className="h-full" />;
+    return <LoadingState title="Loading dashboard..." className="h-full" />;
   }
 
   const addItem = async (
@@ -473,8 +473,8 @@ export default function DashboardDetailContent({
       });
       return true;
     } catch (error) {
-      console.error("Failed to add report item", error);
-      toast.error("Couldn't add report item");
+      console.error("Failed to add dashboard item", error);
+      toast.error("Couldn't add dashboard item");
       return false;
     } finally {
       setIsAddPending(false);
@@ -539,7 +539,7 @@ export default function DashboardDetailContent({
     <div
       id={REPORT_PANEL_ID}
       role="tabpanel"
-      aria-label="Report"
+      aria-label="Dashboard"
       // The report reads as a gallery: paper tiles on a tinted canvas.
       className="flex h-full flex-col bg-gallery-canvas"
     >
@@ -551,9 +551,9 @@ export default function DashboardDetailContent({
             key={dashboard.id}
             id={dashboard.id}
             name={dashboard.name}
-            label="Report name"
-            placeholder="Untitled report"
-            failureMessage="Couldn't rename the report"
+            label="Dashboard name"
+            placeholder="Untitled dashboard"
+            failureMessage="Couldn't rename the dashboard"
             // Sized to the name, so the contents count stays beside it.
             className="-ml-1 field-sizing-content max-w-[calc(100%+0.25rem)]"
           />
@@ -601,7 +601,7 @@ export default function DashboardDetailContent({
                 size="sm"
                 variant="ghost"
                 icon={EditIcon}
-                label="Edit report"
+                label="Edit dashboard"
                 onClick={() => setIsEditable(true)}
               />
             )}
@@ -629,11 +629,11 @@ export default function DashboardDetailContent({
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onClick={() => setIsChartPickerOpen(true)}>
                   <ChartIcon className="mr-2 h-4 w-4" />
-                  Chart
+                  New chart
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setIsSavedViewOpen(true)}>
                   <BookmarkIcon aria-hidden className="mr-2 h-4 w-4" />
-                  Saved view
+                  Existing chart
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   disabled={isAddPending}
@@ -664,8 +664,8 @@ export default function DashboardDetailContent({
         {dashboard.items.length === 0 ? (
           <div className="flex h-full items-center justify-center">
             <ArtifactEmptyState
-              title="Put something on this report"
-              description="Build a chart from your data, or add a view you already saved."
+              title="Put something on this dashboard"
+              description="Build a chart from your data, or add one you already have."
               action={
                 <div className="flex flex-wrap justify-center gap-2">
                   <Button
@@ -675,7 +675,7 @@ export default function DashboardDetailContent({
                   />
                   <Button
                     variant="outline"
-                    label="Add a saved view"
+                    label="Use an existing chart"
                     onClick={() => setIsSavedViewOpen(true)}
                   />
                 </div>
@@ -697,16 +697,16 @@ export default function DashboardDetailContent({
       <Dialog open={isSavedViewOpen} onOpenChange={setIsSavedViewOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Add a saved view</DialogTitle>
+            <DialogTitle>Add an existing chart</DialogTitle>
           </DialogHeader>
           <div className="space-y-2 py-4">
-            <Label>Saved view</Label>
+            <Label>Chart</Label>
             <Select
               value={selectedVizId}
               onValueChange={(v) => setSelectedVizId(v ?? "")}
             >
               <SelectTrigger>
-                <SelectValue placeholder="Choose a saved view..." />
+                <SelectValue placeholder="Choose a chart..." />
               </SelectTrigger>
               <SelectContent>
                 {visualizations.map((viz) => (

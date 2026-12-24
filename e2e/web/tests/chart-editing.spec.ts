@@ -77,7 +77,7 @@ test.describe("Chart Editing", () => {
         },
       ],
     });
-    const summary = page.getByLabel("Report totals");
+    const summary = page.getByLabel("Totals", { exact: true });
     await expect(summary.getByText(/Previous:/)).toBeVisible();
     const total = page.getByText("Total", { exact: true });
     await total.scrollIntoViewIfNeeded();
@@ -169,7 +169,7 @@ test.describe("Chart Editing", () => {
     // The report's tab and the chart's tab both survive a reload; the URL
     // names the one that is active.
     await page
-      .getByRole("tab", { name: "Untitled report", exact: true })
+      .getByRole("tab", { name: "Untitled dashboard", exact: true })
       .click();
     await page.reload();
     const chartTab = page.getByRole("tab", { name: CHART_TAB, exact: true });

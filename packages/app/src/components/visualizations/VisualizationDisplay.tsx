@@ -193,8 +193,8 @@ function MissingSavedViewState() {
   return (
     <div className="flex h-full w-full items-center justify-center px-6">
       <p className="text-center text-sm text-neutral-fg-subtle">
-        This saved view was deleted. Remove it from the report or add another
-        saved view.
+        This chart was deleted. Remove it from the dashboard or add another
+        chart.
       </p>
     </div>
   );

@@ -188,11 +188,11 @@ export function CommandPalette() {
               try {
                 await commitBatch({
                   commands: [
-                    cmd("CreateDashboard", { id, name: "Untitled report" }),
+                    cmd("CreateDashboard", { id, name: "Untitled dashboard" }),
                   ],
                 });
               } catch {
-                toast.error("Couldn't create a report. Please try again.");
+                toast.error("Couldn't create a dashboard. Please try again.");
                 return;
               }
               await navigate({ to: `/dashboards/${id}` } as never);
@@ -231,7 +231,7 @@ export function CommandPalette() {
       open={open}
       onOpenChange={setOpen}
       title="Search"
-      description="Search reports, charts, data sources, tables, saved metrics and drafts, or run an action."
+      description="Search dashboards, charts, data sources, tables, saved metrics and drafts, or run an action."
       footer={<KeyHints />}
       className="duration-150"
     >

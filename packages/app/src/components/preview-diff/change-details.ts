@@ -20,17 +20,17 @@ export const KIND_LABELS: Record<ArtifactKind, string> = {
   // Frames are internal cached results, not artifacts users browse.
   dataFrame: "Cached result",
   visualization: "Chart",
-  dashboard: "Report",
+  dashboard: "Dashboard",
 };
 
-/** Plural nouns for counts such as "3 reports". */
+/** Plural nouns for counts such as "3 dashboards". */
 export const KIND_PLURALS: Record<ArtifactKind, string> = {
   dataSource: "data sources",
   dataTable: "tables",
   insight: "insights",
   dataFrame: "cached results",
   visualization: "charts",
-  dashboard: "reports",
+  dashboard: "dashboards",
 };
 
 export const CHANGE_LABELS: Record<PreviewDirectNode["change"], string> = {

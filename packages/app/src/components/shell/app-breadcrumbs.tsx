@@ -28,7 +28,7 @@ export interface AppBreadcrumb {
  * as the current page (`sectionTrail`); pages inside a section link back to it.
  */
 export const APP_SECTIONS = {
-  reports: { label: "Reports", to: "/dashboards" },
+  reports: { label: "Dashboards", to: "/dashboards" },
   dataSources: { label: "Data sources", to: "/data-sources" },
   drafts: { label: "Drafts", to: "/drafts" },
   settings: { label: "Settings", to: "/settings" },

@@ -67,7 +67,7 @@ export function Ga4SignInAgain({ sourceId, onSignedIn }: Ga4SignInAgainProps) {
         </p>
         <p className="mt-1 text-sm text-neutral-fg-subtle">
           Sign in again with the Google account that connected this source. Its
-          tables and reports stay as they are.
+          tables and dashboards stay as they are.
         </p>
       </div>
       <GoogleSignInButton

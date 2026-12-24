@@ -25,7 +25,7 @@ export function ReportKpis({
   );
   return (
     <dl
-      aria-label="Report totals"
+      aria-label="Totals"
       className={
         tile
           ? "grid shrink-0 grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-2 border-b border-neutral-border px-3 py-2"

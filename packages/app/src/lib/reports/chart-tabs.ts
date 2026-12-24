@@ -229,7 +229,7 @@ export function countReportsUsingChart(
 }
 
 export function reportsUsingChartLabel(count: number): string {
-  return `Used in ${count} report${count === 1 ? "" : "s"}`;
+  return `Used in ${count} dashboard${count === 1 ? "" : "s"}`;
 }
 
 type ChartRef = Pick<Visualization, "id" | "insightId">;
@@ -319,14 +319,14 @@ export function deleteChartDescription(
   const { reportCount, onThisReport } = deletion;
   const sentences = [`Are you sure you want to delete "${name}"?`];
   if (reportCount === 1 && onThisReport) {
-    sentences.push("It will be removed from this report.");
+    sentences.push("It will be removed from this dashboard.");
   } else if (onThisReport) {
     sentences.push(
-      `It will be removed from ${reportCount} reports, including this one.`,
+      `It will be removed from ${reportCount} dashboards, including this one.`,
     );
   } else if (reportCount > 0) {
     sentences.push(
-      `It will be removed from ${reportCount} other report${reportCount === 1 ? "" : "s"}.`,
+      `It will be removed from ${reportCount} other dashboard${reportCount === 1 ? "" : "s"}.`,
     );
   }
   if (deletion.deletesInsight) {

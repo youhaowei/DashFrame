@@ -43,7 +43,7 @@ export function ViewerChoiceCheckbox({
         id={hintId}
         className="pl-6 text-[11px] leading-4 text-neutral-fg-subtle"
       >
-        Viewers pick which of the marked {kind} the report shows.
+        Viewers pick which of the marked {kind} to show.
       </p>
     </div>
   );

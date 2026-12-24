@@ -97,7 +97,7 @@ beforeEach(() => {
 // ---------------------------------------------------------------------------
 
 function openCreateDialog() {
-  fireEvent.click(screen.getByRole("button", { name: /new report/i }));
+  fireEvent.click(screen.getByRole("button", { name: /new dashboard/i }));
 }
 
 function typeName(name: string) {
@@ -172,7 +172,9 @@ describe("DashboardsPage – delete confirmation", () => {
     await user.click(screen.getByRole("button", { name: "More options" }));
     await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
 
-    const dialog = screen.getByRole("alertdialog", { name: "Delete report" });
+    const dialog = screen.getByRole("alertdialog", {
+      name: "Delete dashboard",
+    });
     expect(dialog.textContent).toContain(
       'Are you sure you want to delete "Quarterly plan"? This action cannot be undone.',
     );
@@ -261,7 +263,7 @@ describe("DashboardsPage – delete confirmation", () => {
 
     render(<DashboardsPage />);
 
-    screen.getByRole("heading", { name: "Couldn't load reports" });
+    screen.getByRole("heading", { name: "Couldn't load dashboards" });
     expect(screen.queryByText(/Empty/)).toBeNull();
     expect(screen.queryByText("Quarterly plan")).toBeNull();
   });
@@ -446,7 +448,7 @@ describe("DashboardsPage – empty state", () => {
 
     render(<DashboardsPage />);
 
-    screen.getByRole("heading", { name: "No reports yet" });
+    screen.getByRole("heading", { name: "No dashboards yet" });
     const card = screen
       .getByRole("heading", { name: "Revenue by region" })
       .closest("article")!;
@@ -456,7 +458,7 @@ describe("DashboardsPage – empty state", () => {
     expect(screen.queryByText("Scratch question")).toBeNull();
 
     await user.click(
-      within(card).getByRole("button", { name: "Start report" }),
+      within(card).getByRole("button", { name: "Start dashboard" }),
     );
 
     await waitFor(() =>
@@ -468,7 +470,7 @@ describe("DashboardsPage – empty state", () => {
       commands: [
         {
           path: "createDashboardCmd",
-          args: { id: REPORT_ID, name: "Untitled report" },
+          args: { id: REPORT_ID, name: "Untitled dashboard" },
         },
         {
           path: "addDashboardItemCmd",
@@ -490,14 +492,16 @@ describe("DashboardsPage – empty state", () => {
 
     render(<DashboardsPage />);
 
-    screen.getByRole("heading", { name: "No reports yet" });
-    expect(screen.queryByRole("button", { name: "Start report" })).toBeNull();
+    screen.getByRole("heading", { name: "No dashboards yet" });
+    expect(
+      screen.queryByRole("button", { name: "Start dashboard" }),
+    ).toBeNull();
     expect(screen.queryByRole("link", { name: /connect data/ })).toBeNull();
     // An empty question list is not a load failure.
     expect(screen.queryByRole("alert")).toBeNull();
 
     await user.click(
-      screen.getByRole("button", { name: "Create your first report" }),
+      screen.getByRole("button", { name: "Create your first dashboard" }),
     );
     // The project has data, so the report opens without its chart picker.
     await waitFor(() =>
@@ -509,7 +513,7 @@ describe("DashboardsPage – empty state", () => {
       commands: [
         {
           path: "createDashboardCmd",
-          args: { id: REPORT_ID, name: "Untitled report" },
+          args: { id: REPORT_ID, name: "Untitled dashboard" },
         },
       ],
     });
@@ -527,10 +531,10 @@ describe("DashboardsPage – empty state", () => {
     ).toBeNull();
 
     expect(screen.getByRole("alert").textContent).toMatch(
-      /Couldn't load your recent questions/,
+      /Couldn't load your recent insights/,
     );
     // The report itself does not depend on questions, so creating stays open.
-    screen.getByRole("button", { name: "Create your first report" });
+    screen.getByRole("button", { name: "Create your first dashboard" });
   });
 
   it("does not welcome a project whose tables could not load", () => {
@@ -558,7 +562,9 @@ describe("DashboardsPage – empty state", () => {
     render(<DashboardsPage />);
 
     expect(screen.queryByText("Unknown table")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Start report" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Start dashboard" }),
+    ).toBeNull();
   });
 
   it("welcomes an empty project, whose blank report opens on its chart picker", async () => {

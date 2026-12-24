@@ -135,11 +135,11 @@ export function EmbeddedDashboard({ id, host }: { id: string; host: string }) {
       document.removeEventListener("visibilitychange", resume);
     };
   }, [ready, id, host]);
-  let status = "This report is empty.";
+  let status = "This dashboard is empty.";
   if (dashboard === undefined || (dashboard?.items.length && !loaded))
-    status = "Loading report…";
+    status = "Loading dashboard…";
   if (query.status === "error" || dashboard === null)
-    status = "Report unavailable. Reload to try again.";
+    status = "Dashboard unavailable. Reload to try again.";
   return (
     <ThemeProvider>
       <TooltipProvider>
@@ -151,8 +151,8 @@ export function EmbeddedDashboard({ id, host }: { id: string; host: string }) {
             <div ref={content} className="flow-root">
               {stale && (
                 <p role="alert" className="px-4 pt-3 text-sm">
-                  Refresh failed. Data may be out of date. The report will retry
-                  automatically.
+                  Refresh failed. Data may be out of date. The dashboard will
+                  retry automatically.
                 </p>
               )}
               {dashboard?.items.length && loaded ? (

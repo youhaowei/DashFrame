@@ -141,7 +141,7 @@ export function Ga4PropertyPicker({
       <div>
         <h2 className="text-lg font-semibold">Choose a property to import</h2>
         <p className="mt-1 text-sm text-neutral-fg-subtle">
-          Each property becomes a table you can build reports on.
+          Each property becomes a table you can build dashboards on.
         </p>
       </div>
       {body}

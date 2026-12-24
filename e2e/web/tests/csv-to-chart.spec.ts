@@ -37,7 +37,7 @@ test.describe("CSV to Chart", () => {
 
     // The chart is a tile of the new report now.
     await page
-      .getByRole("tab", { name: "Untitled report", exact: true })
+      .getByRole("tab", { name: "Untitled dashboard", exact: true })
       .click();
     await expect(page).toHaveURL(/\/dashboards\/[a-zA-Z0-9-]+$/);
     await waitForChart();

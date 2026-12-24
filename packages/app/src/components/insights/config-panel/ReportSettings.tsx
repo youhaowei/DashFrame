@@ -122,7 +122,7 @@ function SettingEditor({
       setError(
         cause instanceof Error
           ? cause.message
-          : "Could not save report settings.",
+          : "Couldn't save these settings.",
       );
     } finally {
       setSaving(false);
@@ -326,7 +326,7 @@ export function ReportPeriodControl({
             />
           )}
           <p className="text-xs text-neutral-fg-subtle">
-            Calendar periods use UTC. Relative dates update when the report
+            Calendar periods use UTC. Relative dates update when the insight
             runs.
           </p>
         </>

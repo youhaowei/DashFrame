@@ -52,14 +52,14 @@ beforeEach(() => {
   mockOpenChart.mockResolvedValue(true);
   server.visualizations = [{ id: "viz-1", name: "Revenue" }];
   server.dashboards = [
-    report("older", "Older report", 1, ["viz-other"]),
-    report("newer", "Newer report", 2, []),
+    report("older", "Older dashboard", 1, ["viz-other"]),
+    report("newer", "Newer dashboard", 2, []),
   ];
 });
 
 describe("OpenChartButton", () => {
   it("opens a chart on a report there", () => {
-    server.dashboards = [report("home", "Home report", 1, ["viz-1"])];
+    server.dashboards = [report("home", "Home dashboard", 1, ["viz-1"])];
     render(<OpenChartButton visualizationId="viz-1" />);
 
     fireEvent.click(screen.getByRole("button", { name: "Open chart" }));
@@ -77,12 +77,12 @@ describe("OpenChartButton", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Open chart" }));
     const dialog = await screen.findByRole("dialog", {
-      name: "Place Revenue on a report",
+      name: "Place Revenue on a dashboard",
     });
     const rows = within(dialog).getAllByRole("option");
     expect(rows.map((row) => row.textContent)).toEqual([
-      expect.stringContaining("Newer report"),
-      expect.stringContaining("Older report"),
+      expect.stringContaining("Newer dashboard"),
+      expect.stringContaining("Older dashboard"),
     ]);
     expect(rows[1]!.textContent).toContain("1 chart");
 

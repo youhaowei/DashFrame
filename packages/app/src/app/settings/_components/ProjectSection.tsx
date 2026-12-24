@@ -112,7 +112,7 @@ function ClearAllDataRow() {
           Clear all data
         </div>
         <p className="text-xs text-neutral-fg-subtle">
-          Permanently deletes every data source, insight, chart, report, and
+          Permanently deletes every data source, insight, chart, dashboard, and
           draft in this project.
         </p>
       </div>
@@ -130,7 +130,7 @@ function ClearAllDataRow() {
             <DialogTitle>Clear all data?</DialogTitle>
             <DialogDescription>
               This permanently deletes every data source, insight, chart,
-              report, and draft in this project. It can't be undone.
+              dashboard, and draft in this project. It can't be undone.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

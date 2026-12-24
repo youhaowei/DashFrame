@@ -25,7 +25,7 @@ describe("buildInsightModelMetadata", () => {
     } as DataTable;
     const report = {
       id: "10000000-0000-4000-8000-000000000014",
-      name: "Orders report",
+      name: "Orders dashboard",
       source: { sourceType: "dataTable", sourceId: tableId },
       selectedFields: [dateId, channelId],
       metrics: [],

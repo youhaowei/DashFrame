@@ -224,7 +224,7 @@ const expectUrl = (chart: string) =>
     expect(selectedTab()).toBe(LABELS[chart]);
   });
 const tabs = () =>
-  within(screen.getByRole("tablist", { name: "Report and its charts" }));
+  within(screen.getByRole("tablist", { name: "Dashboard and its charts" }));
 const tabLabels = () =>
   tabs()
     .getAllByRole("tab")
@@ -264,7 +264,7 @@ describe("DashboardDetailContent — chart tabs", () => {
     await user.click(tabs().getByRole("tab", { name: "Weekly sales" }));
     await expectUrl("");
     expect(tabLabels()).toEqual(["Weekly sales", "Revenue by region"]);
-    screen.getByRole("tabpanel", { name: "Report" });
+    screen.getByRole("tabpanel", { name: "Dashboard" });
   });
 
   it("opens the chart a link names, and the report for a chart that is gone", async () => {

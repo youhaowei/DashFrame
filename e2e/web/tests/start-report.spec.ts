@@ -34,7 +34,7 @@ test.describe("Start a report from a data source", () => {
     await page
       .getByRole("dialog")
       // A report row is an ItemCard, which renders a button with role option.
-      .getByRole("option", { name: /Untitled report/ })
+      .getByRole("option", { name: /Untitled dashboard/ })
       .click();
 
     await expectNewChartTab(page, "sales_data (2)");
@@ -49,7 +49,7 @@ test.describe("Start a report from a data source", () => {
   test("opens a new chart on a new report", async ({ page }) => {
     await page
       .getByRole("dialog")
-      .getByRole("button", { name: "New report", exact: true })
+      .getByRole("button", { name: "New dashboard", exact: true })
       .click();
 
     await expectNewChartTab(page, "sales_data (2)");

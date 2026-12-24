@@ -15,7 +15,7 @@ function NotFound() {
         The page you&apos;re looking for doesn&apos;t exist.
       </p>
       <Link to="/dashboards" className="text-sm underline">
-        Go to Reports
+        Go to Dashboards
       </Link>
     </div>
   );

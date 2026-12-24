@@ -93,7 +93,7 @@ export interface PaletteSources {
 export const RECENT_PER_KIND = 3;
 
 const GROUP_HEADINGS: Record<PaletteGroupId, string> = {
-  reports: "Reports",
+  reports: "Dashboards",
   charts: "Charts",
   data: "Data sources and tables",
   metrics: "Saved metrics",
@@ -122,9 +122,9 @@ const EMPTY_ORDER: PaletteGroupId[] = [
 // Keywords stay few, here and on every result: cmdk's ranking is a fuzzy
 // subsequence match, so each extra word lets more unrelated queries match.
 const ACTIONS: PaletteItem[] = [
-  action("new-report", "New report", ["create", "dashboard"]),
+  action("new-report", "New dashboard", ["create", "report"]),
   action("add-data-source", "Add data source", ["import", "connect"]),
-  action("go-reports", "Go to Reports", []),
+  action("go-reports", "Go to Dashboards", ["reports"]),
   action("go-data-sources", "Go to Data sources", []),
   action("go-drafts", "Go to Drafts", []),
   action("go-settings", "Go to Settings", [
@@ -225,7 +225,7 @@ function artifactItems(
       item: {
         id: `report:${report.id}`,
         kind: "report" as const,
-        label: report.name || "Untitled report",
+        label: report.name || "Untitled dashboard",
         detail:
           chartCount === undefined
             ? undefined
@@ -240,7 +240,7 @@ function artifactItems(
   const chartItems = (sources.charts ?? []).flatMap((chart) => {
     const report = reportByChart.get(chart.id);
     if (!report) return [];
-    const reportName = report.name || "Untitled report";
+    const reportName = report.name || "Untitled dashboard";
     return [
       {
         item: {

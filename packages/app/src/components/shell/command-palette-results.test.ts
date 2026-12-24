@@ -65,7 +65,7 @@ const sources: PaletteSources = {
   reports: [report("weekly", "Weekly sales", ["by-category"], 5)],
   charts: [
     { id: "by-category", name: "Sum of Sales by Category", createdAt: 0 },
-    { id: "loose", name: "Sales on no report", createdAt: 0 },
+    { id: "loose", name: "Sales on no dashboard", createdAt: 0 },
   ],
   dataSources: [{ id: "local", name: "Local Files", createdAt: 0 }],
   dataTables: [table("sales", "sales_data", ["Total sales"])],
@@ -81,15 +81,15 @@ describe("buildPaletteResults", () => {
       [
         "Actions",
         [
-          "New report",
+          "New dashboard",
           "Add data source",
-          "Go to Reports",
+          "Go to Dashboards",
           "Go to Data sources",
           "Go to Drafts",
           "Go to Settings",
         ],
       ],
-      ["Reports", ["Weekly sales"]],
+      ["Dashboards", ["Weekly sales"]],
       ["Charts", ["Sum of Sales by Category"]],
       ["Data sources and tables", ["Local Files", "sales_data"]],
       ["Saved metrics", ["Total sales"]],
@@ -99,14 +99,14 @@ describe("buildPaletteResults", () => {
 
   it("shows only the most recently updated few of a kind on an empty query", () => {
     const reports = Array.from({ length: RECENT_PER_KIND + 2 }, (_, index) =>
-      report(`r${index}`, `Report ${index}`, [], index),
+      report(`r${index}`, `Dashboard ${index}`, [], index),
     );
     const groups = buildPaletteResults({ reports }, "");
     const shown = groups.find((group) => group.id === "reports")!.items;
     expect(shown.map((item) => item.label)).toEqual([
-      "Report 4",
-      "Report 3",
-      "Report 2",
+      "Dashboard 4",
+      "Dashboard 3",
+      "Dashboard 2",
     ]);
   });
 
@@ -128,7 +128,9 @@ describe("buildPaletteResults", () => {
     const items = buildPaletteResults(sources, "sales").flatMap(
       (group) => group.items,
     );
-    expect(items.map((item) => item.label)).not.toContain("Sales on no report");
+    expect(items.map((item) => item.label)).not.toContain(
+      "Sales on no dashboard",
+    );
     expect(items.find((item) => item.kind === "chart")?.target).toEqual({
       kind: "chart",
       reportId: "weekly",
@@ -152,9 +154,9 @@ describe("buildPaletteResults", () => {
       [
         "Actions",
         [
-          "New report",
+          "New dashboard",
           "Add data source",
-          "Go to Reports",
+          "Go to Dashboards",
           "Go to Data sources",
           "Go to Drafts",
           "Go to Settings",
@@ -167,7 +169,7 @@ describe("buildPaletteResults", () => {
       ["Actions", ["Go to Settings"]],
     ]);
     expect(labels(buildPaletteResults(sources, ">new"))).toEqual([
-      ["Actions", ["New report"]],
+      ["Actions", ["New dashboard"]],
     ]);
   });
 

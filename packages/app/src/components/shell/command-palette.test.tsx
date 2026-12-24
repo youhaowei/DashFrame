@@ -119,7 +119,7 @@ describe("CommandPalette", () => {
     const input = await screen.findByRole("combobox", { name: "Search" });
     await waitFor(() => expect(document.activeElement).toBe(input));
     // Opens on actions, found without typing.
-    expect(screen.getByRole("option", { name: "New report" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "New dashboard" })).toBeTruthy();
 
     fireEvent.keyDown(input, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
@@ -277,7 +277,7 @@ describe("CommandPalette", () => {
     await waitFor(() =>
       expect(
         screen
-          .getByRole("option", { name: "Go to Reports" })
+          .getByRole("option", { name: "Go to Dashboards" })
           .getAttribute("data-selected"),
       ).toBe("true"),
     );
