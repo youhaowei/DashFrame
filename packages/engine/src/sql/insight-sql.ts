@@ -41,6 +41,7 @@ import type {
 } from "@dashframe/types";
 
 import {
+  literalOperand,
   AGGREGATIONS,
   isMeasureExpression,
   measureCombinesOver,
@@ -897,7 +898,7 @@ function validateFilterValue(value: unknown, field: string): void {
 function validateFilters(filters: InsightFilter[] | undefined): void {
   if (filters === undefined) return;
   for (const f of filters) {
-    validateFilterValue(f.value, f.field);
+    validateFilterValue(literalOperand(f.value), f.field);
   }
 }
 
@@ -911,7 +912,9 @@ function buildFilterPredicate(
   columnRef: string,
   filter: InsightFilter,
 ): string {
-  const { operator, value } = filter;
+  const { operator } = filter;
+  // Filters written as commands (every agent's) keep their literal in a tag.
+  const value = literalOperand(filter.value);
 
   switch (operator) {
     case "eq":

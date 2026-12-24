@@ -819,6 +819,23 @@ describe("buildInsightSQL — null handling and edge cases", () => {
     expect(sql).not.toContain("<> NULL");
   });
 
+  it.each([
+    ["ne", "EMEA", `<> 'EMEA'`],
+    ["in", ["EMEA", "APAC"], `IN ('EMEA', 'APAC')`],
+    ["eq", null, "IS NULL"],
+  ] as const)(
+    "compares a tagged %s operand by its literal, not the tag",
+    (operator, v, predicate) => {
+      const sql = build(
+        groupedInsight([
+          { field: "region", operator, value: { kind: "value", v } },
+        ]),
+      );
+      expect(sql).toContain(predicate);
+      expect(sql).not.toContain("[object Object]");
+    },
+  );
+
   it("routes a metric filter to HAVING even with no GROUP BY (metrics-only insight)", () => {
     // No selectedFields → no GROUP BY, but the query still aggregates (SUM).
     // A predicate on the metric must land in HAVING, not WHERE.
