@@ -12,7 +12,6 @@ import {
   useWorkbenchPanes,
 } from "@/components/workbench/Workbench";
 import { queryStatus } from "@/data/query-status";
-import { useArtifactList } from "@/data/artifact-lists";
 import type { PreviewDiff } from "@dashframe/types";
 import { getConvexClient } from "@/data/runtime";
 import { api } from "@dashframe/convex-backend/api";
@@ -42,8 +41,10 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { ChangeInspector } from "./ChangeInspector";
+import { ChangeResult, hasResult } from "./ChangeResult";
 import { DiscardDraftDialog, type DraftSteps } from "./DiscardDraftDialog";
 import { useClosedDraftTabs } from "./closed-draft-tabs";
+import { artifactNames, useDraftArtifacts } from "./draft-artifacts";
 import { DraftChangeList } from "./DraftChangeList";
 import { DraftConfigPane } from "./DraftConfigPane";
 import { OpenChartButton } from "./OpenChartButton";
@@ -198,15 +199,8 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
   });
 
   const changes = review ? draftChanges(review) : [];
-  const { data: savedVisualizations } = queryStatus(
-    useArtifactList({ query: api.app.listVisualizations, args: {} }),
-  );
-  // A tile's chart may be one this draft creates, so the draft's own charts
-  // are named first, then the saved ones.
-  const visualizationName = (id: string): string | undefined =>
-    (review?.diff as PreviewDiff | undefined)?.directNodes.find(
-      (node) => node.kind === "visualization" && node.nodeId === id,
-    )?.name || savedVisualizations?.find((viz) => viz.id === id)?.name;
+  const artifacts = useDraftArtifacts(review?.draftId ?? null);
+  const names = artifactNames(artifacts);
   const selectedChange =
     selection.draftId === selectedDraft?.draftId
       ? (changes.find((change) => change.key === selection.key) ?? null)
@@ -396,6 +390,15 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
       reviewError={shownReviewError}
       onRetry={() => globalThis.location.reload()}
       busy={busy !== null}
+      renderResult={(change) =>
+        change.type === "node" && hasResult(change) ? (
+          <ChangeResult
+            change={change}
+            diff={review.diff as PreviewDiff}
+            artifacts={artifacts}
+          />
+        ) : null
+      }
       onBindValue={(commandIndex, jsonPath, value) =>
         runRevision({ type: "bindOperand", commandIndex, jsonPath, value })
       }
@@ -424,7 +427,7 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
               onRemoveStep={(commandIndex) =>
                 runRevision({ type: "removeCommand", commandIndex })
               }
-              names={{ visualization: visualizationName }}
+              names={names}
               openAction={
                 selectedChange.type === "node" &&
                 selectedChange.node.kind === "visualization" ? (

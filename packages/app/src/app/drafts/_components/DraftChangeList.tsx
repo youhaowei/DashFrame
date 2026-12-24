@@ -11,7 +11,9 @@ import type { PreviewDiff } from "@dashframe/types";
 import { OverlayScrollArea } from "@dashframe/ui";
 import { Badge, Button, cn, Alert, AlertDescription } from "@wystack/ui-react";
 import { AlertCircleIcon } from "@wystack/ui-react/icons";
+import type { ReactNode } from "react";
 import {
+  affectedArtifacts,
   describePath,
   type DraftChange,
   type DraftReview,
@@ -26,6 +28,8 @@ export interface DraftChangeListProps {
   reviewError: string | null;
   onRetry: () => void;
   busy: boolean;
+  /** What a change looks like once published, under the change itself. */
+  renderResult?: (change: DraftChange) => ReactNode;
   /** Resolves true only when the value was bound. */
   onBindValue: (
     commandIndex: number,
@@ -47,9 +51,11 @@ export function DraftChangeList({
   reviewError,
   onRetry,
   busy,
+  renderResult,
   onBindValue,
 }: DraftChangeListProps) {
   const diff = review.diff as PreviewDiff;
+  const affected = affectedArtifacts(diff);
   const unbound = review.lateBound.length;
   let alert: string | null = reviewError;
   if (!alert && diff.error)
@@ -74,7 +80,7 @@ export function DraftChangeList({
 
   return (
     <OverlayScrollArea className="min-h-0 flex-1">
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-2 p-1">
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-2 p-1">
         {alert && (
           <Alert color="warning" className="isolate">
             <AlertCircleIcon aria-hidden />
@@ -132,17 +138,18 @@ export function DraftChangeList({
                   ))}
                 </div>
               )}
+              {renderResult?.(change)}
             </li>
           ))}
         </ul>
 
-        {diff.affectedDownstream.length > 0 && (
+        {affected.length > 0 && (
           <section aria-label="Also affected" className="mt-2">
             <h3 className="px-1 pb-1.5 text-xs font-medium text-neutral-fg-subtle">
               Also affected
             </h3>
             <ul className="flex flex-col gap-0.5">
-              {diff.affectedDownstream.map((node) => (
+              {affected.map((node) => (
                 <li
                   key={`${node.kind}:${node.nodeId}`}
                   className="flex items-center gap-2 rounded-md px-3 py-1.5"

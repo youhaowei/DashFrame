@@ -11,6 +11,14 @@ import type {
   PreviewDirectNode,
   PreviewDownstreamNode,
 } from "@dashframe/types";
+import {
+  isRecord,
+  readableValue,
+  sentenceCase,
+  type ChangeNames,
+} from "./readable-values";
+
+export type { ChangeNames } from "./readable-values";
 
 /** Each artifact kind in the words the rest of the app uses (GLOSSARY.md). */
 export const KIND_LABELS: Record<ArtifactKind, string> = {
@@ -52,16 +60,16 @@ export const FLAG_COLORS: Record<
   PreviewDownstreamNode["flag"],
   "warning" | "secondary" | "danger"
 > = {
-  recompute: "warning",
+  recompute: "secondary",
   stale: "secondary",
   orphaned: "danger",
   losesTiles: "warning",
 };
 
 export const FLAG_LABELS: Record<PreviewDownstreamNode["flag"], string> = {
-  recompute: "Will recompute",
-  stale: "Stale",
-  orphaned: "Orphaned",
+  recompute: "Will update",
+  stale: "Will update",
+  orphaned: "Loses its source",
   losesTiles: "Loses tiles",
 };
 
@@ -73,20 +81,15 @@ export type ChangeDetail = {
   before: unknown;
   after: unknown;
   /**
-   * A readable line that replaces `before → after`, for an item added to or
-   * removed from a list, where one side is empty, or a value with a name.
+   * The change as a reviewer reads it: "Product → Channel", or one phrase for
+   * an item added to or removed from a list, where one side is empty.
    */
-  note?: string;
+  note: string;
   /** Technical detail worth keeping but not leading with, e.g. a tile's place. */
   meta?: string;
 };
 
-/** Names the review can resolve beyond the node itself, e.g. a tile's chart. */
-export interface ChangeNames {
-  visualization?: (id: string) => string | undefined;
-}
-
-type DetailRow = Omit<ChangeDetail, "label">;
+type DetailRow = Omit<ChangeDetail, "label" | "note"> & { note?: string };
 
 const KEY_LABELS: Record<string, string> = {
   chartType: "Chart type",
@@ -98,6 +101,28 @@ const KEY_LABELS: Record<string, string> = {
   dataSourceId: "Data source",
   runtimeControls: "Viewer controls",
   items: "Tiles",
+  sorts: "Sort",
+};
+
+/** Settings kept in one object that a reviewer reads one at a time. */
+const SETTING_LABELS: Record<string, Record<string, string>> = {
+  encoding: {
+    x: "X axis",
+    y: "Y axis",
+    xType: "X axis type",
+    yType: "Y axis type",
+    xTransform: "X axis date grouping",
+    yTransform: "Y axis date grouping",
+    seriesOrder: "Category order",
+    seriesColors: "Category colors",
+  },
+  reporting: {
+    dateGrains: "Date grouping",
+    pivotFields: "Pivot columns",
+    measureIds: "Shown metrics",
+    topN: "Top groups",
+    limit: "Group limit",
+  },
 };
 
 /** "selectedFields" → "Selected fields"; a known key gets its product word. */
@@ -105,8 +130,7 @@ function humanizeKey(key: string): string {
   const known = KEY_LABELS[key];
   if (known) return known;
   if (!/^[a-z][A-Za-z0-9]*$/.test(key)) return key;
-  const words = key.replaceAll(/([A-Z])/g, " $1").toLowerCase();
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  return sentenceCase(key);
 }
 
 /** A detail key as a sentence-case label: "item added" → "Tile added". */
@@ -123,31 +147,55 @@ export function changeLabel(key: string): string {
 }
 
 function chartTypeName(value: unknown): string {
-  if (typeof value !== "string") return formatValue(value);
+  if (typeof value !== "string") return readableValue("chartType", value);
   return (
     CHART_TYPE_METADATA[value as keyof typeof CHART_TYPE_METADATA]
       ?.displayName ?? value
   );
 }
 
-/** Rows a reviewer can read: labels, and named values in place of enums. */
-function presentDetails(rows: DetailRow[]): ChangeDetail[] {
-  return rows.map((row) => {
-    const detail: ChangeDetail = { ...row, label: changeLabel(row.key) };
-    if (row.key === "chartType" && row.note === undefined)
-      detail.note =
-        row.before === undefined || row.before === null
-          ? `Set to ${chartTypeName(row.after)}`
-          : `${chartTypeName(row.before)} → ${chartTypeName(row.after)}`;
-    return detail;
-  });
+/** An encoding or grouping change as one row per setting that differs. */
+function settingRows(row: DetailRow): ChangeDetailInput[] {
+  const labels = SETTING_LABELS[row.key];
+  if (!labels || row.note !== undefined) return [row];
+  const before = isRecord(row.before) ? row.before : {};
+  const after = isRecord(row.after) ? row.after : {};
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])]
+    .filter((key) => !valuesMatch(before[key], after[key]))
+    .map((key) => ({
+      key: `${row.key} · ${key}`,
+      label: labels[key] ?? sentenceCase(key),
+      before: before[key],
+      after: after[key],
+    }));
+}
+
+type ChangeDetailInput = DetailRow & { label?: string };
+
+/** Rows a reviewer can read: labels, and names in place of ids and enums. */
+function presentDetails(
+  rows: DetailRow[],
+  names?: ChangeNames,
+): ChangeDetail[] {
+  return rows.flatMap(settingRows).map((row) => ({
+    ...row,
+    label: row.label ?? changeLabel(row.key),
+    note: row.note ?? changeNote(row, names),
+  }));
+}
+
+function changeNote(row: DetailRow, names?: ChangeNames): string {
+  if (row.key === "chartType")
+    return row.before === undefined || row.before === null
+      ? `Set to ${chartTypeName(row.after)}`
+      : `${chartTypeName(row.before)} → ${chartTypeName(row.after)}`;
+  const valueKey = row.key.split(" · ").at(-1)!;
+  const read = (value: unknown) =>
+    readableValue(valueKey, redactSecretRefs(value), names);
+  return `${read(row.before)} → ${read(row.after)}`;
 }
 
 type NestedCollectionKey = "fields" | "metrics" | "joins";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function comparableBefore(
   before: Record<string, unknown>,
@@ -190,16 +238,6 @@ function redactSecretRefs(value: unknown): unknown {
   return Object.fromEntries(
     Object.entries(value).map(([key, entry]) => [key, redactSecretRefs(entry)]),
   );
-}
-
-export function formatValue(value: unknown): string {
-  if (value === undefined) return "—";
-  const redacted = redactSecretRefs(value);
-  const serialized =
-    typeof redacted === "string"
-      ? redacted
-      : (JSON.stringify(redacted) ?? String(redacted));
-  return serialized.length > 120 ? `${serialized.slice(0, 120)}…` : serialized;
 }
 
 function dashboardItemUpdateDetails(
@@ -328,17 +366,21 @@ const BINARY_OPERATOR_SYMBOLS: Record<string, string> = {
   divide: "/",
 };
 
-function formatMeasureExpression(value: unknown, depth = 0): string | null {
+function formatMeasureExpression(
+  value: unknown,
+  names?: ChangeNames,
+  depth = 0,
+): string | null {
   if (depth > 8 || value === null || value === undefined) return null;
   if (typeof value === "string") return value.trim() || null;
   if (!isRecord(value) || typeof value.kind !== "string") return null;
   if (value.kind === "constant" && typeof value.value === "number")
     return String(value.value);
   if (value.kind === "measure" && typeof value.measureId === "string")
-    return shortId(value.measureId);
+    return names?.metric?.(value.measureId) ?? shortId(value.measureId);
   if (value.kind === "binary" && typeof value.operator === "string") {
-    const left = formatMeasureExpression(value.left, depth + 1);
-    const right = formatMeasureExpression(value.right, depth + 1);
+    const left = formatMeasureExpression(value.left, names, depth + 1);
+    const right = formatMeasureExpression(value.right, names, depth + 1);
     const symbol = BINARY_OPERATOR_SYMBOLS[value.operator] ?? value.operator;
     if (left && right) {
       const formatted = `${left} ${symbol} ${right}`;
@@ -402,7 +444,7 @@ function itemMeta(
 /** The label plus what the item is, e.g. a metric's aggregation. */
 function itemSummary(item: IdentifiedItem, names?: ChangeNames): string {
   const parts = [itemLabel(item, names)];
-  const expression = formatMeasureExpression(item.expression);
+  const expression = formatMeasureExpression(item.expression, names);
   if (expression) parts.push(`formula: ${expression}`);
   else if (typeof item.aggregation === "string")
     parts.push(
@@ -521,7 +563,7 @@ export function getChangeDetails(
   node: PreviewDirectNode,
   names?: ChangeNames,
 ): ChangeDetail[] {
-  return presentDetails(changeRows(node, names));
+  return presentDetails(changeRows(node, names), names);
 }
 
 function changeRows(node: PreviewDirectNode, names?: ChangeNames): DetailRow[] {

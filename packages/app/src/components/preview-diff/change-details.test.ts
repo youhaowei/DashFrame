@@ -5,7 +5,7 @@
 
 import type { PreviewDirectNode } from "@dashframe/types";
 import { describe, expect, it } from "vite-plus/test";
-import { formatValue, getChangeDetails } from "./change-details";
+import { getChangeDetails } from "./change-details";
 
 function insightNode(
   nodeId: string,
@@ -34,12 +34,9 @@ function dataTableNode(nodeId: string): PreviewDirectNode {
   };
 }
 
-/** The rows as the drafts surface prints them: `key: before → after`. */
+/** The rows as the drafts surface prints them: `key: note`. */
 function detailRows(node: PreviewDirectNode): string[] {
-  return getChangeDetails(node).map(
-    ({ key, before, after, note }) =>
-      `${key}: ${note ?? formatValue(before) + " → " + formatValue(after)}`,
-  );
+  return getChangeDetails(node).map(({ key, note }) => `${key}: ${note}`);
 }
 
 describe("getChangeDetails", () => {
@@ -335,6 +332,76 @@ describe("getChangeDetails", () => {
     expect(rows[0]).toContain("Organic");
   });
 
+  it("names fields, metrics and filters instead of printing ids or JSON", () => {
+    const product = "34ad9fa6-a229-46ff-8c9b-ed50003507b6";
+    const channel = "dae62605-7dca-44a8-a0f8-fcaae107f1d9";
+    const revenue = "2f903f6d-20c8-41d8-8b2f-29625fba60c3";
+    const names = {
+      field: (id: string) =>
+        ({ [product]: "Product", [channel]: "Channel" })[id],
+      metric: (id: string) => (id === revenue ? "Total MRR" : undefined),
+      column: (column: string) =>
+        column === "project_id" ? "Product" : undefined,
+    };
+    const read = (node: PreviewDirectNode) =>
+      getChangeDetails(node, names).map(({ label, note }) => [label, note]);
+
+    expect(
+      read({
+        ...insightNode("ins", "update"),
+        before: {
+          selectedFields: [product],
+          filters: [
+            {
+              id: product,
+              field: "project_id",
+              operator: "ne",
+              value: { kind: "value", v: "proj-004" },
+            },
+          ],
+          sorts: [],
+          reporting: { dateGrains: { [channel]: "month" } },
+        },
+        proposedDefinition: {
+          selectedFields: [
+            `${channel}_j1`,
+            "11111111-1111-4111-8111-111111111111",
+          ],
+          filters: [
+            { field: "mrr", operator: "between", value: { low: 1, high: 9 } },
+            { field: "channel", operator: "in", value: ["direct", "beta"] },
+          ],
+          sorts: [
+            {
+              field: `metric_${revenue.replaceAll("-", "_")}`,
+              direction: "desc",
+            },
+          ],
+          reporting: { dateGrains: { [channel]: "week" } },
+        },
+      }),
+    ).toEqual([
+      ["Selected fields", "Product → Channel, an unnamed field"],
+      [
+        "Filters",
+        "Product is not proj-004 → mrr is between 1 and 9; channel is one of direct, beta",
+      ],
+      ["Sort", "None → Total MRR, descending"],
+      ["Date grouping", "Channel month → Channel week"],
+    ]);
+    // Only the axis that moved is a row; the one that stayed is not repeated.
+    expect(
+      read({
+        ...insightNode("viz", "update"),
+        kind: "visualization",
+        before: { encoding: { x: `field:${product}`, y: `metric:${revenue}` } },
+        proposedDefinition: {
+          encoding: { x: `field:${channel}`, y: `metric:${revenue}` },
+        },
+      }),
+    ).toEqual([["X axis", "Product → Channel"]]);
+  });
+
   it("shows formula expressions for added calculated metrics", () => {
     const calculated: PreviewDirectNode = {
       ...insightNode("ins-calc", "update"),
@@ -450,7 +517,7 @@ describe("getChangeDetails", () => {
         proposedDefinition: { visualizationType: "barX" },
       }),
     ).toEqual(["chartType: Set to Horizontal bar"]);
-    expect(rows).toContain('spec: {"mark":"bar"} → {"mark":"line"}');
+    expect(rows).toContain("spec: Mark bar → Mark line");
   });
 
   it("describes changed source objects without comparing them to baseTableId", () => {
@@ -469,9 +536,7 @@ describe("getChangeDetails", () => {
 
     const rows = detailRows(node);
 
-    expect(rows).toContain(
-      'source: {"sourceType":"dataTable","sourceId":"table-1"} → {"sourceType":"dataTable","sourceId":"table-2"}',
-    );
+    expect(rows).toContain("source: another table → another table");
   });
 
   it("does not describe a change for objects with reordered keys", () => {

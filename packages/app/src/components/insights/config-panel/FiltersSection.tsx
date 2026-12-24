@@ -1,3 +1,4 @@
+import { FILTER_OPERATOR_LABELS } from "@/components/preview-diff/readable-values";
 import type { CombinedField } from "@/lib/insights/compute-combined-fields";
 import type {
   InsightFilter,
@@ -60,20 +61,9 @@ interface FilterSortableItem extends SortableListItem {
   filter: FilterWithId;
 }
 
-const OPERATOR_OPTIONS: Array<{
-  value: InsightFilter["operator"];
-  label: string;
-}> = [
-  { value: "eq", label: "equals" },
-  { value: "ne", label: "is not" },
-  { value: "gt", label: "is greater than" },
-  { value: "gte", label: "is at least" },
-  { value: "lt", label: "is less than" },
-  { value: "lte", label: "is at most" },
-  { value: "contains", label: "contains" },
-  { value: "between", label: "is between" },
-  { value: "in", label: "is one of" },
-];
+const OPERATOR_OPTIONS = (
+  Object.keys(FILTER_OPERATOR_LABELS) as InsightFilter["operator"][]
+).map((value) => ({ value, label: FILTER_OPERATOR_LABELS[value] }));
 
 function initialScalarValue(filter: FilterWithId): string {
   if (filter.operator === "between") return "";
