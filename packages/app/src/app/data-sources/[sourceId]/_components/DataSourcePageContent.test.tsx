@@ -642,8 +642,8 @@ describe("DataSourcePageContent — table actions", () => {
       sensitivity: "sensitive",
     });
     mockUseDataFrameData.mockReturnValue(ORDERS_PREVIEW);
-    // The preview has no values for this one, so nothing vouches for it.
-    const remarks = field("field-remarks", "Remarks");
+    // An empty column: no values to check, and no type either.
+    const remarks = field("field-remarks", "Remarks", { type: "unknown" });
     givenSource(FILE_SOURCE, [
       { ...ORDERS, fields: [...ORDERS.fields, secret, remarks] },
     ]);

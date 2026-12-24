@@ -21,7 +21,8 @@ export function columnWarnings(
   values: readonly string[],
   analysis?: ColumnAnalysis,
 ): { likelySensitive: string[]; unsampled: boolean } {
-  const isText = field.type === "string";
+  // A column whose type was not recognized, such as an empty one, may be text.
+  const isText = field.type === "string" || field.type === "unknown";
   return {
     likelySensitive: [
       ...suggestSensitivityReasons({ name: field.name, analysis }),
