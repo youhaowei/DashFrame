@@ -2,17 +2,36 @@ import { useConnectorCatalog } from "@/data/connector-catalog";
 import { queryStatus } from "@/data/query-status";
 import { useArtifactList, listAllArtifacts } from "@/data/artifact-lists";
 import { api } from "@dashframe/convex-backend/api";
+import type { ProjectLists } from "@dashframe/assistant/shared-tools";
 import type { Command } from "@dashframe/types";
 import {
   useConvex,
   useMutation,
   useQuery_experimental as useQuery,
+  type ConvexReactClient,
 } from "convex/react";
 import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useMemo, type ReactNode } from "react";
 import { useWebMCPHighlightController } from "./highlight";
 import { createWebMCPTools, defineWebMCPToolDependencies } from "./tools";
 import { useWebMCPTools } from "./webmcp";
+
+type DraftLists = {
+  [K in keyof ProjectLists]: () => Promise<readonly ProjectLists[K][]>;
+};
+
+/** The project's lists as one draft would leave them. */
+function draftLists(client: ConvexReactClient, draftId: string): DraftLists {
+  const args = { draftId };
+  return {
+    dataSources: () => listAllArtifacts(client, api.app.listDataSources, args),
+    dataTables: () => listAllArtifacts(client, api.app.listDataTables, args),
+    insights: () => listAllArtifacts(client, api.app.listInsights, args),
+    visualizations: () =>
+      listAllArtifacts(client, api.app.listVisualizations, args),
+    dashboards: () => listAllArtifacts(client, api.app.listDashboards, args),
+  };
+}
 
 /**
  * Shared web/Electron capability provider. Browsers without WebMCP, including
@@ -50,13 +69,8 @@ export function WebMCPProvider({ children }: { children: ReactNode }) {
       createWebMCPTools(
         defineWebMCPToolDependencies({
           read: {
-            getDraftData: async (draftId: string) => {
-              const [insights, dataTables] = await Promise.all([
-                listAllArtifacts(client, api.app.listInsights, { draftId }),
-                listAllArtifacts(client, api.app.listDataTables, { draftId }),
-              ]);
-              return { insights, dataTables };
-            },
+            getDraftList: (kind, draftId) =>
+              draftLists(client, draftId)[kind](),
             getData: () => ({
               connectors,
               dataSources,
@@ -69,10 +83,11 @@ export function WebMCPProvider({ children }: { children: ReactNode }) {
             }),
           },
           mutations: {
-            stageDraft: async (commands: readonly Command[], draftId) =>
+            stageDraft: async (commands: readonly Command[], draftId, intent) =>
               draftBatch({
                 commands: [...commands],
                 ...(draftId ? { draftId } : {}),
+                ...(intent ? { intent } : {}),
               }),
           },
           ui: {

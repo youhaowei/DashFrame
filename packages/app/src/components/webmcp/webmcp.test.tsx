@@ -1,5 +1,10 @@
 import { useWebMCPPageStore } from "@/lib/stores/webmcp-page-store";
-import type { Command, DataTable, Insight } from "@dashframe/types";
+import type {
+  Command,
+  DataTable,
+  Insight,
+  Visualization,
+} from "@dashframe/types";
 import { render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createWebMCPHighlightController } from "./highlight";
@@ -30,6 +35,7 @@ const EXPECTED_TOOLS = [
   "propose_insight",
   "propose_chart",
   "add_to_dashboard",
+  "propose_dashboard",
   "whats_on_screen",
   "show_draft",
   "highlight_widget",
@@ -90,7 +96,7 @@ const SALES_TABLE: DataTable = {
 
 function fixture(options?: {
   stageDraft?: WebMCPToolDependencies["mutations"]["stageDraft"];
-  getDraftData?: WebMCPToolDependencies["read"]["getDraftData"];
+  getDraftData?: (draftId: string) => Promise<Partial<WebMCPToolData>>;
   route?: string;
   navigateToDraft?: WebMCPToolDependencies["ui"]["navigateToDraft"];
   data?: Partial<WebMCPToolData>;
@@ -145,12 +151,11 @@ function fixture(options?: {
   const dependencies = defineWebMCPToolDependencies({
     read: {
       getData: () => ({ ...defaults, ...options?.data }),
-      getDraftData:
-        options?.getDraftData ??
-        (async () => ({
-          insights: options?.data?.insights ?? defaults.insights ?? [],
-          dataTables: options?.data?.dataTables ?? defaults.dataTables ?? [],
-        })),
+      getDraftList: async (kind, draftId) =>
+        ((await options?.getDraftData?.(draftId))?.[kind] ??
+          options?.data?.[kind] ??
+          defaults[kind] ??
+          []) as never,
     },
     mutations: {
       stageDraft: options?.stageDraft ?? (async () => ({ draftId: "draft-1" })),
@@ -255,7 +260,7 @@ describe("DashFrame WebMCP registry", () => {
       properties: { draftId: { type: "string" } },
     });
     expect(byName.get("add_to_dashboard")).toMatchObject({
-      required: ["dashboardId", "visualizationId"],
+      required: ["dashboardId"],
       properties: { draftId: { type: "string" } },
     });
     expect(byName.get("show_draft")).toMatchObject({ required: ["draftId"] });
@@ -266,18 +271,25 @@ describe("DashFrame WebMCP registry", () => {
 
   it("stages grouped SUM and uses its returned metric reference for a chart in the same draft", async () => {
     let stagedInsight: Insight | undefined;
+    let stagedChart: Visualization | undefined;
     const stageDraft = vi.fn(
       async (commands: readonly Command[], _draftId?: string) => {
         const create = commands.find(
           (command) => command.path === "createInsightCmd",
         );
         if (create) stagedInsight = { ...create.args, createdAt: 1 } as Insight;
+        const chart = commands.find(
+          (command) => command.path === "createVisualizationCmd",
+        );
+        if (chart)
+          stagedChart = { ...chart.args, createdAt: 1 } as Visualization;
         return { draftId: "draft-42" };
       },
     );
     const getDraftData = vi.fn(async () => ({
       insights: stagedInsight ? [stagedInsight] : [],
       dataTables: [SALES_TABLE],
+      visualizations: stagedChart ? [stagedChart] : [],
     }));
     const options = {
       stageDraft,
