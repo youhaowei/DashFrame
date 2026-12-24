@@ -27,6 +27,8 @@ export const HOST_INTERRUPTED_MESSAGE =
 export async function requestHost<K extends HostOperationName>(
   operation: K,
   args: HostOperationArgs<K>,
+  /** Asked when a queued unsaved result reaches its turn; false skips it. */
+  isWanted?: () => boolean,
 ): Promise<HostOperationResult<K>> {
   const config = getRuntimeConfig();
   if (operation === "runInsight" && config.scheduleInsight)
@@ -40,9 +42,16 @@ export async function requestHost<K extends HostOperationName>(
       (args as { presentation?: unknown }).presentation ? "high" : "normal",
     );
   if (operation === "fetchData")
-    return previewInTurn(() =>
-      sendHostRequest(config, operation, args, AbortSignal.timeout(130_000)),
-    );
+    return previewInTurn(() => {
+      if (isWanted?.() === false)
+        throw new HostOperationError("The result is no longer needed.");
+      return sendHostRequest(
+        config,
+        operation,
+        args,
+        AbortSignal.timeout(130_000),
+      );
+    });
   return sendHostRequest(config, operation, args);
 }
 

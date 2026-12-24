@@ -377,7 +377,7 @@ describe("getChangeDetails", () => {
               direction: "desc",
             },
           ],
-          reporting: { dateGrains: { [channel]: "week" } },
+          reporting: { dateGrains: { [`${channel}_j1`]: "week" } },
         },
       }),
     ).toEqual([

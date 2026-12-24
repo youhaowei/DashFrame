@@ -115,8 +115,8 @@ export function InsightNumbers({
   ].filter(({ insight }) => insight !== undefined);
   if (sides.length === 0) return null;
 
-  const failed = sides.find(({ result }) => result.error);
-  if (failed)
+  const failed = sides.filter(({ result }) => result.error);
+  if (failed.length > 0)
     return (
       <p className="flex items-center gap-2 text-xs text-neutral-fg-subtle">
         Couldn&apos;t load the numbers.
@@ -124,7 +124,7 @@ export function InsightNumbers({
           variant="ghost"
           size="sm"
           label="Try again"
-          onClick={failed.result.retry}
+          onClick={() => failed.forEach(({ result }) => result.retry())}
         />
       </p>
     );

@@ -81,9 +81,11 @@ function columnName(column: string, names: ChangeNames): string {
 }
 
 function readableText(value: string, names: ChangeNames): string {
-  if (ID.test(value))
+  const id = ID.exec(value)?.[1];
+  if (id)
     return (
       names.field?.(value) ??
+      names.field?.(id) ??
       names.metric?.(value) ??
       names.source?.(value) ??
       names.visualization?.(value) ??
