@@ -387,6 +387,7 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
       changes={changes}
       selectedKey={selectedChange?.key ?? null}
       onSelect={selectChange}
+      names={names}
       reviewError={shownReviewError}
       onRetry={() => globalThis.location.reload()}
       busy={busy !== null}

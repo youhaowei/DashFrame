@@ -206,7 +206,11 @@ function ComparedTable({
           {columns.map((column, index) => (
             <Cell key={column.id} metric={column.metric}>
               {column.metric ? (
-                <MetricChange column={column} {...row} />
+                <MetricChange
+                  column={column}
+                  before={row.before}
+                  after={row.after}
+                />
               ) : (
                 <>
                   <span

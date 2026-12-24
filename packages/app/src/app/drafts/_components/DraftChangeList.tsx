@@ -5,9 +5,11 @@ import {
   FLAG_COLORS,
   FLAG_LABELS,
   KIND_LABELS,
+  getChangeDetails,
+  type ChangeNames,
 } from "@/components/preview-diff/change-details";
 import { previewFailureSummary } from "@/components/preview-diff/user-facing-errors";
-import type { PreviewDiff } from "@dashframe/types";
+import type { PreviewDiff, PreviewDirectNode } from "@dashframe/types";
 import { OverlayScrollArea } from "@dashframe/ui";
 import { Badge, Button, cn, Alert, AlertDescription } from "@wystack/ui-react";
 import { AlertCircleIcon } from "@wystack/ui-react/icons";
@@ -24,6 +26,8 @@ export interface DraftChangeListProps {
   changes: DraftChange[];
   selectedKey: string | null;
   onSelect: (key: string) => void;
+  /** Names the ids a change refers to. */
+  names?: ChangeNames;
   /** A failed revision or publish, in the reviewer's words. */
   reviewError: string | null;
   onRetry: () => void;
@@ -48,6 +52,7 @@ export function DraftChangeList({
   changes,
   selectedKey,
   onSelect,
+  names,
   reviewError,
   onRetry,
   busy,
@@ -121,6 +126,7 @@ export function DraftChangeList({
               )}
               <ChangeButton
                 change={change}
+                names={names}
                 selected={change.key === selectedKey}
                 onSelect={() => onSelect(change.key)}
               />
@@ -177,12 +183,48 @@ export function DraftChangeList({
   );
 }
 
+/** Lines a card spends on what changes; the inspector lists the rest. */
+const MAX_CARD_DETAILS = 4;
+
+/**
+ * What the change does, in values where there are any ("Filters: None →
+ * Product is not beta"), otherwise the steps that make it.
+ */
+function ChangeLines({
+  node,
+  names,
+}: {
+  node: PreviewDirectNode;
+  names?: ChangeNames;
+}) {
+  const details = getChangeDetails(node, names);
+  const lines =
+    details.length > 0
+      ? details.map(({ label, note }) => ({ label, text: note }))
+      : node.intent.map(({ summary }) => ({ label: null, text: summary }));
+  if (lines.length === 0) return null;
+  const more = lines.length - MAX_CARD_DETAILS;
+  return (
+    <span className="flex flex-col gap-0.5 text-xs text-neutral-fg-subtle">
+      {lines.slice(0, MAX_CARD_DETAILS).map(({ label, text }, index) => (
+        <span key={index} className="[overflow-wrap:anywhere]">
+          {label && `${label}: `}
+          <span className={cn(label && "text-neutral-fg")}>{text}</span>
+        </span>
+      ))}
+      {more > 0 && <span>{`${more} more`}</span>}
+    </span>
+  );
+}
+
 function ChangeButton({
   change,
+  names,
   selected,
   onSelect,
 }: {
   change: DraftChange;
+  names?: ChangeNames;
   selected: boolean;
   onSelect: () => void;
 }) {
@@ -227,13 +269,7 @@ function ChangeButton({
               </Badge>
             )}
           </span>
-          {change.node.intent.length > 0 && (
-            <span className="flex flex-col gap-0.5 text-xs text-neutral-fg-subtle">
-              {change.node.intent.map((intent, index) => (
-                <span key={`${intent.command}-${index}`}>{intent.summary}</span>
-              ))}
-            </span>
-          )}
+          <ChangeLines node={change.node} names={names} />
         </>
       ) : (
         <span className="flex min-w-0 items-center gap-2">

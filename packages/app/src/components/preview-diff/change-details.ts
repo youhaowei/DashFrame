@@ -190,6 +190,8 @@ function changeNote(row: DetailRow, names?: ChangeNames): string {
       ? `Set to ${chartTypeName(row.after)}`
       : `${chartTypeName(row.before)} → ${chartTypeName(row.after)}`;
   const valueKey = row.key.split(" · ").at(-1)!;
+  // A note's text is shown whole, before and after, under the change.
+  if (valueKey === "content") return "Text changed";
   const read = (value: unknown) =>
     readableValue(valueKey, redactSecretRefs(value), names);
   return `${read(row.before)} → ${read(row.after)}`;
@@ -619,6 +621,10 @@ function changeRows(node: PreviewDirectNode, names?: ChangeNames): DetailRow[] {
     "joinIndex",
     "sourceItemId",
     "updates",
+    // Kept by DashFrame to know which data it holds, not set by anyone.
+    "dataFrameId",
+    "lastFetchedAt",
+    "refreshRevision",
   ]);
   return Object.entries(proposed)
     .filter(([key]) => !ignoredKeys.has(key))

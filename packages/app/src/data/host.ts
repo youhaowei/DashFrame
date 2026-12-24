@@ -39,7 +39,23 @@ export async function requestHost<K extends HostOperationName>(
       // tile instead of starting another tile's canonical fetch.
       (args as { presentation?: unknown }).presentation ? "high" : "normal",
     );
+  if (operation === "fetchData")
+    return previewInTurn(() =>
+      sendHostRequest(config, operation, args, AbortSignal.timeout(130_000)),
+    );
   return sendHostRequest(config, operation, args);
+}
+
+let lastPreview: Promise<unknown> = Promise.resolve();
+
+/**
+ * Computes unsaved results one at a time. The host runs one and refuses more
+ * than a few waiting ones, and a draft's review can ask for dozens at once.
+ */
+function previewInTurn<T>(run: () => Promise<T>): Promise<T> {
+  const result = lastPreview.then(run);
+  lastPreview = result.catch(() => {});
+  return result;
 }
 
 async function sendHostRequest<K extends HostOperationName>(
