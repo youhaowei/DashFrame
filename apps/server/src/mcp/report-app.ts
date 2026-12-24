@@ -1,5 +1,6 @@
+import { VIEW_BASE_CSS, VIEW_BRIDGE_SCRIPT } from "./view-shell";
+
 export const REPORT_APP_URI = "ui://dashframe/report-v2.html";
-export const REPORT_APP_MIME_TYPE = "text/html;profile=mcp-app";
 
 /**
  * Self-contained by design: the sandbox needs no network or asset domains.
@@ -12,31 +13,7 @@ export const REPORT_APP_HTML = String.raw`<!doctype html>
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>DashFrame report</title>
   <style>
-    :root {
-      color-scheme: light dark;
-      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      --canvas: #fafaf9;
-      --surface: #ffffff;
-      --ink: #172033;
-      --muted: #667085;
-      --line: #e2e5e9;
-      --panel: #f7f8f9;
-      --accent: #196b4b;
-      --accent-soft: #e2f2e9;
-      --chart: #3970d1;
-      --danger: #a33b32;
-      --danger-soft: #fae8e5;
-      --stale: #8a5a12;
-      --stale-soft: #f8edd8;
-      --safe-top: 0px;
-      --safe-right: 0px;
-      --safe-bottom: 0px;
-      --safe-left: 0px;
-    }
-    * { box-sizing: border-box; }
-    html, body { margin: 0; min-height: 100%; background: transparent; color: var(--ink); }
-    body { padding: calc(12px + var(--safe-top)) calc(12px + var(--safe-right)) calc(12px + var(--safe-bottom)) calc(12px + var(--safe-left)); }
-    button { font: inherit; }
+${VIEW_BASE_CSS}
     .shell { background: var(--canvas); border-radius: 14px; padding: 22px; }
     .header { margin-bottom: 20px; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
     h1 { margin: 0; font-size: 24px; line-height: 1.2; letter-spacing: -.03em; overflow-wrap: anywhere; }
@@ -70,53 +47,6 @@ export const REPORT_APP_HTML = String.raw`<!doctype html>
     .state h2 { margin: 0; font-size: 16px; }
     .state p { margin: 7px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
     [hidden] { display: none !important; }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --canvas: #151815;
-        --surface: #1c201c;
-        --ink: #f1f4f0;
-        --muted: #a5ada4;
-        --line: #323832;
-        --panel: #232823;
-        --accent: #79d4aa;
-        --accent-soft: #203d31;
-        --chart: #77a7ff;
-        --danger: #ffaaa1;
-        --danger-soft: #462b28;
-        --stale: #f0c477;
-        --stale-soft: #443620;
-      }
-    }
-    :root[data-theme="dark"] {
-      --canvas: #151815;
-      --surface: #1c201c;
-      --ink: #f1f4f0;
-      --muted: #a5ada4;
-      --line: #323832;
-      --panel: #232823;
-      --accent: #79d4aa;
-      --accent-soft: #203d31;
-      --chart: #77a7ff;
-      --danger: #ffaaa1;
-      --danger-soft: #462b28;
-      --stale: #f0c477;
-      --stale-soft: #443620;
-    }
-    :root[data-theme="light"] {
-      --canvas: #fafaf9;
-      --surface: #ffffff;
-      --ink: #171a17;
-      --muted: #687068;
-      --line: #e0e4df;
-      --panel: #f6f7f5;
-      --accent: #196b4b;
-      --accent-soft: #e2f2e9;
-      --chart: #3970d1;
-      --danger: #a33b32;
-      --danger-soft: #fae8e5;
-      --stale: #8a5a12;
-      --stale-soft: #f8edd8;
-    }
     @media (max-width: 680px) {
       body { padding: calc(8px + var(--safe-top)) calc(8px + var(--safe-right)) calc(8px + var(--safe-bottom)) calc(8px + var(--safe-left)); }
       .shell { padding: 14px; }
@@ -159,19 +89,10 @@ export const REPORT_APP_HTML = String.raw`<!doctype html>
       var loading = document.getElementById("loading");
       var error = document.getElementById("error");
       var content = document.getElementById("content");
-      var pending = new Map();
-      var requestId = 1;
       var report = null;
       var paging = false;
-      var bridgeInitialized = false;
-      var resizeObserver = null;
-      var resizeFrame = 0;
-      var lastReportedSize = "";
+${VIEW_BRIDGE_SCRIPT}
 
-      function finite(value) { return typeof value === "number" && Number.isFinite(value); }
-      function record(value) { return value && typeof value === "object" && !Array.isArray(value); }
-      function owns(value, key) { return Object.prototype.hasOwnProperty.call(value, key); }
-      function text(value, fallback) { return typeof value === "string" ? value : fallback; }
       function whole(value, fallback) { return finite(value) && value >= 0 && Number.isInteger(value) ? value : fallback; }
       function formatNumber(value) { return new Intl.NumberFormat(document.documentElement.lang || "en-US", { maximumFractionDigits: 2 }).format(value); }
       function valueText(value, type) {
@@ -181,8 +102,6 @@ export const REPORT_APP_HTML = String.raw`<!doctype html>
         if (typeof value === "number" || typeof value === "boolean") return String(value);
         try { return JSON.stringify(value); } catch (_) { return "[value]"; }
       }
-      function setText(id, value) { document.getElementById(id).textContent = value; }
-      function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
       function showError(title, message) {
         loading.hidden = true; content.hidden = true; error.hidden = false;
         setText("error-title", title); setText("error-message", message);
@@ -274,55 +193,6 @@ export const REPORT_APP_HTML = String.raw`<!doctype html>
         document.getElementById("prev").disabled = paging || !hasPrevious;
         document.getElementById("next").disabled = paging || !hasNext;
       }
-      // The parent window is the app's trust boundary. MCP hosts or their
-      // sandbox proxy validate origins; this opaque-origin app validates source.
-      function request(method, params) {
-        var id = requestId++; window.parent.postMessage({ jsonrpc: "2.0", id: id, method: method, params: params }, "*");
-        return new Promise(function (resolve, reject) { pending.set(id, { resolve: resolve, reject: reject }); });
-      }
-      function callTool(name, args) {
-        if (window.openai && typeof window.openai.callTool === "function") return window.openai.callTool(name, args);
-        return request("tools/call", { name: name, arguments: args });
-      }
-      function notify(method, params) { window.parent.postMessage({ jsonrpc: "2.0", method: method, params: params || {} }, "*"); }
-      function reportSize() {
-        var legacyResize = window.openai && typeof window.openai.notifyIntrinsicHeight === "function";
-        if ((!bridgeInitialized && !legacyResize) || resizeFrame) return;
-        resizeFrame = window.requestAnimationFrame(function () {
-          resizeFrame = 0;
-          var width = Math.ceil(document.documentElement.scrollWidth);
-          var height = Math.ceil(Math.max(document.documentElement.scrollHeight, document.body.scrollHeight));
-          var size = width + "x" + height;
-          if (size === lastReportedSize) return;
-          lastReportedSize = size;
-          if (bridgeInitialized) notify("ui/notifications/size-changed", { width: width, height: height });
-          if (legacyResize) window.openai.notifyIntrinsicHeight(height);
-        });
-      }
-      function startSizeReporting() {
-        if (bridgeInitialized) return;
-        bridgeInitialized = true;
-        if (typeof ResizeObserver === "function") {
-          resizeObserver = new ResizeObserver(reportSize);
-          resizeObserver.observe(document.documentElement);
-          resizeObserver.observe(document.body);
-        }
-        reportSize();
-      }
-      function stopSizeReporting() {
-        if (resizeObserver) resizeObserver.disconnect();
-        if (resizeFrame) window.cancelAnimationFrame(resizeFrame);
-        resizeObserver = null; resizeFrame = 0; bridgeInitialized = false;
-      }
-      function applyHostContext(hostContext) {
-        if (!record(hostContext)) return;
-        if (hostContext.theme === "light" || hostContext.theme === "dark") document.documentElement.dataset.theme = hostContext.theme;
-        if (typeof hostContext.locale === "string") document.documentElement.lang = hostContext.locale;
-        // The report owns a small semantic palette; host theme selects its
-        // light/dark variant instead of injecting unused style variables.
-        var insets = record(hostContext.safeAreaInsets) ? hostContext.safeAreaInsets : null;
-        if (insets) ["top", "right", "bottom", "left"].forEach(function (side) { var value = insets[side]; if (finite(value) && value >= 0 && value <= 200) document.documentElement.style.setProperty("--safe-" + side, value + "px"); });
-      }
       function acceptToolOutput(payload) {
         if (record(payload) && payload.status === "failed") { showError("Report unavailable", text(payload.message, "The server-owned frame could not be read.")); return; }
         var ready = parseReady(payload); if (!ready) { showError("Report unavailable", "The host returned an invalid or unsupported report result."); return; } render(ready);
@@ -340,45 +210,7 @@ export const REPORT_APP_HTML = String.raw`<!doctype html>
       }
       document.getElementById("prev").addEventListener("click", function () { if (report) loadPage(Math.max(0, report.page.offset - report.page.limit)); });
       document.getElementById("next").addEventListener("click", function () { if (report) loadPage(report.page.offset + report.page.limit); });
-      window.addEventListener("message", function (event) {
-        if (event.source !== window.parent) return; var message = event.data; if (!record(message) || message.jsonrpc !== "2.0") return;
-        if (message.id !== undefined && pending.has(message.id)) { var waiting = pending.get(message.id); pending.delete(message.id); if (waiting.timer) window.clearTimeout(waiting.timer); if (message.error) waiting.reject(message.error); else waiting.resolve(message.result); return; }
-        if (message.method === "ui/resource-teardown" && message.id !== undefined) { stopSizeReporting(); window.parent.postMessage({ jsonrpc: "2.0", id: message.id, result: {} }, "*"); return; }
-        if (message.method === "ui/notifications/host-context-changed") { applyHostContext(message.params); return; }
-        if (message.method === "ui/notifications/tool-result") acceptToolOutput(record(message.params) ? message.params.structuredContent : null);
-      }, { passive: true });
-      window.addEventListener("openai:set_globals", function (event) {
-        var detail = record(event.detail) ? event.detail : null;
-        var globals = detail && record(detail.globals) ? detail.globals : detail;
-        if (globals && record(globals.toolOutput)) acceptToolOutput(globals.toolOutput);
-        if (globals && (globals.theme === "light" || globals.theme === "dark")) applyHostContext({ theme: globals.theme });
-      }, { passive: true });
-      var initializeId = requestId;
-      var initialize = request("ui/initialize", {
-        appInfo: { name: "dashframe-report", version: "1.0.0" },
-        appCapabilities: { availableDisplayModes: ["inline"] },
-        protocolVersion: "2026-01-26"
-      });
-      var initializeTimer = window.setTimeout(function () {
-        var waiting = pending.get(initializeId);
-        if (!waiting) return;
-        pending.delete(initializeId);
-        waiting.reject(new Error("The host did not answer ui/initialize."));
-      }, 2000);
-      var waitingForInitialize = pending.get(initializeId);
-      if (waitingForInitialize) waitingForInitialize.timer = initializeTimer;
-      initialize.then(function (initialized) {
-        if (record(initialized)) applyHostContext(initialized.hostContext);
-        notify("ui/notifications/initialized", {});
-        startSizeReporting();
-      }).catch(function () {
-        // Compatibility hosts may deliver tool output without the standard
-        // handshake response; content and intrinsic sizing remain usable.
-        startSizeReporting();
-      });
-      if (window.openai) {
-        if (record(window.openai.toolOutput)) acceptToolOutput(window.openai.toolOutput);
-      }
+      connectView("dashframe-report", acceptToolOutput, function () {});
     }());
   </script>
 </body>

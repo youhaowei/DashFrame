@@ -85,7 +85,7 @@ export const reviewUrlSchema = Type.Optional(
 );
 
 export function reviewLink(context: McpRequestContext, draftId: string) {
-  const reviewUrl = context.draftReviewUrl?.(draftId);
+  const reviewUrl = context.appUrl?.(`/drafts/${draftId}`);
   return reviewUrl === undefined ? {} : { reviewUrl };
 }
 

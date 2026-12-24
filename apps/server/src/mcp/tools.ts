@@ -38,6 +38,7 @@ import {
 import type { McpMode, McpRequestContext } from "./route";
 import type { SharedToolPort } from "@dashframe/assistant/shared-tools";
 import { createSharedMcpTools, unconfirmedProposal } from "./shared-tools";
+import { createViewTools } from "./view-tools";
 
 type AssistantTool = {
   name: string;
@@ -1781,6 +1782,10 @@ export function createMcpTools(
     },
   });
 
+  const dataTools = createDataTools(app, context);
+  const queryDataFrame = dataTools.find(
+    ({ name }) => name === "query_data_frame",
+  )!;
   return [
     ...createSharedMcpTools({
       app,
@@ -1789,7 +1794,8 @@ export function createMcpTools(
       stageDraft: stageProposal,
     }),
     ...readTools.map((tool) => toMcpTool(tool, true, mode, app, context)),
-    ...createDataTools(app, context),
+    ...dataTools,
+    ...createViewTools(app, context, queryDataFrame.execute),
     ...createDraftReviewTools({
       app,
       context,
