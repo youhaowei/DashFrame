@@ -378,6 +378,7 @@ describe("Arrow data path — server frame registration and Mosaic queries", () 
           const index = registrations.findIndex((entry) => entry.name === name);
           if (index >= 0) registrations.splice(index, 1);
         },
+        hasTable: (name) => registrations.some((entry) => entry.name === name),
       }),
       { registrations, calls },
     );
@@ -669,6 +670,52 @@ describe("Arrow data path — server frame registration and Mosaic queries", () 
     const response = await request;
     expect(response.status).toBe(404);
     expect(pulls).toBe(0);
+  });
+
+  it("loads a frame once for concurrent and later queries, and again after eviction", async () => {
+    const engine = fakeRegistrar();
+    const id = "11111111-1111-4111-8111-111111111111";
+    const name = frameTableName(id);
+    let loads = 0;
+    let evictBeforeNextQuery = false;
+    engine.queryArrow = async () => {
+      if (evictBeforeNextQuery) {
+        evictBeforeNextQuery = false;
+        await engine.unregisterTable(name);
+      }
+      if (!engine.hasTable(name)) throw new Error("Table does not exist");
+      return new Uint8Array();
+    };
+    const app = createArrowDataPath({
+      engine,
+      dataFrameStorage: frameStorage(id, {
+        load: async () => {
+          loads += 1;
+          return new Uint8Array([1, 2, 3]);
+        },
+      }),
+    });
+    const query = async () =>
+      (
+        await app.request(`/frames/${id}/mosaic`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: "arrow",
+            sql: `SELECT * FROM "${name}"`,
+          }),
+        })
+      ).status;
+
+    expect(await Promise.all([query(), query(), query()])).toEqual([
+      200, 200, 200,
+    ]);
+    expect(await query()).toBe(200);
+    expect(loads).toBe(1);
+
+    evictBeforeNextQuery = true;
+    expect(await query()).toBe(200);
+    expect(loads).toBe(2);
   });
 
   it("removes a Mosaic frame whose ownership disappears during registration", async () => {
