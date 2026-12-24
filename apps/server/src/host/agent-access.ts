@@ -6,7 +6,7 @@
  * field counts as restricted). It applies to a column through the fields it was
  * computed from, and to a whole frame through the fields that chose or ordered
  * its rows: filtering on a hidden column and counting what is left reads that
- * column one guess at a time.
+ * column one guess at a time, and grouping by it counts its distinct values.
  *
  * Sensitivity is looked up at read time from the published table, so marking a
  * field takes effect on frames that already exist.
@@ -128,8 +128,9 @@ export function restrictionMessage(names: Iterable<string>): string {
   if (more > 0) shown.push(`and ${more} more`);
   const listed = shown.join(", ");
   return (
-    `Not marked Safe: ${listed}. A person can mark a column Safe on its data ` +
-    "source page; a result that can no longer be traced has to be run again."
+    `Not marked Safe: ${listed}. Leave a column out of the query, or ask a ` +
+    "person to mark it Safe on its data source page; a result that can no " +
+    "longer be traced has to be run again."
   );
 }
 

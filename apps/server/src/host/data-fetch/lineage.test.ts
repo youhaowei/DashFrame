@@ -101,6 +101,11 @@ describe("computeFrameLineage", () => {
   it.each<[string, Partial<EffectiveInsightDefinition>, string[]]>([
     ["nothing", {}, []],
     [
+      "grouping, including a repeated join's field",
+      { selectedFields: ["o-city", "p-mail_j1"] as UUID[] },
+      ["o-city", "p-mail"],
+    ],
+    [
       "a filter by column name",
       { filters: [{ field: "pay", operator: "gt", value: 1 }] },
       ["o-pay"],

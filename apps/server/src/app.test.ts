@@ -3,6 +3,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { ConvexClient, ConvexHttpClient } from "convex/browser";
 import { api } from "@dashframe/convex-backend/api";
+import { metricIdToColumnAlias } from "@dashframe/engine";
 import { NativeDuckDBEngine } from "@dashframe/engine-server";
 import { FileDataFrameStorage } from "@dashframe/engine-server/file-dataframe-storage";
 import {
@@ -372,6 +373,13 @@ describe.runIf(live)("native host and local Convex integration", () => {
       columnName,
       type,
     });
+    const savedMax = {
+      id: randomUUID(),
+      name: "Saved",
+      sourceTable: peopleId,
+      columnName: "pay",
+      aggregation: "max",
+    };
     await user.mutation(api.app.commitBatch, {
       commands: [
         cmd("CreateDataTable", {
@@ -388,7 +396,8 @@ describe.runIf(live)("native host and local Convex integration", () => {
           id: insightId,
           name: "Pay by city",
           source: { sourceType: "dataTable", sourceId: peopleId },
-          selectedFields: [cityId, payId],
+          selectedFields: [cityId],
+          metrics: [savedMax] as never,
         }),
       ],
     });
@@ -441,7 +450,15 @@ describe.runIf(live)("native host and local Convex integration", () => {
       });
       const chained = await fetchInsight({
         baseTableId: insightId,
-        selectedFields: [payId, cityId],
+        selectedFields: [cityId],
+        metrics: [
+          {
+            ...savedMax,
+            id: randomUUID(),
+            sourceTable: insightId,
+            columnName: metricIdToColumnAlias(savedMax.id),
+          },
+        ],
       });
       for (const dataFrameId of [
         imported.dataFrameId,
@@ -463,17 +480,22 @@ describe.runIf(live)("native host and local Convex integration", () => {
       });
       expect(sorted.content.code).toBe("QUERY_SORT_NOT_ALLOWED");
 
-      // Counting what a filter leaves would answer the filter.
+      // Counting the rows would answer the filter, or count the hidden values.
       const filtered = await fetchInsight({
         selectedFields: [cityId],
         filters: payFilter,
       });
-      expect(filtered.content.status).toBe("ready");
-      expect(filtered.content).not.toHaveProperty("rowCount");
+      const grouped = await fetchInsight({ selectedFields: [cityId, payId] });
+      for (const { content } of [filtered, grouped]) {
+        expect(content.status).toBe("ready");
+        expect(content).not.toHaveProperty("rowCount");
+        const refused = await call("query_data_frame", {
+          dataFrameId: content.dataFrameId,
+        });
+        expect(refused.content.code).toBe("FRAME_RESTRICTED");
+        expect(refused.text).not.toMatch(/Oslo|Rome/);
+      }
       const { dataFrameId } = filtered.content;
-      const refused = await call("query_data_frame", { dataFrameId });
-      expect(refused.content.code).toBe("FRAME_RESTRICTED");
-      expect(refused.text).not.toMatch(/Oslo|Rome/);
       const described = await call("read_artifact", {
         kind: "dataFrame",
         id: dataFrameId,

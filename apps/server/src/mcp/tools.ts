@@ -995,7 +995,7 @@ function createDataTools(
       app,
       context,
       "query_data_frame",
-      "Read one bounded page from a project-owned DataFrame. Columns not marked Safe, and results computed, filtered, joined or sorted by them, are withheld; the answer names the columns a person has to mark. Accepts no SQL, table name, provider, credential, or paging token.",
+      "Read one bounded page from a project-owned DataFrame. Columns not marked Safe, and results computed, grouped, filtered, joined or sorted by them, are withheld; the answer names the columns a person has to mark. Accepts no SQL, table name, provider, credential, or paging token.",
       Type.Object(
         {
           dataFrameId: Type.String({ format: "uuid" }),
@@ -1288,7 +1288,7 @@ function changesAgentAccess(
   };
   const updates = args.updates;
   return (
-    [args.field, args.fields, updates].some(clears) ||
+    clears(args) ||
     (type === "UpdateField" &&
       typeof updates === "object" &&
       updates !== null &&

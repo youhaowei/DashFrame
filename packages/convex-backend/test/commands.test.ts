@@ -904,6 +904,28 @@ describe("existing command behavior on native Convex", () => {
       ),
     ).rejects.toThrow();
   });
+  it("should keep reading the same column when a field without a columnName is renamed", async () => {
+    const sourceId = id();
+    const tableId = id();
+    const fieldId = id();
+    await commit(
+      cmd("CreateDataSource", { id: sourceId, type: "csv", name: "S" }),
+      cmd("CreateDataTable", {
+        id: tableId,
+        dataSourceId: sourceId,
+        name: "T",
+        table: "t.csv",
+        fields: [{ id: fieldId, name: "city", tableId, type: "string" }],
+      }),
+      cmd("UpdateField", {
+        nodeId: tableId,
+        fieldId,
+        updates: { name: "salary" },
+      }),
+    );
+    const [row] = await tablesById(tableId);
+    expect(row?.fields).toMatchObject([{ name: "salary", columnName: "city" }]);
+  });
   it("SetDataSourceConfig sink guard: extra.apiKey throws and leaves config unchanged, while apiKey replaces the credential", async () => {
     const sourceId = id();
     await commit(

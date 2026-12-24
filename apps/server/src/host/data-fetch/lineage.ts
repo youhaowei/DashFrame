@@ -188,6 +188,9 @@ export function computeFrameLineage(args: {
       ...(insight.source?.sourceType === "insight" && !upstream
         ? [UNKNOWN_SOURCE]
         : []),
+      // Selected fields are grouped on, with or without metrics, so there is
+      // one row per distinct value and counting the rows counts the values.
+      ...insight.selectedFields.flatMap(requireField),
       ...filters.flatMap(({ field }) => predicateSources(field)),
       ...(insight.sorts ?? []).flatMap(({ field }) => predicateSources(field)),
       // Matching on a restricted key says what the key is through the other
