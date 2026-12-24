@@ -77,6 +77,7 @@ import {
   ArrowUpDownIcon,
   DashboardIcon,
   DeleteIcon,
+  EditIcon,
   ExternalLinkIcon,
   FileIcon,
   PlusIcon,
@@ -477,7 +478,11 @@ export default function DashboardsPage() {
   const { showError } = useToastStore();
   const { confirm } = useConfirmDialogStore();
 
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  // The name dialog: naming a new report, or renaming the one it holds.
+  const [naming, setNaming] = useState<
+    { kind: "create" } | { kind: "rename"; report: Dashboard } | null
+  >(null);
+  const [isRenaming, setIsRenaming] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
   const [newDashboardName, setNewDashboardName] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
@@ -553,13 +558,36 @@ export default function DashboardsPage() {
     return true;
   };
 
-  // The report page has no inline rename yet, so the header keeps asking for
-  // a name; the empty state creates "Untitled report" directly.
-  const handleCreateNamed = async () => {
-    if (!newDashboardName.trim()) return;
-    if (!(await createReport(newDashboardName))) return;
-    setIsCreateOpen(false);
-    setNewDashboardName("");
+  const openNaming = (next: NonNullable<typeof naming>) => {
+    setNewDashboardName(next.kind === "rename" ? next.report.name : "");
+    setNaming(next);
+  };
+
+  const renameReport = async (report: Dashboard, name: string) => {
+    if (name === report.name) return true;
+    setIsRenaming(true);
+    try {
+      await commitBatch({
+        commands: [cmd("RenameNode", { id: report.id, name })],
+      });
+      return true;
+    } catch {
+      showError("Failed to rename report. Please try again.");
+      return false;
+    } finally {
+      setIsRenaming(false);
+    }
+  };
+
+  const isSavingName = isCreating || isRenaming;
+  const handleSaveName = async () => {
+    const name = newDashboardName.trim();
+    if (!name || !naming || isSavingName) return;
+    const saved =
+      naming.kind === "rename"
+        ? await renameReport(naming.report, name)
+        : await createReport(name);
+    if (saved) setNaming((open) => (open === naming ? null : open));
   };
 
   // Newest first by default: the report worked on last is the likeliest one
@@ -667,6 +695,15 @@ export default function DashboardsPage() {
           <ExternalLinkIcon className="mr-2 h-4 w-4" />
           Open
         </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={(event) => {
+            event.stopPropagation();
+            openNaming({ kind: "rename", report: dashboard });
+          }}
+        >
+          <EditIcon className="mr-2 h-4 w-4" />
+          Rename
+        </DropdownMenuItem>
         {pendingDrafts.has(dashboard.id) && (
           <DropdownMenuItem
             onClick={(event) => {
@@ -760,7 +797,7 @@ export default function DashboardsPage() {
           size="sm"
           icon={PlusIcon}
           label="New report"
-          onClick={() => setIsCreateOpen(true)}
+          onClick={() => openNaming({ kind: "create" })}
         />
       }
       searchLabel="Search reports"
@@ -830,10 +867,15 @@ export default function DashboardsPage() {
         )}
       </ReportsCollectionContent>
 
-      <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+      <Dialog
+        open={naming !== null}
+        onOpenChange={(open) => !open && setNaming(null)}
+      >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Create report</DialogTitle>
+            <DialogTitle>
+              {naming?.kind === "rename" ? "Rename report" : "Create report"}
+            </DialogTitle>
           </DialogHeader>
           <div className="py-4">
             <Label htmlFor="name" className="mb-2 block">
@@ -846,7 +888,8 @@ export default function DashboardsPage() {
               placeholder="e.g., Sales overview"
               autoFocus
               onKeyDown={(e) => {
-                if (e.key === "Enter") handleCreateNamed();
+                if (e.key === "Enter" && !e.nativeEvent.isComposing)
+                  void handleSaveName();
               }}
             />
           </div>
@@ -854,12 +897,12 @@ export default function DashboardsPage() {
             <Button
               variant="outline"
               label="Cancel"
-              onClick={() => setIsCreateOpen(false)}
+              onClick={() => setNaming(null)}
             />
             <Button
-              label="Create"
-              onClick={handleCreateNamed}
-              disabled={!newDashboardName.trim() || isCreating}
+              label={naming?.kind === "rename" ? "Rename" : "Create"}
+              onClick={() => void handleSaveName()}
+              disabled={!newDashboardName.trim() || isSavingName}
             />
           </DialogFooter>
         </DialogContent>

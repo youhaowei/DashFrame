@@ -1,3 +1,4 @@
+import { InlineNameInput } from "@/components/InlineNameInput";
 import { InsightWorkbench } from "@/components/insights/InsightWorkbench";
 import { PutChartOnShelfButton } from "@/components/shelf/sources";
 import { resolveInsightSourceDataTable } from "@/hooks/useInsightPagination";
@@ -17,12 +18,11 @@ import {
 } from "@/lib/insights/canvas-view";
 import { useConfirmDialogStore } from "@/lib/stores";
 import { api } from "@dashframe/convex-backend/api";
-import {
-  cmd,
-  type Dashboard,
-  type DataTable,
-  type Insight,
-  type Visualization,
+import type {
+  Dashboard,
+  DataTable,
+  Insight,
+  Visualization,
 } from "@dashframe/types";
 import {
   Button,
@@ -299,9 +299,14 @@ export function ReportChartTab({
       header={
         visualization ? (
           <>
-            <ChartNameInput
+            <InlineNameInput
               key={visualization.id}
-              visualization={visualization}
+              id={visualization.id}
+              name={visualization.name}
+              label="Chart name"
+              placeholder="Untitled chart"
+              failureMessage="Couldn't rename the chart"
+              className="flex-1 py-0.5 text-sm"
             />
             <PutChartOnShelfButton chart={visualization} />
             <ChartActions deleteChart={deleteChart} />
@@ -543,65 +548,5 @@ function ChartActions({ deleteChart }: { deleteChart: DeleteChart }) {
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
-  );
-}
-
-/** The chart's name, renamed in place: saved on Enter or when focus leaves. */
-function ChartNameInput({
-  visualization,
-}: {
-  visualization: Pick<Visualization, "id" | "name">;
-}) {
-  const commitBatch = useMutation(api.app.commitBatch);
-  const [name, setName] = useState(visualization.name);
-  const [savedName, setSavedName] = useState(visualization.name);
-  // A rename from elsewhere replaces the field unless it holds an edit.
-  if (visualization.name !== savedName) {
-    setSavedName(visualization.name);
-    if (name === savedName) setName(visualization.name);
-  }
-
-  const cancelRef = useRef(false);
-
-  const save = () => {
-    if (cancelRef.current) {
-      cancelRef.current = false;
-      setName(visualization.name);
-      return;
-    }
-    const next = name.trim();
-    if (!next || next === visualization.name) {
-      setName(visualization.name);
-      return;
-    }
-    commitBatch({
-      commands: [cmd("RenameNode", { id: visualization.id, name: next })],
-    }).catch(() => {
-      toast.error("Couldn't rename the chart");
-      setName(visualization.name);
-    });
-  };
-
-  return (
-    <>
-      <label className="sr-only" htmlFor="report-chart-name">
-        Chart name
-      </label>
-      <input
-        id="report-chart-name"
-        value={name}
-        onChange={(event) => setName(event.target.value)}
-        onBlur={save}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") event.currentTarget.blur();
-          if (event.key === "Escape") {
-            cancelRef.current = true;
-            event.currentTarget.blur();
-          }
-        }}
-        placeholder="Untitled chart"
-        className="min-w-16 flex-1 truncate rounded-sm bg-transparent px-1 py-0.5 text-sm font-semibold text-neutral-fg outline-none placeholder:text-neutral-fg-subtle focus-visible:ring-2 focus-visible:ring-neutral-ring"
-      />
-    </>
   );
 }

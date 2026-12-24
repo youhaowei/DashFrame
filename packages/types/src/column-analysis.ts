@@ -108,6 +108,8 @@ export type DateAnalysis = ColumnAnalysisBase & {
   minDate: number;
   /** Maximum date (ms since epoch) */
   maxDate: number;
+  /** Every analyzed value is the first day of a month (UTC): monthly data. */
+  monthStartsOnly?: boolean;
 };
 
 /**

@@ -346,15 +346,93 @@ export function disambiguateLabels(labels: readonly string[]): string[] {
   });
 }
 
-/** The row just below a report's lowest tile. */
-export function reportBottom(items: readonly DashboardItem[]): number {
-  return items.reduce((max, item) => Math.max(max, item.y + item.height), 0);
+const REPORT_COLUMNS = 12;
+/** Half the report wide. */
+export const NEW_CHART_SIZE = { width: 6, height: 6 } as const;
+
+type TileRect = Pick<DashboardItem, "x" | "y" | "width" | "height">;
+
+/** Tiles sharing a grid column. */
+const sharesColumn = (a: TileRect, b: TileRect) =>
+  a.x < b.x + b.width && b.x < a.x + a.width;
+
+/**
+ * Tiles at the rows the grid draws them: each slides up to the one above it.
+ * The grid does this on screen without saving, so saved rows go stale once a
+ * tile is removed.
+ */
+function drawnTiles<T extends TileRect>(tiles: readonly T[]): T[] {
+  const drawn: T[] = [];
+  for (const tile of [...tiles].sort((a, b) => a.y - b.y || a.x - b.x)) {
+    const above = drawn.filter((other) => sharesColumn(other, tile));
+    const y = Math.max(0, ...above.map((other) => other.y + other.height));
+    drawn.push({ ...tile, y });
+  }
+  return drawn;
+}
+
+/** The first free space, reading top to bottom, left to right. */
+function firstFreeSpace(
+  tiles: readonly TileRect[],
+  size: Pick<TileRect, "width" | "height">,
+): Pick<TileRect, "x" | "y"> {
+  const ascending = (a: number, b: number) => a - b;
+  // A free space always starts at the edge of the report or of a tile.
+  const rows = [0, ...tiles.map((tile) => tile.y + tile.height)].sort(
+    ascending,
+  );
+  const columns = [0, ...tiles.map((tile) => tile.x + tile.width)]
+    .filter((x) => x + size.width <= REPORT_COLUMNS)
+    .sort(ascending);
+  for (const y of rows) {
+    const x = columns.find((left) =>
+      tiles.every(
+        (tile) =>
+          !sharesColumn(tile, { ...size, x: left, y }) ||
+          y + size.height <= tile.y ||
+          tile.y + tile.height <= y,
+      ),
+    );
+    if (x !== undefined) return { x, y };
+  }
+  // The last row is below every tile, so this is reached only by a tile wider
+  // than the report.
+  return { x: 0, y: rows[rows.length - 1]! };
+}
+
+/**
+ * Adds a tile in the first free space the user sees, so a second half-width
+ * chart sits beside the first. Tiles whose saved row is stale are saved where
+ * they are drawn, as a drag does, so none of them moves.
+ */
+export function buildAddTileCommands(
+  dashboardId: string,
+  items: readonly Pick<DashboardItem, "id" | keyof TileRect>[],
+  tile: Omit<DashboardItem, "x" | "y">,
+): Command[] {
+  const drawn = drawnTiles(items);
+  const savedRows = new Map(items.map((item) => [item.id, item.y]));
+  return [
+    ...drawn
+      .filter((item) => item.y !== savedRows.get(item.id))
+      .map((item) =>
+        cmd("UpdateDashboardItem", {
+          dashboardId: dashboardId as UUID,
+          itemId: item.id,
+          updates: { y: item.y },
+        }),
+      ),
+    cmd("AddDashboardItem", {
+      dashboardId: dashboardId as UUID,
+      item: { ...tile, ...firstFreeSpace(drawn, tile) },
+    }),
+  ];
 }
 
 /**
  * Lands a new chart: its visualization, plotting the insight's first field
- * against its first metric, and its tile below the report's others — in one
- * batch, so the report never shows a tile without its chart.
+ * against its first metric, and its tile in the report's first free space — in
+ * one batch, so the report never shows a tile without its chart.
  */
 export function buildLandChartCommands(input: {
   chartId: string;
@@ -383,17 +461,11 @@ export function buildLandChartCommands(input: {
           ? { x: value, y: group }
           : { x: group, y: value },
     }),
-    cmd("AddDashboardItem", {
-      dashboardId: report.id,
-      item: {
-        id: crypto.randomUUID() as UUID,
-        type: "visualization",
-        visualizationId: chartId as UUID,
-        x: 0,
-        y: reportBottom(report.items),
-        width: 6,
-        height: 6,
-      },
+    ...buildAddTileCommands(report.id, report.items, {
+      id: crypto.randomUUID() as UUID,
+      type: "visualization",
+      visualizationId: chartId as UUID,
+      ...NEW_CHART_SIZE,
     }),
   ];
 }

@@ -45,6 +45,7 @@ export {
   detectPrimaryKeyColumn,
   inferStringColumnType,
   isDateString,
+  isIsoMonth,
   isFileConnector,
   isRemoteApiConnector,
   parsePrimitiveBoolean,

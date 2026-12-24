@@ -140,7 +140,9 @@ export class LocalFileConnector extends FileSourceConnector {
     try {
       jsonData = JSON.parse(text);
     } catch {
-      throw new Error("Invalid JSON format: failed to parse file content");
+      throw new Error(
+        "This file isn't valid JSON. Check it for a missing bracket, quote or comma, then import it again.",
+      );
     }
 
     // Validate JSON structure

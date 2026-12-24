@@ -335,11 +335,12 @@ export function AxisSelectField({
     [encodingToSqlAlias],
   );
 
-  // Build semantic label with hint (e.g., "X Axis (Category)")
+  // Build semantic label with hint (e.g., "X Axis (Category)"). The inline
+  // layout's narrow label column has no room for one.
   const semanticLabel = useMemo(() => {
     const hint = getAxisSemanticLabel(axis, chartType);
-    return hint ? `${label} (${hint})` : label;
-  }, [label, axis, chartType]);
+    return hint && layout !== "inline" ? `${label} (${hint})` : label;
+  }, [label, layout, axis, chartType]);
 
   // Build set of metric SQL aliases for icon lookup
   // Metrics appear in columnAnalysis as metric_<uuid> aliases

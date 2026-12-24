@@ -1,5 +1,6 @@
 import { ArtifactEmptyState } from "@/components/artifacts/ArtifactCollection";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { InlineNameInput } from "@/components/InlineNameInput";
 import { DataPickerModal } from "@/components/data-sources/DataPickerModal";
 import {
   APP_SECTIONS,
@@ -21,7 +22,8 @@ import {
 } from "@/lib/insights/compute-combined-fields";
 import {
   disambiguateLabels,
-  reportBottom,
+  NEW_CHART_SIZE,
+  buildAddTileCommands,
   resolveChartTabs,
   startNewChartTab,
   tabAfterClose,
@@ -447,27 +449,17 @@ export default function DashboardDetailContent({
     setIsAddPending(true);
     try {
       await commitBatch({
-        commands: [
-          cmd("AddDashboardItem", {
-            dashboardId: dashboardId as UUID,
-            item: {
-              id: crypto.randomUUID() as UUID,
-              type,
-              x: 0,
-              // Below every tile. Infinity would serialize to null and fail
-              // the server's position validator.
-              y: reportBottom(dashboard.items),
-              width: type === "visualization" ? 6 : 4,
-              height: type === "visualization" ? 6 : 3,
-              visualizationId:
-                type === "visualization"
-                  ? (visualizationId as UUID)
-                  : undefined,
-              // A new note starts empty; its tile offers to write it.
-              content: type === "markdown" ? "" : undefined,
-            },
-          }),
-        ],
+        commands: buildAddTileCommands(dashboard.id, dashboard.items, {
+          id: crypto.randomUUID() as UUID,
+          type,
+          ...(type === "visualization"
+            ? NEW_CHART_SIZE
+            : { width: 4, height: 3 }),
+          visualizationId:
+            type === "visualization" ? (visualizationId as UUID) : undefined,
+          // A new note starts empty; its tile offers to write it.
+          content: type === "markdown" ? "" : undefined,
+        }),
       });
       return true;
     } catch (error) {
@@ -544,7 +536,18 @@ export default function DashboardDetailContent({
       <PageHeader
         // On the gallery canvas the header is part of the page, not a bar.
         className="border-transparent"
-        title={dashboard.name || "Untitled report"}
+        title={
+          <InlineNameInput
+            key={dashboard.id}
+            id={dashboard.id}
+            name={dashboard.name}
+            label="Report name"
+            placeholder="Untitled report"
+            failureMessage="Couldn't rename the report"
+            // Sized to the name, so the contents count stays beside it.
+            className="-ml-1 field-sizing-content max-w-[calc(100%+0.25rem)]"
+          />
+        }
         meta={
           dashboard.items.length === 0
             ? "Nothing on it yet"

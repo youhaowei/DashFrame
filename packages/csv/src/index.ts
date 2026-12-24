@@ -4,6 +4,7 @@ import {
   createSourceSchema,
   detectPrimaryKeyColumn,
   inferStringColumnType,
+  isIsoMonth,
   parseStringValueByType,
 } from "@dashframe/engine";
 import { createArrowIPCBufferFromRows } from "@dashframe/engine-browser";
@@ -91,11 +92,13 @@ function inferCsvColumnType(
   columnIndex: number,
 ): Field["type"] {
   let inferredType: Field["type"] = "unknown";
+  const present = rows
+    .map((row) => row[columnIndex])
+    .filter((raw): raw is string => raw !== undefined && raw !== "");
+  // `2024-01` reads as a month only when every value is one.
+  if (present.length > 0 && present.every(isIsoMonth)) return "date";
 
-  for (const row of rows) {
-    const raw = row[columnIndex];
-    if (raw === undefined || raw === "") continue;
-
+  for (const raw of present) {
     const valueType = inferCsvStringColumnType(raw);
     if (inferredType === "unknown") {
       inferredType = valueType;

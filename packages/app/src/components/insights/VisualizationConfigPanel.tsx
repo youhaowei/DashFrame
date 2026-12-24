@@ -55,10 +55,24 @@ export const INSIGHT_CANVAS_CHART_TYPES: VisualizationType[] = [
   "raster",
 ];
 
+/** What an unavailable chart type is missing, after "Line: needs …". */
+const CHART_TYPE_NEEDS: Record<VisualizationType, string> = {
+  barY: "a text or date field and a metric",
+  barX: "a text or date field and a metric",
+  line: "a date or number field and a metric",
+  areaY: "a date or number field and a metric",
+  dot: "two number or date columns",
+  hexbin: "two number or date columns",
+  heatmap: "two number or date columns",
+  raster: "two number or date columns",
+};
+
 interface VisualizationConfigPanelProps {
   frameId?: string | null;
   activeChartType: VisualizationType;
   availableChartTypes: ReadonlySet<VisualizationType>;
+  /** The most rows a scatter plot draws, set when the result has more. */
+  exceededDotRowLimit?: number;
   /** Validates a type change against the visualization's pending state. */
   canChangeChartType?: (
     visualization: Pick<Visualization, "visualizationType" | "encoding">,
@@ -253,6 +267,7 @@ export function VisualizationConfigPanel({
   frameId,
   activeChartType,
   availableChartTypes,
+  exceededDotRowLimit,
   canChangeChartType,
   activeVisualization,
   compiledInsight,
@@ -447,16 +462,18 @@ export function VisualizationConfigPanel({
                   const selected = chartType === activeChartType;
                   const available = availableChartTypes.has(chartType);
                   const name = CHART_TYPE_METADATA[chartType].displayName;
-                  const tooltip = available
-                    ? name
-                    : `${name}: no suitable fields for this chart type`;
+                  const needs =
+                    chartType === "dot" && exceededDotRowLimit
+                      ? `${exceededDotRowLimit.toLocaleString("en-US")} rows or fewer`
+                      : CHART_TYPE_NEEDS[chartType];
+                  const tooltip = available ? name : `${name}: needs ${needs}`;
                   return (
                     <Tooltip key={chartType} content={tooltip}>
                       <button
                         type="button"
                         aria-label={name}
                         aria-description={
-                          available ? undefined : "No suitable fields"
+                          available ? undefined : `Needs ${needs}`
                         }
                         aria-pressed={selected}
                         aria-disabled={!available && !selected}
@@ -477,10 +494,7 @@ export function VisualizationConfigPanel({
                   );
                 })}
               </div>
-              <p
-                className="truncate px-0.5 pt-2 text-[11px] leading-4 text-neutral-fg-subtle"
-                title={selectedMetadata.description}
-              >
+              <p className="px-0.5 pt-2 text-[11px] leading-4 text-neutral-fg-subtle">
                 <span className="font-medium text-neutral-fg">
                   {selectedMetadata.displayName}
                 </span>

@@ -33,6 +33,7 @@ vi.mock("convex/react", async (importOriginal) => ({
     if (ref._path === "listDataSources") return { data: [LOCAL_SOURCE] };
     if (ref._path === "listDataTables") return { data: [] };
     if (ref._path === "listDataFrames") return { data: [] };
+    if (ref._path === "listDashboards") return { data: [] };
     if (ref._path === "listInsights") return { data: [] };
     throw new Error(`Unexpected query: ${ref._path}`);
   }),
@@ -101,7 +102,7 @@ function remote(id: string, name: string): AnyConnector {
 }
 
 const CATALOG = [
-  { id: "local", name: localFileConnector.name, sourceType: "file" },
+  { id: "local", name: /^Upload a file/, sourceType: "file" },
   { id: "notion", name: "Notion", sourceType: "remote-api" },
   { id: "googleAnalytics", name: "Google Analytics", sourceType: "remote-api" },
 ] as ConnectorCatalogEntry[];

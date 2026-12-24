@@ -141,7 +141,7 @@ describe("LocalFileConnector", () => {
         "invalid JSON syntax",
         "{invalid json}",
         "invalid.json",
-        "Invalid JSON format",
+        "isn't valid JSON",
       ],
       [
         "null JSON",

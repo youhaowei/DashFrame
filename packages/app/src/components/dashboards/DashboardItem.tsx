@@ -65,6 +65,8 @@ interface DashboardItemProps {
   onTouchEnd?: React.TouchEventHandler;
 }
 
+const toolGroup =
+  "flex items-center gap-0.5 rounded-md bg-gallery-paper/95 p-0.5 shadow-[var(--shadow-xs)]";
 const toolButton = "h-6 w-6 text-neutral-fg-subtle hover:text-neutral-fg";
 
 export function DashboardItem({
@@ -155,6 +157,7 @@ export function DashboardItem({
         // A sheet of paper on the report's gallery canvas: lifted by
         // elevation alone, no border box; hover lifts it a little further.
         "group relative flex h-full w-full flex-col overflow-hidden rounded-gallery bg-gallery-paper shadow-[var(--shadow-sm)] transition-shadow duration-200 hover:shadow-[var(--shadow-md)] focus-within:shadow-[var(--shadow-md)] motion-reduce:transition-none",
+        canArrange && "outline-1 -outline-offset-1 outline-neutral-fg/15",
         className,
       )}
       style={style}
@@ -163,39 +166,17 @@ export function DashboardItem({
       onTouchEnd={onTouchEnd}
       {...props}
     >
-      {/* Tile actions: a small ghost toolbar inside the tile's top corner,
-          shown on hover or keyboard focus. */}
+      {/* Tile actions, on hover or keyboard focus, beside the move handle. The
+          handle stays while the tile can move, so edit mode shows itself. */}
       {isEditable && !isEditingContent && (
-        <div
-          className={cn(
-            "absolute top-3 right-3 z-20 flex items-center gap-0.5 rounded-md bg-gallery-paper/95 p-0.5 shadow-[var(--shadow-xs)]",
-            groupHoverAndFocusWithinReveal,
-          )}
-        >
-          {canArrange && (
-            <button
-              type="button"
-              className="grid-drag-handle flex h-6 w-6 cursor-move items-center justify-center rounded text-neutral-fg-subtle hover:bg-neutral-bg-muted hover:text-neutral-fg focus-visible:ring-2 focus-visible:ring-palette-primary focus-visible:outline-none"
-              title="Drag to move. Arrow keys move; Shift+arrow keys resize."
-              aria-label="Move or resize item"
-              aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight"
-              onKeyDown={(event) => {
-                if (!onArrangeByKey || !ARRANGE_KEYS.includes(event.key))
-                  return;
-                event.preventDefault();
-                onArrangeByKey(
-                  item.id,
-                  event.key as ArrangeKey,
-                  event.shiftKey,
-                );
-              }}
-            >
-              <DragHandleIcon className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          )}
+        <div className="absolute top-3 right-3 z-20 flex items-center gap-1">
           {/* Presses on the actions must not start a grid drag. */}
           <div
-            className="flex items-center gap-0.5"
+            className={cn(
+              toolGroup,
+              "transition-opacity duration-150 motion-reduce:transition-none [@media(hover:none)]:opacity-100",
+              groupHoverAndFocusWithinReveal,
+            )}
             onMouseDown={(e) => e.stopPropagation()}
           >
             {item.type === "visualization" && item.visualizationId && (
@@ -274,6 +255,27 @@ export function DashboardItem({
               onClick={handleRemove}
             />
           </div>
+          {canArrange && (
+            <button
+              type="button"
+              className="grid-drag-handle flex h-7 w-7 cursor-move items-center justify-center rounded-md bg-gallery-paper/95 text-neutral-fg-subtle shadow-[var(--shadow-xs)] hover:bg-neutral-bg-muted hover:text-neutral-fg focus-visible:ring-2 focus-visible:ring-palette-primary focus-visible:outline-none"
+              title="Drag to move. Arrow keys move; Shift+arrow keys resize."
+              aria-label="Move or resize item"
+              aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight"
+              onKeyDown={(event) => {
+                if (!onArrangeByKey || !ARRANGE_KEYS.includes(event.key))
+                  return;
+                event.preventDefault();
+                onArrangeByKey(
+                  item.id,
+                  event.key as ArrangeKey,
+                  event.shiftKey,
+                );
+              }}
+            >
+              <DragHandleIcon className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
         </div>
       )}
 

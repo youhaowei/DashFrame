@@ -83,6 +83,9 @@ export function ConnectorCard({
     ? `${connector.id}-unavailable`
     : undefined;
 
+  // "Local Files" is where uploads land; the action here is the upload.
+  const title = isFileConnector ? "Upload a file" : connector.name;
+
   const identity = (
     <>
       <Suspense fallback={<span className="inline-block h-5 w-5 shrink-0" />}>
@@ -90,7 +93,7 @@ export function ConnectorCard({
       </Suspense>
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-medium text-neutral-fg">
-          {connector.name}
+          {title}
         </span>
         {connector.description && (
           <span className="block truncate text-xs text-neutral-fg-subtle">
@@ -177,9 +180,7 @@ export function ConnectorCard({
                 aria-hidden
                 className="mb-1 size-5 text-neutral-fg-subtle"
               />
-              <span className="font-medium text-neutral-fg">
-                Select {connector.name}
-              </span>
+              <span className="font-medium text-neutral-fg">Choose a file</span>
               <span className="text-xs text-neutral-fg-subtle">
                 or drop a file here
               </span>
@@ -190,7 +191,7 @@ export function ConnectorCard({
               )}
               <input
                 type="file"
-                aria-label={`Select ${connector.name}`}
+                aria-label="Choose a file"
                 accept={fileConnector?.accept}
                 className="sr-only"
                 disabled={isLoading}

@@ -1,5 +1,5 @@
 import { nativeQueryMocks, hostQueryMock } from "@/test/native-query-fixture";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { useCommandPalette } from "@/components/shell/command-palette-store";
@@ -79,13 +79,15 @@ vi.mock("@wystack/ui-react/icons", () => ({
   FileIcon: () => null,
   GithubIcon: () => null,
   GridIcon: () => null,
-  MenuIcon: () => null,
   SearchIcon: () => null,
   SettingsIcon: () => null,
   SparklesIcon: () => null,
 }));
 
 import { Navigation } from "./navigation";
+import { useMobileNav } from "./shell/mobile-nav-store";
+
+const openDrawer = () => act(() => useMobileNav.getState().setOpen(true));
 
 describe("Navigation", () => {
   beforeEach(() => {
@@ -103,7 +105,7 @@ describe("Navigation", () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    openDrawer();
     const drawer = screen.getByTestId("mobile-drawer");
     fireEvent.click(within(drawer).getByRole("button", { name: /^Search…/ }));
     expect(useCommandPalette.getState().open).toBe(true);
@@ -113,7 +115,7 @@ describe("Navigation", () => {
   it("closes the mobile drawer when the active route is tapped", () => {
     render(<Navigation />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    openDrawer();
     expect(screen.getByTestId("mobile-drawer")).toBeDefined();
 
     fireEvent.click(
@@ -127,7 +129,7 @@ describe("Navigation", () => {
   it("closes the mobile drawer when the pathname changes", () => {
     const { rerender } = render(<Navigation />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    openDrawer();
     expect(screen.getByTestId("mobile-drawer")).toBeDefined();
 
     mockLocation.pathname = "/drafts";

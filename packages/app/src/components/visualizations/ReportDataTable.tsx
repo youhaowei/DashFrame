@@ -7,7 +7,7 @@ import {
   formatReportValue,
   metricIdToColumnAlias,
 } from "@dashframe/engine";
-import type { DateGrain, Insight } from "@dashframe/types";
+import type { ColumnType, DateGrain, Insight } from "@dashframe/types";
 import {
   VirtualTable,
   type FetchDataParams,
@@ -17,6 +17,7 @@ import {
 } from "@dashframe/ui";
 import { ErrorState, Spinner } from "@wystack/ui-react";
 import { useEffect, useMemo, useState } from "react";
+import { formatMetricValue } from "@/lib/cell-formatter";
 import { useReportRows } from "@/hooks/useReportRows";
 
 interface ReportDataTableProps {
@@ -52,9 +53,20 @@ type TileTableProps = Omit<ReportDataTableProps, "insight"> & {
   columns: VirtualTableColumn[];
 };
 
+function measureFormat(
+  { format }: Insight["metrics"][number],
+  type: ColumnType,
+  comparison: "previous" | "change" | "change_percent" | undefined,
+): (value: unknown) => string {
+  return comparison || format
+    ? (value) => formatReportValue(value, { format, comparison })
+    : (value) => formatMetricValue(value, type);
+}
+
 function configureMeasure(
   configs: Map<string, VirtualTableColumnConfig>,
   metric: Insight["metrics"][number],
+  type: ColumnType,
 ) {
   const alias = metricIdToColumnAlias(metric.id);
   for (const comparison of [
@@ -67,9 +79,7 @@ function configureMeasure(
     const config = configs.get(id);
     if (!config) continue;
     config.align = "right";
-    if (comparison || metric.format)
-      config.format = (value) =>
-        formatReportValue(value, { format: metric.format, comparison });
+    config.format = measureFormat(metric, type, comparison);
     if (comparison)
       config.label =
         metric.name +
@@ -97,8 +107,11 @@ function tileColumns({
     const config = configs.get(fieldIdToColumnAlias(field));
     if (config) config.format = (value) => dimensionLabel(value, grain);
   }
-  for (const metric of insight?.metrics ?? [])
-    configureMeasure(configs, metric);
+  const types = new Map(columns.map(({ name, type }) => [name, type]));
+  for (const metric of insight?.metrics ?? []) {
+    const type = types.get(metricIdToColumnAlias(metric.id)) ?? "number";
+    configureMeasure(configs, metric, type);
+  }
   return [...configs.values()];
 }
 

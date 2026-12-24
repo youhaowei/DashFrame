@@ -72,16 +72,29 @@ async function current(
   return { graph, insight, mark };
 }
 
-// Only the chart and its tile may be created here. The command engine checks
-// both definitions. Clearing the mark rolls back with either failed command.
+// Only the chart and its tile may be created here, with the report's other tiles
+// saved at the rows they are drawn. The command engine checks every definition.
+// Clearing the mark rolls back with any failed command.
 export const land = mutation({
   args: { ...version, commands: v.array(publicCommand) },
   returns: v.null(),
   handler: async (ctx, args) => {
     const { graph, insight, mark } = await current(ctx, args);
-    const [chart, tile] = args.commands;
+    const chart = args.commands[0];
+    const tile = args.commands[args.commands.length - 1];
+    const movesTilesOnly = args.commands
+      .slice(1, -1)
+      .every(
+        (move) =>
+          move.path === COMMAND_PATHS.UpdateDashboardItem &&
+          record(move.args).dashboardId === mark.reportId &&
+          Object.keys(record(record(move.args).updates)).every(
+            (key) => key === "y",
+          ),
+      );
     if (
-      args.commands.length !== 2 ||
+      args.commands.length < 2 ||
+      !movesTilesOnly ||
       chart?.path !== COMMAND_PATHS.CreateVisualization ||
       record(chart.args).id !== mark.chartId ||
       record(chart.args).insightId !== insight.id ||

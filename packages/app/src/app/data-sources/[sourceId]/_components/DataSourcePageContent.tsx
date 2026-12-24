@@ -222,6 +222,9 @@ export default function DataSourcePageContent({
   const { data: allDataFrames = [] } = queryStatus(
     useArtifactList({ query: api.app.listDataFrames, args: {} }),
   );
+  const hasNoReports =
+    queryStatus(useArtifactList({ query: api.app.listDashboards, args: {} }))
+      .data?.length === 0;
   const dataSource = allDataSources.find((s) => s.id === sourceId);
 
   const {
@@ -501,7 +504,12 @@ export default function DataSourcePageContent({
               // Only a Google Analytics refresh reports an expired sign-in.
               onSignInExpired={() => setIsSignInOpen(true)}
               isStartingReport={isStartingReport}
-              onStartReport={() => setIsReportPickerOpen(true)}
+              onStartReport={() =>
+                // With no report to pick from there is nothing to ask.
+                hasNoReports
+                  ? void handleStartReport({ kind: "new" })
+                  : setIsReportPickerOpen(true)
+              }
               onClearCache={clearCache}
               onDelete={handleDeleteTable}
             />

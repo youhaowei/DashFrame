@@ -38,7 +38,8 @@ const MONTHLY_SPAN_MS = 90 * 24 * 60 * 60 * 1000;
 
 function lineDateGrain(analysis: ColumnAnalysis): DateGrain | undefined {
   if (analysis.dataType !== "date") return undefined;
-  return analysis.maxDate - analysis.minDate > MONTHLY_SPAN_MS
+  return analysis.maxDate - analysis.minDate > MONTHLY_SPAN_MS ||
+    analysis.monthStartsOnly
     ? "month"
     : undefined;
 }

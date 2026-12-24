@@ -50,7 +50,9 @@ const {
   mockStartChart,
   mockNavigate,
   mockClearTableCachedData,
+  reports,
 } = vi.hoisted(() => ({
+  reports: { current: [] as { id: string; name: string; items: [] }[] },
   mockUseDataSources: vi.fn(),
   mockUseDataTables: vi.fn(),
   mockUseDataFrames: vi.fn(),
@@ -74,6 +76,7 @@ vi.mock("convex/react", async (importOriginal) => ({
     if (ref._path === "listDataSources") return mockUseDataSources();
     if (ref._path === "listDataTables") return mockUseDataTables();
     if (ref._path === "listDataFrames") return mockUseDataFrames();
+    if (ref._path === "listDashboards") return { data: reports.current };
     throw new Error(`Unexpected query: ${ref._path}`);
   }),
   useMutation: nativeMutationMock((ref: { _path: string }) => {
@@ -567,6 +570,7 @@ describe("DataSourcePageContent — table actions", () => {
 
   it("keeps the picker open when the chart cannot start", async () => {
     givenSource(FILE_SOURCE, [ORDERS]);
+    reports.current = [{ id: "report-1", name: "Weekly", items: [] }];
     mockStartChart.mockResolvedValue(false);
     render(<Page />);
 
@@ -578,6 +582,20 @@ describe("DataSourcePageContent — table actions", () => {
     );
 
     screen.getByRole("dialog", { name: "Chart Orders" });
+  });
+
+  it("starts a new report without asking when there is none to pick", async () => {
+    givenSource(FILE_SOURCE, [ORDERS]);
+    reports.current = [];
+    mockStartChart.mockResolvedValue(true);
+    render(<Page />);
+
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Start a report" })),
+    );
+
+    expect(mockStartChart).toHaveBeenCalledWith({ kind: "new" }, ORDERS);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("offers Clear cached data only on a remote table, after confirmation", async () => {

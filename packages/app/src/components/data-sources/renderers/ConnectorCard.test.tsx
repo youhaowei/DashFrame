@@ -50,7 +50,7 @@ describe("ConnectorCard file input", () => {
       />,
     );
 
-    const input = screen.getByLabelText("Select CSV file");
+    const input = screen.getByLabelText("Choose a file");
     await user.upload(input, file);
 
     expect(onFileSelect).toHaveBeenCalledWith(file);
@@ -75,7 +75,7 @@ describe("ConnectorCard file input", () => {
       />,
     );
 
-    const dropzone = screen.getByLabelText("Select CSV file").closest("label")!;
+    const dropzone = screen.getByLabelText("Choose a file").closest("label")!;
 
     fireEvent.drop(dropzone, { dataTransfer: { files: [first, second] } });
     expect(onFileSelect).not.toHaveBeenCalled();
@@ -100,7 +100,7 @@ describe("ConnectorCard file input", () => {
       />,
     );
 
-    const dropzone = screen.getByLabelText("Select CSV file").closest("label")!;
+    const dropzone = screen.getByLabelText("Choose a file").closest("label")!;
 
     fireEvent.drop(dropzone, { dataTransfer: { files: [image] } });
     expect(onFileSelect).not.toHaveBeenCalled();

@@ -74,6 +74,11 @@ function dateAnalysis(common: SampleBase): ColumnAnalysis {
     semantic: "temporal",
     minDate: dates.length ? Math.min(...dates) : 0,
     maxDate: dates.length ? Math.max(...dates) : 0,
+    monthStartsOnly:
+      dates.length > 0 &&
+      dates.every(
+        (time) => time % 86_400_000 === 0 && new Date(time).getUTCDate() === 1,
+      ),
   };
 }
 
