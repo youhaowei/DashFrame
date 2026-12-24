@@ -230,6 +230,7 @@ export type {
   PreviewDiff,
   PreviewDirectNode,
   PreviewDownstreamNode,
+  PreviewOutdatedNote,
   PreviewError,
   PreviewIntent,
   RenamedTarget,

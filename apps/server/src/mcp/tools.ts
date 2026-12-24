@@ -1,4 +1,5 @@
 import { checkDraftedCharts, draftedChartIds } from "./chart-checks";
+import { draftOutdatedNotes, outdatedNoteLines } from "./outdated-notes";
 import {
   COMMAND_GUIDE,
   createReadTools,
@@ -342,6 +343,20 @@ const draftBatchOutputSchema = Type.Object(
   {
     draftId: Type.String({ format: "uuid" }),
     commandCount: Type.Integer({ minimum: 1 }),
+    outdatedNotes: Type.Optional(
+      Type.Array(
+        Type.Object(
+          {
+            dashboardId: Type.String(),
+            dashboardName: Type.String(),
+            noteId: Type.String(),
+            content: Type.String(),
+            chartNames: Type.Array(Type.String()),
+          },
+          CLOSED_SCHEMA,
+        ),
+      ),
+    ),
     charts: Type.Optional(
       Type.Array(
         Type.Object(
@@ -1616,6 +1631,10 @@ export function createMcpTools(
         { principal: context.principal, draftId: result.draftId },
         chartIds,
       );
+      const outdatedNotes = await draftOutdatedNotes(app, {
+        principal: context.principal,
+        draftId: result.draftId,
+      });
       const dense = charts.flatMap(({ code, message }) =>
         code && message ? [`${code}: ${message}`] : [],
       );
@@ -1631,6 +1650,7 @@ export function createMcpTools(
                     "The draft is saved. Fix these charts with SetChartEncoding or SetChartType on the same draft; do not create them again.",
                   ]
                 : []),
+              ...outdatedNoteLines(outdatedNotes),
             ].join("\n"),
           },
         ],
@@ -1638,6 +1658,7 @@ export function createMcpTools(
           draftId: result.draftId,
           commandCount: commands.length,
           ...(charts.length ? { charts } : {}),
+          ...(outdatedNotes.length ? { outdatedNotes } : {}),
         },
       };
     },

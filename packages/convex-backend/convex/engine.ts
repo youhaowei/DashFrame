@@ -1476,6 +1476,7 @@ async function dashboardCommand(
       "visualizationId",
       "view",
       "content",
+      "aboutItemIds",
       "x",
       "y",
       "width",
@@ -1495,6 +1496,8 @@ async function dashboardCommand(
       id: old.id!,
       type: old.type!,
     };
+    // Null puts a note back to being about every chart on the dashboard.
+    if (items[i]!.aboutItemIds === null) delete items[i]!.aboutItemIds;
   }
   if (p === "patchDashboardItemOverrideCmd") {
     const item = items[itemAt()]!,

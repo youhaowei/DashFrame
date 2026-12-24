@@ -65,6 +65,16 @@ export const artifactFields = {
   layout: v.optional(v.array(object)),
   description: v.optional(v.union(v.string(), v.null())),
   controls: v.optional(json),
+  // Notes a changed chart may have left behind; see `outdatedNotes.ts`.
+  outdatedNotes: v.optional(
+    v.array(
+      v.object({
+        noteId: v.string(),
+        // `was` identifies what the chart showed when the note last held.
+        charts: v.array(v.object({ itemId: v.string(), was: v.string() })),
+      }),
+    ),
+  ),
 };
 export const artifact = v.object(artifactFields);
 export const localImportResult = v.object({
