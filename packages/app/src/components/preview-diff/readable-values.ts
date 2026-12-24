@@ -169,20 +169,27 @@ function generic(value: unknown, names: ChangeNames, depth = 0): string {
     return value.length === 0
       ? "None"
       : value.map((entry) => generic(entry, names, depth + 1)).join(", ");
-  if (!isRecord(value)) return String(value);
+  return isRecord(value) ? pairs(value, names, depth) : String(value);
+}
+
+function pairs(
+  value: Record<string, unknown>,
+  names: ChangeNames,
+  depth: number,
+): string {
   const literal = literalOperand(value);
   if (literal !== value) return operandText(literal, names);
   if (typeof value.name === "string" && value.name) return value.name;
-  const pairs = Object.entries(value).filter(
-    ([key, entry]) => key !== "id" && entry !== undefined && entry !== null,
-  );
-  if (pairs.length === 0) return "None";
-  const text = pairs
+  const text = Object.entries(value)
+    .filter(
+      ([key, entry]) => key !== "id" && entry !== undefined && entry !== null,
+    )
     .map(
       ([key, entry]) =>
         `${readableKey(key, names).toLowerCase()} ${generic(entry, names, depth + 1)}`,
     )
     .join(", ");
+  if (!text) return "None";
   return depth === 0 ? text.charAt(0).toUpperCase() + text.slice(1) : text;
 }
 

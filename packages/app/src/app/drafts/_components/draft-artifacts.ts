@@ -62,36 +62,39 @@ export function useDraftArtifacts(draftId: string | null): DraftArtifacts {
   };
 }
 
+/** Each column's field name; null where two tables name it differently. */
+function columnNames({ tables }: ArtifactSet): Map<string, string | null> {
+  const names = new Map<string, string | null>();
+  for (const { fields } of tables.values())
+    for (const field of fields ?? []) {
+      const column = field.columnName ?? field.name;
+      const known = names.get(column) ?? field.name;
+      const agreed = names.get(column) !== null && known === field.name;
+      names.set(column, agreed ? field.name : null);
+    }
+  return names;
+}
+
 /**
  * Names for the ids a change refers to. The draft's own version wins, so a
  * chart or field it creates or renames reads as it will once published; the
  * saved one names what the draft removes.
  */
 export function artifactNames({ before, after }: DraftArtifacts): ChangeNames {
-  const fields = new Map<string, string>();
-  const metrics = new Map<string, string>();
-  const columns = new Map<string, string | null>();
-  for (const { insights, tables } of [before, after]) {
-    const sideColumns = new Map<string, string | null>();
-    for (const table of tables.values()) {
-      for (const field of table.fields ?? []) {
-        fields.set(field.id, field.name);
-        const column = field.columnName ?? field.name;
-        const named = sideColumns.get(column);
-        // Two tables may give one column different names; then it names neither.
-        sideColumns.set(
-          column,
-          named === undefined || named === field.name ? field.name : null,
-        );
-      }
-      for (const metric of table.metrics ?? [])
-        metrics.set(metric.id, metric.name);
-    }
-    for (const insight of insights.values())
-      for (const metric of insight.metrics ?? [])
-        metrics.set(metric.id, metric.name);
-    for (const [column, name] of sideColumns) columns.set(column, name);
-  }
+  const sides = [before, after];
+  const tables = sides.flatMap((side) => [...side.tables.values()]);
+  const insights = sides.flatMap((side) => [...side.insights.values()]);
+  const fields = new Map(
+    tables.flatMap((table) =>
+      (table.fields ?? []).map((field) => [field.id as string, field.name]),
+    ),
+  );
+  const metrics = new Map(
+    [...tables, ...insights].flatMap((owner) =>
+      (owner.metrics ?? []).map((metric) => [metric.id as string, metric.name]),
+    ),
+  );
+  const columns = new Map([...columnNames(before), ...columnNames(after)]);
   return {
     visualization: (id) =>
       (after.visualizations.get(id) ?? before.visualizations.get(id))?.name,

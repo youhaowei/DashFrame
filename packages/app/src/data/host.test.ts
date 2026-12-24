@@ -86,7 +86,10 @@ describe("host resource transport", () => {
   it("asks for one unsaved result at a time, and goes on after a failure", async () => {
     const answers: Array<(response: Response) => void> = [];
     const fetch = vi.fn(
-      () => new Promise<Response>((resolve) => answers.push(resolve)),
+      () =>
+        new Promise<Response>((resolve) => {
+          answers.push(resolve);
+        }),
     );
     vi.stubGlobal("fetch", fetch);
     const first = requestHost("fetchData", { insight: 1 });

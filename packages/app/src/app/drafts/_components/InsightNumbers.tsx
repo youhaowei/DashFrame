@@ -265,8 +265,10 @@ function MetricChange({
     return format(after);
   return (
     <>
-      <span className="text-neutral-fg-subtle">{format(before)} → </span>
-      <span className="font-medium">{format(after)}</span>
+      <span className="whitespace-nowrap text-neutral-fg-subtle">
+        {format(before)} →
+      </span>{" "}
+      <span className="font-medium whitespace-nowrap">{format(after)}</span>
     </>
   );
 }
@@ -275,8 +277,9 @@ function Cell({ metric, children }: { metric: boolean; children: ReactNode }) {
   return (
     <td
       className={cn(
-        "max-w-64 truncate px-2 py-1 text-neutral-fg",
-        metric && "text-right tabular-nums",
+        "px-2 py-1 align-top text-neutral-fg",
+        // A narrow card wraps "before → after" rather than cutting it off.
+        metric ? "text-right tabular-nums" : "max-w-64 truncate",
       )}
     >
       {children}
@@ -311,7 +314,7 @@ function ResultTable({
                   key={id}
                   scope="col"
                   className={cn(
-                    "px-2 py-1 font-normal whitespace-nowrap text-neutral-fg-subtle",
+                    "px-2 py-1 align-bottom font-normal text-neutral-fg-subtle",
                     metric ? "text-right" : "text-left",
                   )}
                 >
