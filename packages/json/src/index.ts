@@ -5,6 +5,7 @@ import {
   detectPrimaryKeyColumn,
   inferPrimitiveColumnType,
   isDateString,
+  isIsoMonth,
   parsePrimitiveValueByType,
 } from "@dashframe/engine";
 import { createArrowIPCBufferFromRows } from "@dashframe/engine-browser";
@@ -44,9 +45,16 @@ const inferType = (value: JsonPrimitive): ColumnType => {
 
 /**
  * Infer the best column type from multiple sample values.
- * Uses the first non-null value for type inference.
+ * Uses the first non-null value for type inference, except that `2024-01`
+ * reads as a month only when every value is one: other codes share the shape.
  */
 const inferColumnType = (values: JsonPrimitive[]): ColumnType => {
+  const present = values.filter((value) => value !== null);
+  if (
+    present.length > 0 &&
+    present.every((value) => typeof value === "string" && isIsoMonth(value))
+  )
+    return "date";
   for (const value of values) {
     if (value !== null) {
       return inferType(value);

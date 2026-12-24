@@ -794,9 +794,9 @@ export function getAxisSemanticLabel(
       return axis === "x" ? "Value" : "Category";
     case "line":
     case "areaY":
-      return axis === "x" ? "Continuous" : "Measure";
+      return axis === "x" ? "Date or number" : "Measure";
     case "dot":
-      return "Continuous";
+      return "Date or number";
     default:
       return "";
   }

@@ -150,7 +150,7 @@ export const test = base.extend<DashFrameFixtures & DashFrameAutoFixtures>({
       await openLocalFilesConnector(page);
       const [fileChooser] = await Promise.all([
         page.waitForEvent("filechooser"),
-        page.getByText("Select Local Files").click(),
+        page.getByText("Choose a file", { exact: true }).click(),
       ]);
       await fileChooser.setFiles(filePath);
 

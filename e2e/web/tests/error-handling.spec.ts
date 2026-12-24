@@ -35,7 +35,7 @@ test.describe("Error Handling", () => {
     );
 
     // Should show error message
-    await expect(page.getByText(/invalid|parse|error/i)).toBeVisible({
+    await expect(page.getByText(/file isn.t valid JSON/)).toBeVisible({
       timeout: 10_000,
     });
   });

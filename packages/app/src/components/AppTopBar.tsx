@@ -1,6 +1,7 @@
 import { AppBreadcrumbs } from "@/components/shell/app-breadcrumbs";
 import { CollapsedShelf } from "@/components/shelf/CollapsedShelf";
 import { DESKTOP_NAV_TRAFFIC_LIGHTS_OVER_NAV_CLASS } from "@/components/shell/layout-constants";
+import { useMobileNav } from "@/components/shell/mobile-nav-store";
 import { useRegisteredTopBarTabs } from "@/components/shell/topbar-tabs";
 import { usePlatform } from "@/lib/platform";
 import { useShellStore } from "@/lib/stores/shell-store";
@@ -11,6 +12,7 @@ import {
 import { WorkbenchTabs } from "@dashframe/ui";
 import { Button, TopBar, cn } from "@wystack/ui-react";
 import {
+  MenuIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   SearchIcon,
@@ -44,6 +46,7 @@ export function AppTopBar() {
 
   const leftNavOpen = useShellStore((s) => s.leftNavOpen);
   const toggleLeftNav = useShellStore((s) => s.toggleLeftNav);
+  const openMobileNav = useMobileNav((s) => s.setOpen);
   const tabs = useRegisteredTopBarTabs();
   const openPalette = useCommandPalette((s) => s.setOpen);
   const paletteShortcut = useCommandPaletteShortcutLabel();
@@ -65,8 +68,15 @@ export function AppTopBar() {
             />
           )}
           {/* Toggles the desktop nav Dock (itself `hidden lg:flex`); below lg the
-              nav is a dialog with its own menu button, so hide this to avoid a
-              control that appears to do nothing on mobile. */}
+              nav is a drawer, opened by the menu button instead. */}
+          <Button
+            variant="ghost"
+            icon={MenuIcon}
+            iconOnly
+            label="Open menu"
+            onClick={() => openMobileNav(true)}
+            className="h-7 w-7 shrink-0 text-neutral-fg-subtle hover:text-neutral-fg lg:hidden"
+          />
           <Button
             variant="ghost"
             icon={leftNavOpen ? PanelLeftCloseIcon : PanelLeftOpenIcon}

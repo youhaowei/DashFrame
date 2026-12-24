@@ -9,6 +9,7 @@ import {
 import {
   createVgplotRenderer,
   isExpressionBoundColor,
+  monthTicks,
   queryColorDomain,
   widestMeasureTick,
 } from "./vgplot-renderer";
@@ -156,6 +157,24 @@ describe("widestMeasureTick", () => {
     const measure = (text: string) => text.length;
     // Compact labels for the extremes: "-1K" and "149K".
     expect(widestMeasureTick(values, measure, undefined)).toBe(4);
+  });
+});
+
+describe("monthTicks", () => {
+  const month = (m: number) => new Date(Date.UTC(2024, m, 1));
+
+  it("labels a short monthly series by its own months, in order", () => {
+    expect(monthTicks([month(2), month(0), month(0), null], 600)).toEqual([
+      month(0),
+      month(2),
+    ]);
+  });
+
+  it("leaves daily dates and months without room to Plot", () => {
+    expect(
+      monthTicks([month(0), new Date(Date.UTC(2024, 0, 8))], 600),
+    ).toBeUndefined();
+    expect(monthTicks([month(0), month(1), month(2)], 100)).toBeUndefined();
   });
 });
 

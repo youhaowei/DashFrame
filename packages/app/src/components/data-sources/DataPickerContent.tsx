@@ -61,6 +61,9 @@ export interface DataPickerContentProps {
   connectorSourceTypes?: readonly SourceType[];
 }
 
+/** Up to this many tables are offered at once; more are browsed by source. */
+const MAX_DIRECT_TABLES = 8;
+
 interface RemoteResourceState {
   connectorId: SupportedRemoteConnectorId;
   sourceId: UUID;
@@ -308,6 +311,8 @@ export function DataPickerContent({
   );
 
   const hasDataSources = dataSourcesInfo.length > 0;
+  const listsTables =
+    filteredTables.length > 0 && filteredTables.length <= MAX_DIRECT_TABLES;
   const addConnectionPanel = (
     <AddConnectionPanel
       error={error}
@@ -322,13 +327,20 @@ export function DataPickerContent({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-6">
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto pr-2">
-        {/* Section: Data Sources (Level 1) */}
+        {/* Section: the tables themselves, or their sources when many */}
         {!selectedSourceId && showSources && hasDataSources && (
           <SectionList title="Start from your data">
-            <DataSourceList
-              sources={dataSourcesInfo}
-              onSourceClick={setSelectedSourceId}
-            />
+            {listsTables ? (
+              <DataTableList
+                tables={filteredTables}
+                onTableClick={handleTableClick}
+              />
+            ) : (
+              <DataSourceList
+                sources={dataSourcesInfo}
+                onSourceClick={setSelectedSourceId}
+              />
+            )}
           </SectionList>
         )}
 

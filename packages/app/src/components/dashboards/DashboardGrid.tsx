@@ -276,8 +276,8 @@ export function DashboardGrid({
         margin={[gap, gap]}
         resizeHandle={
           canArrange ? (
-            // Tucked inside the tile's rounded corner, shown on hover.
-            <div className="absolute right-0.5 bottom-0.5 z-30 flex h-4 w-4 cursor-se-resize items-end justify-end p-0.5 text-neutral-fg-subtle opacity-0 transition-opacity duration-150 motion-reduce:transition-none [.react-grid-item:hover>&]:opacity-100">
+            // Tucked inside the tile's rounded corner.
+            <div className="absolute right-0.5 bottom-0.5 z-30 flex h-4 w-4 cursor-se-resize items-end justify-end p-0.5 text-neutral-fg-subtle">
               <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true">
                 <path
                   d="M7 1v6H1"

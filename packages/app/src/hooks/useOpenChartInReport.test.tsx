@@ -232,7 +232,7 @@ describe("openChart", () => {
     });
   });
 
-  it("places a chart below the report's items, then opens it", async () => {
+  it("places a chart in the report's free space, then opens it", async () => {
     const result = hook();
     await act(async () => {
       await result.current.openChart(
@@ -246,7 +246,11 @@ describe("openChart", () => {
         path: "addDashboardItemCmd",
         args: {
           dashboardId: "report-1",
-          item: expect.objectContaining({ visualizationId: "viz-2", y: 4 }),
+          item: expect.objectContaining({
+            visualizationId: "viz-2",
+            x: 6,
+            y: 0,
+          }),
         },
       },
     ]);

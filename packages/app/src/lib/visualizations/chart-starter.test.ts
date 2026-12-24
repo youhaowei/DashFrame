@@ -146,6 +146,8 @@ describe("suggestChartStarters", () => {
   it.each([
     ["2023-01-01", "2023-03-31", undefined],
     ["2023-01-01", "2023-06-30", "month"],
+    // Monthly data keeps its month labels however short the span.
+    ["2023-01-01", "2023-02-01", "month"],
   ])("groups a line from %s to %s by %s", (first, last, grain) => {
     const dated = table(
       [

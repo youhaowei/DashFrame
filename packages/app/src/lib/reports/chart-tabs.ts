@@ -346,15 +346,50 @@ export function disambiguateLabels(labels: readonly string[]): string[] {
   });
 }
 
-/** The row just below a report's lowest tile. */
-export function reportBottom(items: readonly DashboardItem[]): number {
-  return items.reduce((max, item) => Math.max(max, item.y + item.height), 0);
+const REPORT_COLUMNS = 12;
+/** Half the report wide. */
+export const NEW_CHART_SIZE = { width: 6, height: 6 } as const;
+
+type TileRect = Pick<DashboardItem, "x" | "y" | "width" | "height">;
+
+/**
+ * Where a new tile goes: the first free space reading top to bottom, left to
+ * right, so a second half-width chart sits beside the first. Below every tile
+ * when nothing above has room. Existing tiles never move.
+ */
+export function placeNewTile<S extends Pick<TileRect, "width" | "height">>(
+  items: readonly TileRect[],
+  size: S,
+): S & Pick<TileRect, "x" | "y"> {
+  const ascending = (a: number, b: number) => a - b;
+  // A free space always starts at the edge of the report or of a tile.
+  const rows = [0, ...items.map((item) => item.y + item.height)].sort(
+    ascending,
+  );
+  const columns = [0, ...items.map((item) => item.x + item.width)]
+    .filter((x) => x + size.width <= REPORT_COLUMNS)
+    .sort(ascending);
+  for (const y of rows) {
+    const x = columns.find((left) =>
+      items.every(
+        (item) =>
+          left + size.width <= item.x ||
+          item.x + item.width <= left ||
+          y + size.height <= item.y ||
+          item.y + item.height <= y,
+      ),
+    );
+    if (x !== undefined) return { ...size, x, y };
+  }
+  // The last row is below every tile, so this is reached only by a tile wider
+  // than the report.
+  return { ...size, x: 0, y: rows[rows.length - 1]! };
 }
 
 /**
  * Lands a new chart: its visualization, plotting the insight's first field
- * against its first metric, and its tile below the report's others — in one
- * batch, so the report never shows a tile without its chart.
+ * against its first metric, and its tile in the report's first free space — in
+ * one batch, so the report never shows a tile without its chart.
  */
 export function buildLandChartCommands(input: {
   chartId: string;
@@ -389,10 +424,7 @@ export function buildLandChartCommands(input: {
         id: crypto.randomUUID() as UUID,
         type: "visualization",
         visualizationId: chartId as UUID,
-        x: 0,
-        y: reportBottom(report.items),
-        width: 6,
-        height: 6,
+        ...placeNewTile(report.items, NEW_CHART_SIZE),
       },
     }),
   ];

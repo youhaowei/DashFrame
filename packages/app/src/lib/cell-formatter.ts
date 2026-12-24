@@ -26,6 +26,20 @@ export function formatCellValue(value: unknown, type: ColumnType): string {
   return String(value);
 }
 
+const grouped = new Intl.NumberFormat("en-US", { maximumFractionDigits: 15 });
+
+/**
+ * A metric value with thousands separators: `28800` → `28,800`. For metrics
+ * only — a plain number column may hold ids or years, where separators mislead.
+ */
+export function formatMetricValue(value: unknown): string {
+  if (typeof value !== "number" || !Number.isFinite(value))
+    return formatCellValue(value, "number");
+  const text = formatNumeric(value);
+  // Exponent forms have nothing to group.
+  return /e/i.test(text) ? text : grouped.format(Number(text));
+}
+
 /**
  * A formatter that gives every number in a column the same number of
  * decimals — the most any of `values` needs once float noise is stripped,

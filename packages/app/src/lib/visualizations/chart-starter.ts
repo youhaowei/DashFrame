@@ -36,9 +36,27 @@ export interface ChartStarterSuggestion {
 /** A date span longer than this reads better as monthly totals. */
 const MONTHLY_SPAN_MS = 90 * 24 * 60 * 60 * 1000;
 
+/** One value a month, each on the first: the data is already by month. */
+function isMonthly({
+  minDate,
+  maxDate,
+  cardinality,
+}: Extract<ColumnAnalysis, { dataType: "date" }>): boolean {
+  const [first, last] = [new Date(minDate), new Date(maxDate)];
+  const months =
+    (last.getUTCFullYear() - first.getUTCFullYear()) * 12 +
+    last.getUTCMonth() -
+    first.getUTCMonth() +
+    1;
+  return (
+    first.getUTCDate() === 1 && last.getUTCDate() === 1 && cardinality <= months
+  );
+}
+
 function lineDateGrain(analysis: ColumnAnalysis): DateGrain | undefined {
   if (analysis.dataType !== "date") return undefined;
-  return analysis.maxDate - analysis.minDate > MONTHLY_SPAN_MS
+  return analysis.maxDate - analysis.minDate > MONTHLY_SPAN_MS ||
+    isMonthly(analysis)
     ? "month"
     : undefined;
 }

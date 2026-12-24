@@ -28,7 +28,7 @@ import {
   resolveInsightSourceDataTable,
   useInsightPagination,
 } from "@/hooks/useInsightPagination";
-import { formatCellValue } from "@/lib/cell-formatter";
+import { formatCellValue, formatMetricValue } from "@/lib/cell-formatter";
 import { buildInsightColumnDisplayNames } from "@/lib/insight-column-display-names";
 import { resolveInsightAuthoringTable } from "@/lib/insights/compute-combined-fields";
 import {
@@ -39,7 +39,10 @@ import { useWebMCPPageStore } from "@/lib/stores/webmcp-page-store";
 import { analyzeFrameSample } from "@/lib/visualizations/analyze-frame-sample";
 import { validateEncoding } from "@/lib/visualizations/encoding-enforcer";
 import { api } from "@dashframe/convex-backend/api";
-import { buildInsightAvailableFields } from "@dashframe/engine";
+import {
+  buildInsightAvailableFields,
+  metricIdToColumnAlias,
+} from "@dashframe/engine";
 import type {
   ColumnAnalysis,
   CompiledInsight,
@@ -222,7 +225,11 @@ export function InsightResultTable({
     columnTypeMap,
   } = result;
 
+  const metrics = insight?.metrics;
   const columnConfigs = useMemo((): VirtualTableColumnConfig[] => {
+    const metricColumns = new Set(
+      metrics?.map((metric) => metricIdToColumnAlias(metric.id)),
+    );
     return Object.entries(columnDisplayNames).map(([id, label]) => {
       const colType = columnTypeMap[id];
       return {
@@ -230,12 +237,15 @@ export function InsightResultTable({
         label,
         format:
           colType !== undefined
-            ? (value: unknown) => formatCellValue(value, colType)
+            ? (value: unknown) =>
+                metricColumns.has(id)
+                  ? formatMetricValue(value)
+                  : formatCellValue(value, colType)
             : undefined,
         align: colType === "number" ? "right" : undefined,
       };
     });
-  }, [columnDisplayNames, columnTypeMap]);
+  }, [columnDisplayNames, columnTypeMap, metrics]);
 
   // A failed materialization stays `!isReady` forever: show its message rather
   // than "Loading data..." so this half agrees with the chart's error state.

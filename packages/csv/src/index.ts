@@ -4,6 +4,7 @@ import {
   createSourceSchema,
   detectPrimaryKeyColumn,
   inferStringColumnType,
+  isIsoMonth,
   parseStringValueByType,
 } from "@dashframe/engine";
 import { createArrowIPCBufferFromRows } from "@dashframe/engine-browser";
@@ -81,6 +82,8 @@ function isIsoDateOrDateTime(raw: string): boolean {
 }
 
 function inferCsvStringColumnType(raw: string | undefined): Field["type"] {
+  // Its first day; a column that also holds anything but dates stays text.
+  if (raw !== undefined && isIsoMonth(raw)) return "date";
   const type = inferStringColumnType(raw);
   if (type !== "date" || raw === undefined) return type;
   return isIsoDateOrDateTime(raw) ? "date" : "string";

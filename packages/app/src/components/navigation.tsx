@@ -10,6 +10,7 @@ import {
   useCommandPalette,
   useCommandPaletteShortcutLabel,
 } from "@/components/shell/command-palette-store";
+import { useMobileNav } from "@/components/shell/mobile-nav-store";
 import { api } from "@dashframe/convex-backend/api";
 import { Link, useLocation } from "@tanstack/react-router";
 
@@ -29,11 +30,10 @@ import {
   FileIcon,
   GithubIcon,
   GridIcon,
-  MenuIcon,
   SearchIcon,
   SettingsIcon,
 } from "@wystack/ui-react/icons";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect } from "react";
 
 import {
   DESKTOP_NAV_BREAKPOINT_CLASS,
@@ -246,7 +246,7 @@ function SearchRow({ onOpen }: { onOpen?: () => void }) {
 
 export function Navigation() {
   const pathname = useLocation({ select: (location) => location.pathname });
-  const [isOpen, setIsOpen] = useState(false);
+  const { open: isOpen, setOpen: setIsOpen } = useMobileNav();
   const { data: draftCount = 0 } = queryStatus(
     useQuery({ query: api.app.listDraftCount, args: {} }),
   );
@@ -254,8 +254,8 @@ export function Navigation() {
   const leftNavOpen = useShellStore((s) => s.leftNavOpen);
   const { hasInsetTrafficLights } = usePlatform();
 
-  // oxlint-disable-next-line react-hooks-js/set-state-in-effect -- route changes must dismiss the modal drawer.
-  useEffect(() => setIsOpen(false), [pathname]);
+  // Route changes must dismiss the modal drawer.
+  useEffect(() => setIsOpen(false), [pathname, setIsOpen]);
 
   return (
     <>
@@ -291,16 +291,6 @@ export function Navigation() {
           />
         </div>
       </Dock>
-
-      {/* Mobile Toggle Button */}
-      <Button
-        variant="ghost"
-        icon={MenuIcon}
-        iconOnly
-        label="Open menu"
-        onClick={() => setIsOpen(true)}
-        className="fixed bottom-4 left-4 z-40 rounded-full bg-palette-primary shadow-lg hover:bg-palette-primary/90 min-[1024px]:hidden"
-      />
 
       {/* Mobile Sidebar Dialog */}
       <Dialog open={isOpen} onOpenChange={setIsOpen}>

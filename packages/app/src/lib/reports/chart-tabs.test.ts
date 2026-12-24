@@ -6,6 +6,8 @@ import {
   deleteChartDescription,
   disambiguateLabels,
   isReadyToLand,
+  NEW_CHART_SIZE,
+  placeNewTile,
   planChartDeletion,
   resolveChartTabs,
   tabAfterClose,
@@ -32,6 +34,39 @@ function tile(visualizationId: string, y = 0, height = 6): DashboardItem {
     height,
   };
 }
+
+describe("placeNewTile", () => {
+  const half = (x: number, y: number) => ({ x, y, width: 6, height: 6 });
+  const place = (
+    items: { x: number; y: number; width: number; height: number }[],
+  ) => {
+    const { x, y } = placeNewTile(items, NEW_CHART_SIZE);
+    return [x, y];
+  };
+
+  it.each([
+    ["an empty report", [], [0, 0]],
+    ["beside a lone half-width tile", [half(0, 0)], [6, 0]],
+    ["on a new row once a row is full", [half(0, 0), half(6, 0)], [0, 6]],
+    [
+      "beside the first tile of a left-hand stack",
+      [half(0, 0), half(0, 6)],
+      [6, 0],
+    ],
+    [
+      "below when the gap is too narrow",
+      [{ x: 0, y: 0, width: 8, height: 6 }],
+      [0, 6],
+    ],
+    [
+      "past a gap that a lower tile makes too short",
+      [half(0, 0), { x: 6, y: 3, width: 6, height: 6 }],
+      [0, 6],
+    ],
+  ])("places a chart %s", (_, items, expected) => {
+    expect(place(items)).toEqual(expected);
+  });
+});
 
 describe("resolveChartTabs", () => {
   it("always opens the chart named in the URL", () => {
@@ -100,7 +135,7 @@ describe("buildLandChartCommands", () => {
     items: [tile("other", 0, 4), tile("lowest", 4, 6)],
   };
 
-  it("creates the chart under the tab's id and places it below every tile, in one batch", () => {
+  it("creates the chart under the tab's id and places it in the free space, in one batch", () => {
     const commands = buildLandChartCommands({
       chartId: "chart-1",
       report,
@@ -125,7 +160,7 @@ describe("buildLandChartCommands", () => {
     });
     expect(commands[1]!.args).toMatchObject({
       dashboardId: "report-1",
-      item: { type: "visualization", visualizationId: "chart-1", y: 10 },
+      item: { type: "visualization", visualizationId: "chart-1", x: 6, y: 0 },
     });
   });
 

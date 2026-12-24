@@ -70,6 +70,14 @@ export function isDateString(input: string): boolean {
   return validCalendar(year, month, day);
 }
 
+/**
+ * A calendar month written `2024-01`. Codes share the shape, so only years a
+ * dataset plausibly covers count, and callers must check the whole column.
+ */
+export function isIsoMonth(input: string): boolean {
+  return /^(?:19|20)\d{2}-(?:0[1-9]|1[0-2])$/.test(input);
+}
+
 export function inferStringColumnType(value: string | undefined): ColumnType {
   if (!value?.length) return "unknown";
   if (!Number.isNaN(Number(value))) return "number";

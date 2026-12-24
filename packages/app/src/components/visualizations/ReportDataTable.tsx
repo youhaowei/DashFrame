@@ -17,6 +17,7 @@ import {
 } from "@dashframe/ui";
 import { ErrorState, Spinner } from "@wystack/ui-react";
 import { useEffect, useMemo, useState } from "react";
+import { formatMetricValue } from "@/lib/cell-formatter";
 import { useReportRows } from "@/hooks/useReportRows";
 
 interface ReportDataTableProps {
@@ -67,9 +68,11 @@ function configureMeasure(
     const config = configs.get(id);
     if (!config) continue;
     config.align = "right";
-    if (comparison || metric.format)
-      config.format = (value) =>
-        formatReportValue(value, { format: metric.format, comparison });
+    config.format =
+      comparison || metric.format
+        ? (value) =>
+            formatReportValue(value, { format: metric.format, comparison })
+        : formatMetricValue;
     if (comparison)
       config.label =
         metric.name +

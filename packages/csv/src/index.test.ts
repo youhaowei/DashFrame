@@ -76,6 +76,36 @@ describe("CSV date ingestion", () => {
     });
   });
 
+  it("reads a column of calendar months as dates, and look-alike codes as text", async () => {
+    const result = await csvToDataFrame(
+      [
+        ["month", "bad_month", "part", "month_or_total"],
+        ["2024-01", "2024-01", "2024-01", "2024-01"],
+        ["2024-02", "2024-13", "3100-07", "Total"],
+      ],
+      DATA_TABLE_ID,
+    );
+    const rows = tableFromIPC(result.arrowBuffer)
+      .toArray()
+      .map((row) => row.toJSON());
+
+    expect(result.fields.map((field) => field.type)).toEqual([
+      "date",
+      "string",
+      "string",
+      "string",
+    ]);
+    expect(rows.map((row) => row.month)).toEqual([
+      Date.UTC(2024, 0, 1),
+      Date.UTC(2024, 1, 1),
+    ]);
+    expect(rows[1]).toMatchObject({
+      bad_month: "2024-13",
+      part: "3100-07",
+      month_or_total: "Total",
+    });
+  });
+
   it("preserves every value when a column contains mixed types", async () => {
     const result = await csvToDataFrame(
       [

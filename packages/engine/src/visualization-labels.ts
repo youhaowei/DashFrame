@@ -25,13 +25,19 @@ export function isGeneratedColumnLabel(label: string | undefined) {
   );
 }
 
+/**
+ * A metric's own name, the one the query pane and tables show, so a chart
+ * never calls it something else. An unnamed metric is described by what it
+ * aggregates.
+ */
 export function getMetricDisplayLabel(
   metric: InsightMetric,
   fields: Field[] = [],
   columnDisplayNames: Readonly<Record<string, string>> = {},
 ) {
+  if (metric.name) return metric.name;
   if (metric.aggregation === "count" && !metric.columnName) {
-    return metric.name || "Count of rows";
+    return "Count of rows";
   }
 
   const matches = fields.filter(
@@ -49,15 +55,8 @@ export function getMetricDisplayLabel(
   const sourceLabel =
     mappedSourceLabel ?? sourceField?.name ?? metric.columnName;
 
-  if (
-    !sourceLabel ||
-    (isGeneratedColumnLabel(sourceLabel) && /^field_/i.test(sourceLabel))
-  ) {
+  if (!sourceLabel || isGeneratedColumnLabel(sourceLabel)) {
     return formatAggregationLabel(metric.aggregation);
-  }
-
-  if (isGeneratedColumnLabel(sourceLabel) && /^metric_/i.test(sourceLabel)) {
-    return metric.name;
   }
 
   return `${formatAggregationLabel(metric.aggregation)} of ${sourceLabel}`;

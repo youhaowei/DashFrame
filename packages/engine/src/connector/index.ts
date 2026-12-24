@@ -34,6 +34,7 @@ export {
   detectPrimaryKeyColumn,
   inferStringColumnType,
   isDateString,
+  isIsoMonth,
   parsePrimitiveBoolean,
   parsePrimitiveValueByType,
   parseStringValueByType,

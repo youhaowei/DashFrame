@@ -100,13 +100,12 @@ describe("getMetricDisplayLabel", () => {
     );
   });
 
-  test("returns metric.name when sourceLabel itself looks like a metric alias", () => {
+  test("uses the metric's own name over a description of it", () => {
     expect(
-      getMetricDisplayLabel(
-        metric("max", "metric_cafe_42", "Peak Revenue"),
-        [],
-      ),
-    ).toBe("Peak Revenue");
+      getMetricDisplayLabel(metric("sum", "revenue_usd", "Total Revenue"), [
+        field("f1", "Revenue", "revenue_usd"),
+      ]),
+    ).toBe("Total Revenue");
   });
 
   test("falls back to aggregation when no columnName provided (non-count)", () => {

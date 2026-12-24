@@ -759,7 +759,9 @@ function markColumn(
   type: VisualizationType,
   channel: "x" | "y",
 ): unknown[] | undefined {
-  const mark = instance.marks.find((candidate) => candidate.type === type);
+  // Line charts are drawn by vgplot's lineY mark; other names match.
+  const markType = type === "line" ? "lineY" : type;
+  const mark = instance.marks.find((candidate) => candidate.type === markType);
   const name = mark?.channelField(channel, { exact: true })?.as;
   const column = name ? mark?.data?.columns?.[name] : undefined;
   return column ? Array.from(column) : undefined;
@@ -952,6 +954,32 @@ function isDateColumn(values: unknown[] | undefined): boolean {
   return seen;
 }
 
+/** Narrowest space a month tick label ("Jan" over "2024") reads well in. */
+const MONTH_TICK_WIDTH = 48;
+
+/**
+ * Ticks for a date axis that holds one point per month: the months themselves,
+ * when each label has room. Plot picks ticks by width alone, so a short monthly
+ * series would otherwise read as weeks it has no data for.
+ */
+export function monthTicks(
+  values: unknown[] | undefined,
+  width: number,
+): Date[] | undefined {
+  const months = new Set<number>();
+  for (const value of values ?? []) {
+    if (value == null) continue;
+    if (!(value instanceof Date)) return undefined;
+    if (value.getUTCDate() !== 1 || value.getTime() % 86_400_000 !== 0) {
+      return undefined;
+    }
+    months.add(value.getTime());
+    if (months.size * MONTH_TICK_WIDTH > width) return undefined;
+  }
+  if (months.size < 2) return undefined;
+  return [...months].sort((a, b) => a - b).map((time) => new Date(time));
+}
+
 /**
  * Set margins, tick rotation and a truncating tick format from the rows the
  * mark received. Returns the category ticks so the rendered labels that were
@@ -969,11 +997,11 @@ function applyDataAwareLayout(
     instance.setAttribute(name, value, { silent: true });
   set("marginLeft", marginLeft);
   // A line over date values reads as time even without a declared xType.
-  if (
-    (type === "line" || type === "areaY") &&
-    isDateColumn(markColumn(instance, type, "x"))
-  ) {
-    set("xLabel", null);
+  if (type === "line" || type === "areaY") {
+    const dates = markColumn(instance, type, "x");
+    if (isDateColumn(dates)) set("xLabel", null);
+    const width = Number(instance.getAttribute("width")) || 640;
+    set("xTicks", monthTicks(dates, width - marginLeft));
   }
   if (type !== "barX" && type !== "barY") return undefined;
   return applyCategoryAxisLayout(

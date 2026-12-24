@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
-import { columnDecimalFormatter, formatCellValue } from "./cell-formatter";
+import {
+  columnDecimalFormatter,
+  formatCellValue,
+  formatMetricValue,
+} from "./cell-formatter";
 
 describe("formatCellValue", () => {
   // ── date type ─────────────────────────────────────────────────────────────
@@ -70,5 +74,17 @@ describe("columnDecimalFormatter", () => {
     expect(format!(-0)).toBe("0.0000");
     // Float noise around a midpoint rounds from the normalized decimal value.
     expect(format!(1.2344499999999998)).toBe("1.2345");
+  });
+});
+
+describe("formatMetricValue", () => {
+  it.each([
+    [28800, "28,800"],
+    [42153.04999999998, "42,153.05"],
+    [0.0012, "0.0012"],
+    [1e-7, "1e-7"],
+    [null, "—"],
+  ])("groups thousands without losing digits: %s", (value, text) => {
+    expect(formatMetricValue(value)).toBe(text);
   });
 });

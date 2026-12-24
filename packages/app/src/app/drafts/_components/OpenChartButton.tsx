@@ -65,11 +65,12 @@ export function OpenChartButton({
         size="sm"
         label="Open chart"
         loading={isOpening && !isPickerOpen}
-        onClick={() =>
-          home
-            ? void open({ kind: "existing", reportId: home.id })
-            : setIsPickerOpen(true)
-        }
+        onClick={() => {
+          if (home) void open({ kind: "existing", reportId: home.id });
+          // With no report to pick from there is nothing to ask.
+          else if (reports.length === 0) void open({ kind: "new" });
+          else setIsPickerOpen(true);
+        }}
       />
       <ReportPickerDialog
         isOpen={isPickerOpen}

@@ -391,13 +391,13 @@ it("retains the selected metric encoding and label when analysis also supplies i
   expect(capturedOptions).toContainEqual(
     expect.objectContaining({
       value: metricEncoding(metricId),
-      label: "Sum of revenue",
+      label: "Total revenue",
     }),
   );
   expect(capturedOptions.some((option) => option.value === alias)).toBe(false);
 });
 
-it("uses non-selectable source fields to disambiguate metric labels", () => {
+it("uses non-selectable source fields to describe an unnamed metric", () => {
   const metricId = "11111111-1111-4111-8111-111111111111" as UUID;
   render(
     <AxisSelectField
@@ -423,7 +423,7 @@ it("uses non-selectable source fields to disambiguate metric labels", () => {
         metrics: [
           {
             id: metricId,
-            name: "Total revenue",
+            name: "",
             aggregation: "sum",
             columnName: "revenue",
           },
