@@ -384,7 +384,7 @@ export function createDraftReviewTools(options: {
         if (error.message.includes("Draft changed since it was read"))
           throw new Error(
             `The draft changed since you read it. Call ${names.read} again and redo the revision against its current steps.`,
-            { cause: error },
+            { cause },
           );
         throw error;
       }
