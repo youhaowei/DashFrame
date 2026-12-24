@@ -344,6 +344,7 @@ it("promotes the chart and tile atomically, and a stale discard cannot delete th
   const { owner, commit, start, reportId, fieldId, tableId } = await setup();
   const chart = await start();
   const { insightId, chartId } = chart;
+  const noteId = id();
   await commit(
     cmd("SelectFields", { id: insightId, fieldIds: [fieldId] }),
     cmd("SetInsightMetrics", {
@@ -352,8 +353,18 @@ it("promotes the chart and tile atomically, and a stale discard cannot delete th
         { id: id(), name: "Count", sourceTable: tableId, aggregation: "count" },
       ],
     }),
+    cmd("AddDashboardItem", {
+      dashboardId: reportId,
+      item: { id: noteId, type: "markdown", x: 6, y: 6, width: 4, height: 3 },
+    }),
   );
-  const commands = [
+  const moveNote = (updates: { x?: number; y?: number }) =>
+    cmd("UpdateDashboardItem", {
+      dashboardId: reportId,
+      itemId: noteId,
+      updates,
+    });
+  const [create, add] = [
     cmd("CreateVisualization", {
       id: chartId,
       name: "Count",
@@ -375,6 +386,15 @@ it("promotes the chart and tile atomically, and a stale discard cannot delete th
       },
     }),
   ];
+  // The other tiles may only be saved at the rows they are drawn.
+  await expect(
+    owner.mutation(api.charts.land, {
+      ...chart,
+      revision: 2,
+      commands: [create, moveNote({ x: 0 }), add],
+    }),
+  ).rejects.toThrow("Invalid chart placement");
+  const commands = [create, moveNote({ y: 0 }), add];
   await expect(commit(...commands)).rejects.toThrow("Finish the chart");
   await owner.mutation(api.charts.land, { ...chart, revision: 2, commands });
   await expect(
@@ -385,5 +405,7 @@ it("promotes the chart and tile atomically, and a stale discard cannot delete th
   ).toBeUndefined();
   expect(
     await owner.query(api.app.getDashboard, { id: reportId }),
-  ).toMatchObject({ items: [{ visualizationId: chartId }] });
+  ).toMatchObject({
+    items: [{ id: noteId, y: 0 }, { visualizationId: chartId }],
+  });
 });
