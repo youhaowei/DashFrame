@@ -41,7 +41,12 @@ import type {
   FieldSensitivity,
   UUID,
 } from "@dashframe/types";
-import { buildSensitivityUpdate, cmd } from "@dashframe/types";
+import {
+  buildSensitivityUpdate,
+  cmd,
+  getFieldSensitivity,
+  suggestSensitivityReasons,
+} from "@dashframe/types";
 import { useNavigate } from "@tanstack/react-router";
 import {
   Button,
@@ -65,10 +70,11 @@ import {
   MoreIcon,
   PlusIcon,
   SearchIcon,
+  ShieldIcon,
   TableIcon,
 } from "@wystack/ui-react/icons";
 import { useMutation } from "convex/react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ColumnInspector } from "./ColumnInspector";
 import {
@@ -372,6 +378,8 @@ export default function DataSourcePageContent({
     dataSource?.name,
   );
 
+  const markColumnsSafe = useMarkColumnsSafe(selectedTable, analysisByFieldId);
+
   const openDataSources = () => navigate({ to: "/data-sources" } as never);
   const tablesStatus = tablesStatusOf(isLoadingDataTables, isDataTablesError);
 
@@ -510,6 +518,7 @@ export default function DataSourcePageContent({
                   ? void handleStartReport({ kind: "new" })
                   : setIsReportPickerOpen(true)
               }
+              onMarkColumnsSafe={markColumnsSafe}
               onClearCache={clearCache}
               onDelete={handleDeleteTable}
             />
@@ -593,6 +602,98 @@ function useClearTableCache(
           toast.error("Failed to clear cached data");
         }
       },
+    });
+}
+
+/** The most commands the backend takes in one batch. */
+const BATCH_COMMAND_LIMIT = 200;
+const LISTED_COLUMN_LIMIT = 12;
+
+function listColumnNames(fields: Field[]): string {
+  const names = fields.slice(0, LISTED_COLUMN_LIMIT).map((field) => field.name);
+  const more = fields.length - names.length;
+  return more > 0 ? `${names.join(", ")} and ${more} more` : names.join(", ");
+}
+
+const countColumns = (count: number) =>
+  `${count} ${count === 1 ? "column" : "columns"}`;
+
+/**
+ * Marks a table's unclassified columns Safe after confirmation, or `undefined`
+ * when there are none to mark. Columns marked Sensitive are never touched, and
+ * likely sensitive ones are left for a decision of their own.
+ */
+function useMarkColumnsSafe(
+  table: DataTable | null,
+  analysisByFieldId: Map<string, ColumnAnalysis>,
+): (() => void) | undefined {
+  const { confirm } = useConfirmDialogStore();
+  const commitBatch = useMutation(api.app.commitBatch);
+  // The confirmed action reads the table as it is by then, not as it was when
+  // the dialog opened.
+  const latestTable = useRef(table);
+  useEffect(() => {
+    latestTable.current = table;
+  }, [table]);
+
+  if (!table) return undefined;
+  const undecided = table.fields.filter(
+    (field) => getFieldSensitivity(field) === "unclassified",
+  );
+  const isLikelySensitive = (field: Field) =>
+    suggestSensitivityReasons({
+      name: field.name,
+      analysis: analysisByFieldId.get(field.id),
+    }).length > 0;
+  const likely = undecided.filter(isLikelySensitive);
+  const toMark = undecided.filter((field) => !likely.includes(field));
+  if (toMark.length === 0) return undefined;
+
+  const markSafe = async () => {
+    const current =
+      latestTable.current?.id === table.id ? latestTable.current.fields : [];
+    const stillUndecided = new Set(
+      current
+        .filter((field) => getFieldSensitivity(field) === "unclassified")
+        .map((field) => field.id),
+    );
+    const commands = toMark
+      .filter((field) => stillUndecided.has(field.id))
+      .map((field) =>
+        cmd("UpdateField", {
+          nodeId: table.id,
+          fieldId: field.id,
+          updates: buildSensitivityUpdate("cleared"),
+        }),
+      );
+    if (commands.length === 0) {
+      toast.info(`${table.name} changed, so no columns were marked`);
+      return;
+    }
+    try {
+      for (let at = 0; at < commands.length; at += BATCH_COMMAND_LIMIT)
+        await commitBatch({
+          commands: commands.slice(at, at + BATCH_COMMAND_LIMIT),
+        });
+      toast.success(`Marked ${countColumns(commands.length)} safe`);
+    } catch {
+      toast.error("Failed to mark every column safe. Try again.");
+    }
+  };
+
+  return () =>
+    confirm({
+      title: `Mark ${countColumns(toMark.length)} safe`,
+      description: [
+        `Agents will be able to read the values in ${listColumnNames(toMark)}.`,
+        likely.length > 0 &&
+          `Likely sensitive, so left unclassified: ${listColumnNames(likely)}.`,
+        "Columns marked Sensitive stay as they are.",
+      ]
+        .filter(Boolean)
+        .join(" "),
+      confirmLabel: "Mark safe",
+      onConfirm: markSafe,
     });
 }
 
@@ -795,6 +896,7 @@ function TableActions({
   onSignInExpired,
   isStartingReport,
   onStartReport,
+  onMarkColumnsSafe,
   onClearCache,
   onDelete,
 }: {
@@ -804,6 +906,8 @@ function TableActions({
   onSignInExpired?: () => void;
   isStartingReport: boolean;
   onStartReport: () => void;
+  /** Offered only while the table has unclassified columns to mark. */
+  onMarkColumnsSafe?: () => void;
   /** Offered only for a remote table with fetched rows to clear. */
   onClearCache?: () => void;
   onDelete: () => void;
@@ -840,6 +944,12 @@ function TableActions({
           }
         />
         <DropdownMenuContent align="end">
+          {onMarkColumnsSafe && (
+            <DropdownMenuItem onClick={onMarkColumnsSafe}>
+              <ShieldIcon className="mr-2 h-4 w-4" />
+              Mark unclassified columns safe
+            </DropdownMenuItem>
+          )}
           {onClearCache && (
             <DropdownMenuItem onClick={onClearCache}>
               <ResetIcon className="mr-2 h-4 w-4" />
