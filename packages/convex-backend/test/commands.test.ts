@@ -2948,6 +2948,54 @@ describe("existing command behavior on native Convex", () => {
     });
     expect(dashboard?.items.map((item) => item.y)).toEqual([0, 4]);
   });
+  it("adds a tile in the space left by a removed one, at the rows the grid draws", async () => {
+    const dashboardId = id();
+    const removedId = id();
+    const add = (
+      name: string,
+      x: number,
+      y: number,
+      width = 6,
+      itemId = id(),
+    ) =>
+      cmd("AddDashboardItem", {
+        dashboardId,
+        item: {
+          id: itemId,
+          type: "markdown",
+          content: name,
+          x,
+          y,
+          width,
+          height: 6,
+        },
+      });
+    await commit(
+      cmd("CreateDashboard", { id: dashboardId, name: "D" }),
+      add("a", 0, 0),
+      add("removed", 6, 0, 6, removedId),
+      add("b", 0, 6),
+      add("c", 6, 6),
+      add("note", 0, 12, 4),
+      add("d", 4, 12),
+      cmd("RemoveDashboardItem", { dashboardId, itemId: removedId }),
+    );
+    // On screen "c" has slid up to row 0, leaving (6, 6) free above "d".
+    await commit(add("new", 6, 6));
+
+    const [dashboard] = await dashboardsById(dashboardId);
+    const rows = (dashboard!.layout as { content: string; y: number }[]).map(
+      ({ content, y }) => [content, y],
+    );
+    expect(rows).toEqual([
+      ["a", 0],
+      ["b", 6],
+      ["c", 0],
+      ["note", 12],
+      ["d", 12],
+      ["new", 6],
+    ]);
+  });
   it("should update an item without rebinding id or type, and reject malformed fields without a partial write", async () => {
     const dashId = id();
     const itemId = id();

@@ -64,8 +64,8 @@ describe("placeNewTile", () => {
       [0, 6],
     ],
     // Its top-left tile was removed: the grid draws the third in that place
-    // while its saved row stays 6, so the free space is under it.
-    ["under a tile the grid has slid up", [half(6, 0), half(0, 6)], [0, 12]],
+    // while its saved row stays 6, so the free space starts at 6.
+    ["under a tile the grid has slid up", [half(6, 0), half(0, 6)], [0, 6]],
   ])("places a chart %s", (_, items, expected) => {
     expect(place(items)).toEqual(expected);
   });

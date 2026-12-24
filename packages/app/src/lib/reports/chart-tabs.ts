@@ -7,7 +7,12 @@ import type {
   Visualization,
   VisualizationType,
 } from "@dashframe/types";
-import { cmd, fieldEncoding, metricEncoding } from "@dashframe/types";
+import {
+  cmd,
+  compactTiles,
+  fieldEncoding,
+  metricEncoding,
+} from "@dashframe/types";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
@@ -352,70 +357,40 @@ export const NEW_CHART_SIZE = { width: 6, height: 6 } as const;
 
 type TileRect = Pick<DashboardItem, "x" | "y" | "width" | "height">;
 
-/** Tiles sharing a column. */
-const sharesColumn = (a: TileRect, b: TileRect) =>
-  a.x < b.x + b.width && b.x < a.x + a.width;
-
-/**
- * Each tile's drawn row. The grid slides every tile up to the one above it but
- * saves no new positions, so saved rows go stale once a tile is removed.
- */
-function drawnRows(items: readonly TileRect[]) {
-  const drawn: { saved: TileRect; y: number }[] = [];
-  for (const saved of [...items].sort((a, b) => a.y - b.y || a.x - b.x)) {
-    const above = drawn.filter((tile) => sharesColumn(tile.saved, saved));
-    drawn.push({
-      saved,
-      y: Math.max(0, ...above.map((tile) => tile.y + tile.saved.height)),
-    });
-  }
-  return drawn;
-}
-
 /**
  * Where a new tile goes: the first free space the user sees, reading top to
  * bottom, left to right, so a second half-width chart sits beside the first.
- * Below every tile when nothing above has room. The result is in saved rows,
- * under the saved tiles above it, so the grid slides it into that space and
- * existing tiles never move.
+ * Below every tile when nothing above has room. Adding the tile saves the
+ * others at their drawn rows too, so they never move.
  */
 export function placeNewTile<S extends Pick<TileRect, "width" | "height">>(
-  items: readonly TileRect[],
+  savedItems: readonly TileRect[],
   size: S,
 ): S & Pick<TileRect, "x" | "y"> {
+  const items = compactTiles(savedItems);
   const ascending = (a: number, b: number) => a - b;
-  const drawn = drawnRows(items);
   // A free space always starts at the edge of the report or of a tile.
-  const rows = [0, ...drawn.map(({ saved, y }) => y + saved.height)].sort(
+  const rows = [0, ...items.map((item) => item.y + item.height)].sort(
     ascending,
   );
   const columns = [0, ...items.map((item) => item.x + item.width)]
     .filter((x) => x + size.width <= REPORT_COLUMNS)
     .sort(ascending);
   for (const y of rows) {
-    for (const x of columns) {
-      const inColumn = drawn.filter(({ saved }) =>
-        sharesColumn(saved, { ...size, x, y }),
-      );
-      const isFree = inColumn.every(
-        (tile) => y + size.height <= tile.y || tile.y + tile.saved.height <= y,
-      );
-      if (!isFree) continue;
-      const above = inColumn.filter((tile) => tile.y < y);
-      return {
-        ...size,
-        x,
-        y: Math.max(0, ...above.map(({ saved }) => saved.y + saved.height)),
-      };
-    }
+    const x = columns.find((left) =>
+      items.every(
+        (item) =>
+          left + size.width <= item.x ||
+          item.x + item.width <= left ||
+          y + size.height <= item.y ||
+          item.y + item.height <= y,
+      ),
+    );
+    if (x !== undefined) return { ...size, x, y };
   }
   // The last row is below every tile, so this is reached only by a tile wider
   // than the report.
-  return {
-    ...size,
-    x: 0,
-    y: Math.max(0, ...items.map((item) => item.y + item.height)),
-  };
+  return { ...size, x: 0, y: rows[rows.length - 1]! };
 }
 
 /**

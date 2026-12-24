@@ -196,3 +196,31 @@ export interface DashboardEmbedMessage {
   event: "ready" | "resize";
   height: number;
 }
+
+interface TileRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Tiles sharing a grid column. */
+const sharesColumn = (a: TileRect, b: TileRect) =>
+  a.x < b.x + b.width && b.x < a.x + a.width;
+
+/**
+ * Tiles at the rows the report grid draws them: each slides up to the one above
+ * it. The grid does this on screen without saving, so saved rows go stale once
+ * a tile is removed. Keeps the input order.
+ */
+export function compactTiles<T extends TileRect>(tiles: readonly T[]): T[] {
+  const drawn = new Map<T, T>();
+  for (const tile of [...tiles].sort((a, b) => a.y - b.y || a.x - b.x)) {
+    const above = [...drawn.values()].filter((other) =>
+      sharesColumn(other, tile),
+    );
+    const y = Math.max(0, ...above.map((other) => other.y + other.height));
+    drawn.set(tile, y === tile.y ? tile : { ...tile, y });
+  }
+  return tiles.map((tile) => drawn.get(tile)!);
+}
