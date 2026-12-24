@@ -239,7 +239,7 @@ export function InsightResultTable({
           colType !== undefined
             ? (value: unknown) =>
                 metricColumns.has(id)
-                  ? formatMetricValue(value)
+                  ? formatMetricValue(value, colType)
                   : formatCellValue(value, colType)
             : undefined,
         align: colType === "number" ? "right" : undefined,
@@ -727,6 +727,9 @@ export function InsightWorkbench({
           frameId={savedInsightResult.dataFrameId}
           activeChartType={visualizationPane.chartType}
           availableChartTypes={availableVisualizationTypes}
+          exceededDotRowLimit={
+            encodingRowCount > MAX_DOT_ROW_COUNT ? MAX_DOT_ROW_COUNT : undefined
+          }
           canChangeChartType={canChangeChartType}
           activeVisualization={activeVisualization}
           compiledInsight={compiledInsightForEncodings}

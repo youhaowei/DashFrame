@@ -144,20 +144,19 @@ describe("suggestChartStarters", () => {
   });
 
   it.each([
-    ["2023-01-01", "2023-03-31", undefined],
-    ["2023-01-01", "2023-06-30", "month"],
+    [["2023-01-01", "2023-03-31"], undefined],
+    [["2023-01-01", "2023-06-30"], "month"],
     // Monthly data keeps its month labels however short the span.
-    ["2023-01-01", "2023-02-01", "month"],
-  ])("groups a line from %s to %s by %s", (first, last, grain) => {
+    [["2023-01-01", "2023-02-01"], "month"],
+    // A date inside a month is its own point, not part of a monthly total.
+    [["2023-01-01", "2023-01-15", "2023-03-01"], undefined],
+  ])("groups a line over %j by %s", (dates, grain) => {
     const dated = table(
       [
         { name: "Date", type: "date" },
         { name: "Sales", type: "number" },
       ],
-      [
-        [first, 10],
-        [last, 20],
-      ],
+      dates.map((date, index) => [date, index]),
     );
     const [line] = suggestChartStarters(
       dated.fields,
@@ -167,13 +166,13 @@ describe("suggestChartStarters", () => {
           name: field.name,
           type: field.type,
         })),
-        [first, last].map((date, index) => ({
+        dates.map((date, index) => ({
           [`field_${dated.fields[0]!.id.replace(/-/g, "_")}`]: date,
           [`field_${dated.fields[1]!.id.replace(/-/g, "_")}`]: index,
         })),
-        2,
+        dates.length,
       ),
-      2,
+      dates.length,
     );
     expect(line?.chartType).toBe("line");
     expect(line?.dateGrain).toBe(grain);

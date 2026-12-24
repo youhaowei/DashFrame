@@ -174,7 +174,9 @@ describe("monthTicks", () => {
     expect(
       monthTicks([month(0), new Date(Date.UTC(2024, 0, 8))], 600),
     ).toBeUndefined();
-    expect(monthTicks([month(0), month(1), month(2)], 100)).toBeUndefined();
+    expect(monthTicks([month(0), month(1), month(2)], 90)).toBeUndefined();
+    // Two neighbours crowd once a distant month stretches the axis.
+    expect(monthTicks([month(0), month(1), month(24)], 600)).toBeUndefined();
   });
 });
 

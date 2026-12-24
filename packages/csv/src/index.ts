@@ -82,8 +82,6 @@ function isIsoDateOrDateTime(raw: string): boolean {
 }
 
 function inferCsvStringColumnType(raw: string | undefined): Field["type"] {
-  // Its first day; a column that also holds anything but dates stays text.
-  if (raw !== undefined && isIsoMonth(raw)) return "date";
   const type = inferStringColumnType(raw);
   if (type !== "date" || raw === undefined) return type;
   return isIsoDateOrDateTime(raw) ? "date" : "string";
@@ -94,11 +92,13 @@ function inferCsvColumnType(
   columnIndex: number,
 ): Field["type"] {
   let inferredType: Field["type"] = "unknown";
+  const present = rows
+    .map((row) => row[columnIndex])
+    .filter((raw): raw is string => raw !== undefined && raw !== "");
+  // `2024-01` reads as a month only when every value is one.
+  if (present.length > 0 && present.every(isIsoMonth)) return "date";
 
-  for (const row of rows) {
-    const raw = row[columnIndex];
-    if (raw === undefined || raw === "") continue;
-
+  for (const raw of present) {
     const valueType = inferCsvStringColumnType(raw);
     if (inferredType === "unknown") {
       inferredType = valueType;

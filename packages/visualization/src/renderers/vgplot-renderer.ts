@@ -974,10 +974,16 @@ export function monthTicks(
       return undefined;
     }
     months.add(value.getTime());
-    if (months.size * MONTH_TICK_WIDTH > width) return undefined;
   }
   if (months.size < 2) return undefined;
-  return [...months].sort((a, b) => a - b).map((time) => new Date(time));
+  const times = [...months].sort((a, b) => a - b);
+  const pixelsPerMs = width / (times[times.length - 1]! - times[0]!);
+  const hasRoom = times.every(
+    (time, index) =>
+      index === 0 ||
+      (time - times[index - 1]!) * pixelsPerMs >= MONTH_TICK_WIDTH,
+  );
+  return hasRoom ? times.map((time) => new Date(time)) : undefined;
 }
 
 /**

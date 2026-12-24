@@ -71,6 +71,8 @@ interface VisualizationConfigPanelProps {
   frameId?: string | null;
   activeChartType: VisualizationType;
   availableChartTypes: ReadonlySet<VisualizationType>;
+  /** The most rows a scatter plot draws, set when the result has more. */
+  exceededDotRowLimit?: number;
   /** Validates a type change against the visualization's pending state. */
   canChangeChartType?: (
     visualization: Pick<Visualization, "visualizationType" | "encoding">,
@@ -265,6 +267,7 @@ export function VisualizationConfigPanel({
   frameId,
   activeChartType,
   availableChartTypes,
+  exceededDotRowLimit,
   canChangeChartType,
   activeVisualization,
   compiledInsight,
@@ -459,18 +462,18 @@ export function VisualizationConfigPanel({
                   const selected = chartType === activeChartType;
                   const available = availableChartTypes.has(chartType);
                   const name = CHART_TYPE_METADATA[chartType].displayName;
-                  const tooltip = available
-                    ? name
-                    : `${name}: needs ${CHART_TYPE_NEEDS[chartType]}`;
+                  const needs =
+                    chartType === "dot" && exceededDotRowLimit
+                      ? `${exceededDotRowLimit.toLocaleString("en-US")} rows or fewer`
+                      : CHART_TYPE_NEEDS[chartType];
+                  const tooltip = available ? name : `${name}: needs ${needs}`;
                   return (
                     <Tooltip key={chartType} content={tooltip}>
                       <button
                         type="button"
                         aria-label={name}
                         aria-description={
-                          available
-                            ? undefined
-                            : `Needs ${CHART_TYPE_NEEDS[chartType]}`
+                          available ? undefined : `Needs ${needs}`
                         }
                         aria-pressed={selected}
                         aria-disabled={!available && !selected}

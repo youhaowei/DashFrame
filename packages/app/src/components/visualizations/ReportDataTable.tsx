@@ -7,7 +7,7 @@ import {
   formatReportValue,
   metricIdToColumnAlias,
 } from "@dashframe/engine";
-import type { DateGrain, Insight } from "@dashframe/types";
+import type { ColumnType, DateGrain, Insight } from "@dashframe/types";
 import {
   VirtualTable,
   type FetchDataParams,
@@ -56,6 +56,7 @@ type TileTableProps = Omit<ReportDataTableProps, "insight"> & {
 function configureMeasure(
   configs: Map<string, VirtualTableColumnConfig>,
   metric: Insight["metrics"][number],
+  type: ColumnType,
 ) {
   const alias = metricIdToColumnAlias(metric.id);
   for (const comparison of [
@@ -72,7 +73,7 @@ function configureMeasure(
       comparison || metric.format
         ? (value) =>
             formatReportValue(value, { format: metric.format, comparison })
-        : formatMetricValue;
+        : (value) => formatMetricValue(value, type);
     if (comparison)
       config.label =
         metric.name +
@@ -100,8 +101,11 @@ function tileColumns({
     const config = configs.get(fieldIdToColumnAlias(field));
     if (config) config.format = (value) => dimensionLabel(value, grain);
   }
-  for (const metric of insight?.metrics ?? [])
-    configureMeasure(configs, metric);
+  const types = new Map(columns.map(({ name, type }) => [name, type]));
+  for (const metric of insight?.metrics ?? []) {
+    const type = types.get(metricIdToColumnAlias(metric.id)) ?? "number";
+    configureMeasure(configs, metric, type);
+  }
   return [...configs.values()];
 }
 

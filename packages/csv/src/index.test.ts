@@ -79,9 +79,9 @@ describe("CSV date ingestion", () => {
   it("reads a column of calendar months as dates, and look-alike codes as text", async () => {
     const result = await csvToDataFrame(
       [
-        ["month", "bad_month", "part", "month_or_total"],
-        ["2024-01", "2024-01", "2024-01", "2024-01"],
-        ["2024-02", "2024-13", "3100-07", "Total"],
+        ["month", "bad_month", "part", "month_or_total", "month_or_day"],
+        ["2024-01", "2024-01", "2024-01", "2024-01", "2024-01"],
+        ["2024-02", "2024-13", "3100-07", "Total", "2024-02-13"],
       ],
       DATA_TABLE_ID,
     );
@@ -94,6 +94,7 @@ describe("CSV date ingestion", () => {
       "string",
       "string",
       "string",
+      "string",
     ]);
     expect(rows.map((row) => row.month)).toEqual([
       Date.UTC(2024, 0, 1),
@@ -103,6 +104,7 @@ describe("CSV date ingestion", () => {
       bad_month: "2024-13",
       part: "3100-07",
       month_or_total: "Total",
+      month_or_day: "2024-02-13",
     });
   });
 
