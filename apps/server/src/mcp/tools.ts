@@ -28,11 +28,16 @@ const DRAFT_UNAVAILABLE = "Draft unavailable";
 import { assertKnownCommandPaths } from "../host/commands";
 import { REPORT_APP_URI } from "./report-app";
 import {
+  commandNameOf,
   createDraftReviewTools,
   draftIntentSchema,
+  reviewLink,
+  reviewUrlSchema,
   type DraftRevision,
 } from "./draft-tools";
 import type { McpMode, McpRequestContext } from "./route";
+import type { SharedToolPort } from "@dashframe/assistant/shared-tools";
+import { createSharedMcpTools, unconfirmedProposal } from "./shared-tools";
 
 type AssistantTool = {
   name: string;
@@ -383,6 +388,7 @@ const draftBatchOutputSchema = Type.Object(
   {
     draftId: Type.String({ format: "uuid" }),
     commandCount: Type.Integer({ minimum: 1 }),
+    reviewUrl: reviewUrlSchema,
     charts: draftedChartsSchema,
   },
   CLOSED_SCHEMA,
@@ -1183,6 +1189,8 @@ function draftBatchDescription(mode: McpMode): string {
   return [
     "Append a batch of draft-safe DashFrame commands to a DashFrame draft.",
     "Nothing here reaches canonical state; only a person can publish the draft.",
+    "To add an Insight, chart or dashboard, propose_insight, propose_chart and",
+    "propose_dashboard are simpler; use this for every other change.",
     "State the draft's purpose in `intent`: it titles the draft for the person",
     "who reviews it, so say what changes for them and why, not which steps ran.",
     "To fix or remove steps already in a draft, or to continue one a person sent",
@@ -1406,23 +1414,25 @@ function toMcpTool(
   app: ApplicationOperations,
   context: McpRequestContext,
 ): McpTool {
-  const inputSchema =
-    isReadTool && mode === "stateless"
-      ? {
-          ...tool.parameters,
-          properties: {
-            ...(tool.parameters as { properties: Record<string, TSchema> })
-              .properties,
-            draftId: Type.Optional(
-              Type.String({
-                description:
-                  "Draft id from draft_batch. Pass it to read through that " +
-                  "draft's overlay; omit to read canonical state.",
-              }),
-            ),
-          },
-        }
-      : tool.parameters;
+  const inputSchema = isReadTool
+    ? {
+        ...tool.parameters,
+        properties: {
+          ...(tool.parameters as { properties: Record<string, TSchema> })
+            .properties,
+          draftId: Type.Optional(
+            Type.String({
+              description:
+                "Draft id from draft_batch. Pass it to read through that " +
+                "draft's overlay; " +
+                (mode === "stateless"
+                  ? "omit to read canonical state."
+                  : "omit to read through this session's draft, if any."),
+            }),
+          ),
+        },
+      }
+    : tool.parameters;
   return {
     name: tool.name,
     description: tool.description,
@@ -1437,10 +1447,8 @@ function toMcpTool(
           openWorldHint: false,
         },
     async execute(args) {
-      const requestDraftId = isReadTool ? context.draftId : undefined;
       const isReadArgs =
         isReadTool &&
-        mode === "stateless" &&
         typeof args === "object" &&
         args !== null &&
         !Array.isArray(args);
@@ -1453,6 +1461,12 @@ function toMcpTool(
           "Tool argument validation failed: /draftId must be string",
         );
       }
+      const named = isReadArgs
+        ? (args as { draftId?: string }).draftId
+        : undefined;
+      const requestDraftId = isReadTool
+        ? (named ?? context.draftId)
+        : undefined;
       const toolArgs = isReadArgs
         ? (() => {
             const rest = { ...(args as Record<string, unknown>) };
@@ -1520,6 +1534,10 @@ async function draftedChartReport(
   };
 }
 
+function untitledDraftNote(): string {
+  return `This draft has no stated intent. Add one with ${REVISE_DRAFT_TOOL_NAME} before you hand it over.`;
+}
+
 function checkedPrincipal(principal: unknown) {
   if (!isPrincipal(principal)) throw new Error("Unauthorized");
   return principal;
@@ -1538,6 +1556,10 @@ export function createMcpTools(
       () => undefined,
     );
     return current;
+  }
+  /** Stateless calls carry their draft themselves; only a session remembers. */
+  function sessionDraftId(): string | undefined {
+    return mode === "stateful" ? context.draftId : undefined;
   }
   async function recoverClosedStatefulDraft<T extends { draftId: string }>(
     error: unknown,
@@ -1579,6 +1601,64 @@ export function createMcpTools(
       ...(await draftedChartReport(app, context, result.draftId, added)),
     };
   }
+  /** A named draft as given; otherwise the session's own while it is open. */
+  async function resolveDraft(
+    named: string | undefined,
+  ): Promise<string | undefined> {
+    if (named !== undefined) {
+      await assertDraftOpen(app, context, named);
+      return named;
+    }
+    const remembered = sessionDraftId();
+    if (remembered === undefined) return undefined;
+    try {
+      await assertDraftOpen(app, context, remembered);
+      return remembered;
+    } catch {
+      // A person published or discarded it, so the next proposal starts anew.
+      if (context.draftId === remembered) context.draftId = undefined;
+      return undefined;
+    }
+  }
+  const stageProposal: SharedToolPort["stageDraft"] = async (request) => {
+    const append = async () => {
+      const draftId = request.draftId ?? sessionDraftId();
+      const result = (await app.execute(
+        "draftBatch",
+        {
+          commands: request.commands,
+          operationId: crypto.randomUUID(),
+          ...(request.intent === undefined ? {} : { intent: request.intent }),
+          ...(draftId === undefined ? {} : { draftId }),
+        },
+        { principal: context.principal },
+      )) as { draftId: string };
+      if (mode === "stateful") context.draftId = result.draftId;
+      return { ...result, isNew: draftId === undefined };
+    };
+    const { draftId, isNew } = await (
+      mode === "stateful" ? serializeStatefulAppend(append) : append()
+    ).catch((error: unknown) => {
+      throw unconfirmedProposal(error);
+    });
+    const { notes } = await draftedChartReport(
+      app,
+      context,
+      draftId,
+      request.commands.map(({ path, args }) => ({
+        type: commandNameOf(path),
+        args: args as Record<string, unknown>,
+      })),
+    );
+    return {
+      draftId,
+      ...reviewLink(context, draftId),
+      warnings:
+        isNew && request.intent === undefined
+          ? [...notes, untitledDraftNote()]
+          : notes,
+    };
+  };
   const readTools = Object.values(
     createReadTools(createDelegatingReader(app, undefined)),
   ) as AssistantTool[];
@@ -1612,17 +1692,15 @@ export function createMcpTools(
         }),
       ),
       intent: Type.Optional(draftIntentSchema),
-      ...(mode === "stateless"
-        ? {
-            draftId: Type.Optional(
-              Type.String({
-                description:
-                  "Draft id returned by an earlier draft_batch call. Omit " +
-                  "to open a new draft.",
-              }),
-            ),
-          }
-        : {}),
+      draftId: Type.Optional(
+        Type.String({
+          description:
+            "Draft id returned by an earlier draft_batch call. " +
+            (mode === "stateless"
+              ? "Omit to open a new draft."
+              : "Omit to continue this session's draft, or open one."),
+        }),
+      ),
       commands: Type.Array(draftCommandSchema, {
         minItems: 1,
         description: "One or more draft-safe artifact commands.",
@@ -1652,10 +1730,7 @@ export function createMcpTools(
 
       let continued = false;
       const performAppend = async () => {
-        const draftId =
-          mode === "stateless"
-            ? (params as { draftId?: string }).draftId
-            : context.draftId;
+        const draftId = params.draftId ?? sessionDraftId();
         try {
           const result = await append(draftId);
           continued = draftId !== undefined;
@@ -1665,6 +1740,7 @@ export function createMcpTools(
           // A remembered stateful handle is server-owned session state. Once a
           // person closes it, the next write starts a new owned draft. Stateless
           // caller-supplied handles never receive this fallback.
+          if (params.draftId !== undefined) throw error;
           return recoverClosedStatefulDraft(error, draftId, (newDraftId) => {
             // The rejected append was durably cancelled. A new target is a
             // different request and must not reuse that operation identity.
@@ -1691,17 +1767,14 @@ export function createMcpTools(
             text: [
               `Appended ${commands.length} command(s) to draft ${result.draftId}.`,
               ...notes,
-              ...(untitled
-                ? [
-                    `This draft has no stated intent. Add one with ${REVISE_DRAFT_TOOL_NAME} before you hand it over.`,
-                  ]
-                : []),
+              ...(untitled ? [untitledDraftNote()] : []),
             ].join("\n"),
           },
         ],
         details: {
           draftId: result.draftId,
           commandCount: commands.length,
+          ...reviewLink(context, result.draftId),
           ...(charts.length ? { charts } : {}),
         },
       };
@@ -1709,6 +1782,12 @@ export function createMcpTools(
   });
 
   return [
+    ...createSharedMcpTools({
+      app,
+      context,
+      resolveDraft,
+      stageDraft: stageProposal,
+    }),
     ...readTools.map((tool) => toMcpTool(tool, true, mode, app, context)),
     ...createDataTools(app, context),
     ...createDraftReviewTools({

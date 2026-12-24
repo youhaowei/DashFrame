@@ -25,6 +25,8 @@ const DASHFRAME_ICON =
 export interface McpRequestContext {
   principal: unknown;
   draftId?: string;
+  /** Web address where a person reviews a draft; absent without a web app. */
+  draftReviewUrl?: (draftId: string) => string | undefined;
 }
 
 export type McpMode = "stateful" | "stateless";
@@ -35,6 +37,7 @@ interface McpRouteOptions {
   maxStatefulSessions?: number;
   statefulSessionTtlMs?: number;
   now?: () => number;
+  draftReviewUrl?: McpRequestContext["draftReviewUrl"];
   resolveContext(request: Request): Promise<Record<string, unknown>>;
 }
 
@@ -359,6 +362,7 @@ export function createMcpRoute(opts: McpRouteOptions) {
         {
           principal,
           draftId: requestDraftId(parsedBody),
+          draftReviewUrl: opts.draftReviewUrl,
         },
         "stateless",
       ),
@@ -441,7 +445,10 @@ export function createMcpRoute(opts: McpRouteOptions) {
     principal: unknown,
     key: string,
   ): Promise<ActiveMcpSession> {
-    const context: McpRequestContext = { principal };
+    const context: McpRequestContext = {
+      principal,
+      draftReviewUrl: opts.draftReviewUrl,
+    };
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: () => crypto.randomUUID(),
       enableJsonResponse: true,

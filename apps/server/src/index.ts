@@ -30,11 +30,15 @@ import { embedOrigins } from "../../web/lib/embed-headers";
 import { isLoopbackHost } from "./bind-host";
 import { readOptionalGoogleOAuthConfig } from "./connector-setup/oauth-provider";
 import type { McpMode } from "./mcp/route";
+import { recordEndpoint } from "./cli/endpoint";
+import { resolveDataDir } from "./data-dir";
 import {
   ENCRYPTED_FILE_BACKEND_NAME,
   EncryptedFileSecretBackend,
   loadSecretKeyring,
 } from "./secret-file-backend";
+
+export { resolveDataDir };
 
 export interface CliOptions {
   hostname?: string;
@@ -54,9 +58,11 @@ const DEFAULT_WEB_PROJECT_DIR = path.join(
   ".DashFrame",
   "web-project",
 );
-const DEFAULT_DATA_DIR = path.join(homedir(), ".DashFrame", "data");
 function printHelp(): void {
   console.log(`dashframe serve
+
+Starts a DashFrame server. Run "dashframe help" for the commands that work with
+a running one.
 
 Options:
   --project <dir>         Project directory (default: DASHFRAME_PROJECT_DIR or ~/.DashFrame/web-project)
@@ -320,14 +326,6 @@ export async function createStandaloneArrowEngine(
       { cause: error },
     );
   }
-}
-
-/** Resolve host-local storage independently from the copiable project path. */
-export function resolveDataDir(
-  opts: CliOptions,
-  environment: NodeJS.ProcessEnv = process.env,
-): string {
-  return opts.dataDir ?? environment.DASHFRAME_DATA_DIR ?? DEFAULT_DATA_DIR;
 }
 
 export function resolveProjectDirectory(
@@ -597,6 +595,7 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
   }
 
   closeOnSignal(project, server, engine);
+  process.on("exit", recordEndpoint(dataDir, server.url));
 
   console.log(`[dashframe] project: ${project.dir}`);
   // Enabled/disabled only — never key material, and never a key ID derived
