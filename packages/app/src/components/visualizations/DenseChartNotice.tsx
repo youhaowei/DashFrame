@@ -3,40 +3,34 @@ import {
   type ChartRestyle,
 } from "@/lib/visualizations/dense-chart-choices";
 import type { ChartDensity } from "@dashframe/engine";
-import {
-  CHART_TYPE_METADATA,
-  type Visualization,
-  type VisualizationEncoding,
-} from "@dashframe/types";
+import { CHART_TYPE_METADATA, type Visualization } from "@dashframe/types";
 import { Button } from "@wystack/ui-react";
 
 /** Stands in for a chart with more marks than a person can read. */
 export function DenseChartNotice({
   chart,
   density,
-  savedEncoding,
+  compact = false,
   onRestyle,
   onShowTable,
 }: {
   chart: Pick<Visualization, "visualizationType" | "encoding">;
   density: ChartDensity;
-  /** Pass where a choice is written to the saved chart. */
-  savedEncoding?: VisualizationEncoding;
-  /** Omit where the chart can't be changed, such as a thumbnail. */
+  /** Leave out the counts, for a thumbnail. */
+  compact?: boolean;
+  /** Omit where the chart can't be changed. */
   onRestyle?: (restyle: ChartRestyle) => void;
   onShowTable?: () => void;
 }) {
   const { mark, count, limit } = density;
   const { displayName } = CHART_TYPE_METADATA[chart.visualizationType];
-  const choices = onRestyle
-    ? denseChartChoices(chart, density, savedEncoding)
-    : [];
+  const choices = onRestyle ? denseChartChoices(chart, density) : [];
   return (
     <div className="flex h-full w-full flex-col items-center justify-center overflow-auto p-3 text-center">
       <p className="text-sm font-medium text-neutral-fg">
         Too many {mark}s to read
       </p>
-      {onRestyle && (
+      {!compact && (
         <p className="mt-1 text-xs text-neutral-fg-subtle">
           This chart has {count.toLocaleString()} {mark}s. {displayName} charts
           show up to {limit.toLocaleString()}.

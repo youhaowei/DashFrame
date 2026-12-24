@@ -291,6 +291,23 @@ export function reportEncoding(
   return result;
 }
 
+/**
+ * Whether a viewer's field choices put something else on the chart than its
+ * author saved. An edit made from what is on screen then doesn't fit the saved
+ * chart.
+ */
+export function viewerChangedChart(
+  ...[encoding, insight, runtime, fields, chartType]: Parameters<
+    typeof reportEncoding
+  >
+): boolean {
+  const shown = reportEncoding(encoding, insight, runtime, fields, chartType);
+  const saved = reportEncoding(encoding, insight, undefined, fields, chartType);
+  return (["x", "y", "color"] as const).some(
+    (channel) => shown[channel] !== saved[channel],
+  );
+}
+
 /** The field a saved chart takes its color from because of a pivot, if any. */
 export function reportPivotColor(
   encoding: VisualizationEncoding | undefined,

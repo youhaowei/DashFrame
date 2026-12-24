@@ -24,7 +24,6 @@ import type {
   InsightRuntimeInput,
   InsightPresentation,
   Visualization,
-  VisualizationEncoding,
 } from "@dashframe/types";
 import { parseEncoding } from "@dashframe/types";
 import { Chart, useChartDensity } from "@dashframe/visualization";
@@ -121,8 +120,6 @@ interface VisualizationPreviewProps {
    * notice only says why there is no chart.
    */
   onRestyle?: (restyle: ChartRestyle) => void;
-  /** The chart as saved, when a viewer's choices changed what is drawn. */
-  savedEncoding?: VisualizationEncoding;
   /** Reuse a parent materialization when the preview sits beside its table. */
   materialization?: {
     insight: Insight;
@@ -233,7 +230,6 @@ function VisualizationPreviewContent({
   overrides,
   reportCell = false,
   onRestyle,
-  savedEncoding,
 }: VisualizationPreviewProps) {
   // Fetch the insight for this visualization
   const { data: insight, isLoading: isLoadingInsight } = queryStatus(
@@ -348,7 +344,6 @@ function VisualizationPreviewContent({
       columnDisplayNames={columnDisplayNames}
       metricLabelFields={metricLabelFields}
       onRestyle={onRestyle}
-      savedEncoding={savedEncoding}
       insight={insight}
       dataTable={dataTable}
       instanceAwareFields={instanceAwareFields}
@@ -375,7 +370,6 @@ function ResolvedVisualizationPreview({
   columnDisplayNames,
   metricLabelFields,
   onRestyle,
-  savedEncoding,
   insight,
   dataTable,
   instanceAwareFields,
@@ -393,7 +387,6 @@ function ResolvedVisualizationPreview({
   | "columnDisplayNames"
   | "metricLabelFields"
   | "onRestyle"
-  | "savedEncoding"
 > & {
   insight: Insight | null | undefined;
   dataTable: DataTable | undefined;
@@ -548,7 +541,7 @@ function ResolvedVisualizationPreview({
         <DenseChartNotice
           chart={visualization}
           density={density}
-          savedEncoding={savedEncoding}
+          compact={thumbnail}
           onRestyle={onRestyle}
         />
       </div>

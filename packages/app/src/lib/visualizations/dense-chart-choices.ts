@@ -91,16 +91,10 @@ function groupingChoices(
     }));
 }
 
-/**
- * The changes that make a chart with too many marks readable. `chart` is what
- * is on screen. Pass `saved` where a choice is written to the saved chart: a
- * viewer may have another field on the axis, and grouping must not land on the
- * saved one.
- */
+/** The changes that make a chart with too many marks readable. */
 export function denseChartChoices(
   chart: RestyledChart,
   density: ChartDensity,
-  saved: VisualizationEncoding = chart.encoding ?? {},
 ): DenseChartChoice[] {
   if (density.mark === "point") {
     return density.x === "number" && density.y === "number"
@@ -111,11 +105,9 @@ export function denseChartChoices(
   const axis = chart.visualizationType === "barX" ? "y" : "x";
   const { encoding = {} } = chart;
   const field = encoding[axis] ?? "";
-  const counts =
-    saved[axis] === field &&
-    [encoding, saved].every((e) => canGroupDates(e, axis))
-      ? density.dates?.counts
-      : undefined;
+  const counts = canGroupDates(encoding, axis)
+    ? density.dates?.counts
+    : undefined;
   const choices = counts
     ? groupingChoices(axis, field, counts, density.limit)
     : [];

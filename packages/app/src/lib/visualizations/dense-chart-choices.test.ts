@@ -68,20 +68,17 @@ describe("denseChartChoices", () => {
     );
   });
 
-  it("never groups a saved axis the viewer has swapped for a date", () => {
-    const saved = {
-      x: "field:33333333-3333-4333-8333-333333333333",
-      y: METRIC,
-    } as const;
-    const shown = {
+  it("drops a grouping once the axis shows another field", () => {
+    const chart = {
       visualizationType: "barY" as const,
       encoding: { x: FIELD, y: METRIC } as const,
     };
-    expect(
-      denseChartChoices(shown, bars, saved).map(({ label }) => label),
-    ).toEqual(["Show as line"]);
-    const [week] = denseChartChoices(shown, bars);
-    expect(groupAxis(saved, week!.restyle.grouping)).toEqual(saved);
+    const [week] = denseChartChoices(chart, bars);
+    const swapped = {
+      x: "field:33333333-3333-4333-8333-333333333333",
+      y: METRIC,
+    } as const;
+    expect(groupAxis(swapped, week!.restyle.grouping)).toEqual(swapped);
   });
 
   it("bins a scatter only when both axes are numbers", () => {

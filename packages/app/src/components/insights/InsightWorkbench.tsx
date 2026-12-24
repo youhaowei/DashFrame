@@ -4,6 +4,7 @@ import {
   currentViewerRuntime,
   reportPresentation,
   reportEncoding,
+  viewerChangedChart,
   reportPivotColor,
 } from "@/lib/insights/report-runtime";
 import {
@@ -851,9 +852,18 @@ export function InsightWorkbench({
             thumbnail={false}
             columnDisplayNames={encodingColumnDisplayNames}
             metricLabelFields={modelResolvedFields}
-            savedEncoding={activeVisualization.encoding}
-            onRestyle={(restyle) =>
-              restyleSavedChart(activeVisualization, restyle)
+            onRestyle={
+              // A viewer's field choices aren't saved, so a change picked for
+              // what they see must not land on the saved chart.
+              viewerChangedChart(
+                activeVisualization.encoding ?? {},
+                insight,
+                viewerRuntime,
+                modelResolvedFields,
+                activeVisualization.visualizationType,
+              )
+                ? undefined
+                : (restyle) => restyleSavedChart(activeVisualization, restyle)
             }
             // Same primitive and host message as the result table below, so
             // both halves of the workbench agree. Only set on error — the
