@@ -89,25 +89,8 @@ export function createWebMCPTools(
   if (mutationNames.length !== 1 || mutationNames[0] !== "stageDraft")
     throw new Error("WebMCP tools may reach only the draft staging mutation.");
   const port = pagePort(dependencies);
-  return [
-    ...SHARED_TOOLS.map(
-      ({
-        name,
-        title,
-        description,
-        inputSchema,
-        outputSchema,
-        annotations,
-        run,
-      }) => ({
-        name,
-        title,
-        description,
-        inputSchema,
-        outputSchema,
-        annotations,
-        execute: (input: unknown) => run(port, input),
-      }),
-    ),
-  ];
+  return SHARED_TOOLS.map(({ run, ...tool }) => ({
+    ...tool,
+    execute: (input) => run(port, input),
+  }));
 }

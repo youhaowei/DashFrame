@@ -138,6 +138,8 @@ export function RouteRoot({
               </ContextPanelProvider>
               <Toaster
                 toastOptions={{
+                  // Sonner's own description color ignores the app's theme.
+                  classNames: { description: "text-neutral-fg-subtle!" },
                   style: {
                     background: "var(--neutral-bg)",
                     color: "var(--neutral-fg)",

@@ -1,4 +1,5 @@
 import { render } from "@testing-library/react";
+import { ConvexError } from "convex/values";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   useWebMCPTools,
@@ -115,6 +116,33 @@ describe("useWebMCPTools", () => {
     expect(tools[0]).not.toHaveProperty("description");
   });
 
+  it("tells the agent why a tool refused, through either entry point", async () => {
+    const refusing: WebMCPToolDefinition = {
+      ...TOOLS[1]!,
+      execute: async () => {
+        throw new ConvexError("Draft changed since it was read");
+      },
+    };
+    const context = recorder();
+    install("document", context);
+    const view = render(<Probe tools={[refusing]} />);
+    const viaContext = context.registered[0]!.tool as WebMCPToolDefinition;
+    // Chrome would replace a thrown message with "Tool execution failed".
+    await expect(viaContext.execute({})).resolves.toEqual({
+      error: "Draft changed since it was read",
+    });
+    expect(viaContext).not.toHaveProperty("outputSchema");
+    view.unmount();
+
+    const manager = recorder();
+    install("toolManager", manager);
+    render(<Probe tools={[refusing]} />);
+    const viaManager = manager.registered[0]!.tool as WebMCPToolManagerTool;
+    await expect(viaManager.execute({})).rejects.toThrow(
+      /^Draft changed since it was read$/,
+    );
+  });
+
   it("keeps registering after one tool is refused, and unregisters all on unmount", () => {
     const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
     const context = recorder();
@@ -147,14 +175,13 @@ describe("useWebMCPTools", () => {
     });
     const view = render(<Probe ready={false} />);
     expect(waits).toHaveLength(1);
-    let released = false;
-    void waits[0]!.then(() => {
-      released = true;
-    });
+    const released = vi.fn();
+    const settled = waits[0]!.then(released);
     await Promise.resolve();
-    expect(released).toBe(false);
+    expect(released).not.toHaveBeenCalled();
     view.rerender(<Probe ready />);
-    await waits[0];
+    await settled;
+    expect(released).toHaveBeenCalledOnce();
     expect(waits).toHaveLength(1);
   });
 });

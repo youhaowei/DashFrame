@@ -31,7 +31,7 @@ import {
 } from "@/lib/connectors/registry";
 import { PerfStage, withPerfAsync } from "@/lib/perf";
 import { useConfirmDialogStore } from "@/lib/stores/confirm-dialog-store";
-import { useWebMCPPageStore } from "@/lib/stores/webmcp-page-store";
+import { useWebMCPTable } from "@/lib/stores/webmcp-page-store";
 import { api } from "@dashframe/convex-backend/api";
 import { extractColumnAliasComponents } from "@dashframe/engine";
 import type {
@@ -69,7 +69,7 @@ import {
   TableIcon,
 } from "@wystack/ui-react/icons";
 import { useMutation } from "convex/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ColumnInspector } from "./ColumnInspector";
 import {
@@ -267,15 +267,7 @@ export default function DataSourcePageContent({
         null)
       : null;
 
-  // WebMCP reads which table and column the person is looking at from here.
-  const setWebMCPTable = useWebMCPPageStore((state) => state.setTable);
-  const shownTableId = showTable ? selectedTable.id : undefined;
-  const shownFieldId = selectedField?.id;
-  useEffect(() => {
-    if (!shownTableId) return;
-    setWebMCPTable({ tableId: shownTableId, selectedFieldId: shownFieldId });
-    return () => setWebMCPTable(null);
-  }, [setWebMCPTable, shownFieldId, shownTableId]);
+  useWebMCPTable(showTable ? selectedTable : null, selectedField);
 
   const connector = dataSource ? getConnectorById(dataSource.type) : null;
   const isFileSource = connector?.sourceType === "file";

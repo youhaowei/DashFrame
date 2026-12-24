@@ -1,3 +1,4 @@
+import { ConvexError } from "convex/values";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
 export interface WebMCPToolExecutionOptions {
@@ -109,6 +110,53 @@ function toToolManagerTool({
   };
 }
 
+/**
+ * Why a tool refused, in words an agent can act on. Over the network a
+ * deliberate backend refusal carries its text in `data`; `message` is only a
+ * generic server error.
+ */
+function refusal(error: unknown): string {
+  if (error instanceof ConvexError && typeof error.data === "string")
+    return error.data;
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** `toolManager` hands a thrown message to the agent, so throw a clear one. */
+function throwingRefusals(tool: WebMCPToolDefinition): WebMCPToolDefinition {
+  return {
+    ...tool,
+    execute: async (input, options) => {
+      try {
+        return await tool.execute(input, options);
+      } catch (error) {
+        throw new Error(refusal(error), { cause: error });
+      }
+    },
+  };
+}
+
+/**
+ * `modelContext` replaces any thrown error with "Tool execution failed", so
+ * the agent cannot tell a typo from a page that is still loading. Return the
+ * reason instead, and leave out the output schema that a refusal would break.
+ */
+function returningRefusals({
+  outputSchema: _outputSchema,
+  ...tool
+}: WebMCPToolDefinition): WebMCPToolDefinition {
+  return {
+    ...tool,
+    execute: async (input, options) => {
+      try {
+        return await tool.execute(input, options);
+      } catch (error) {
+        if (options?.signal?.aborted) throw error;
+        return { error: refusal(error) };
+      }
+    },
+  };
+}
+
 interface WebMCPRegistry {
   register(tool: WebMCPToolDefinition, signal: AbortSignal): unknown;
   waitForToolsUntil(promise: Promise<unknown>): void;
@@ -130,7 +178,9 @@ function resolveRegistry(): WebMCPRegistry | undefined {
   if (typeof manager?.registerTool === "function")
     return {
       register: (tool, signal) =>
-        manager.registerTool(toToolManagerTool(tool), { signal }),
+        manager.registerTool(toToolManagerTool(throwingRefusals(tool)), {
+          signal,
+        }),
       waitForToolsUntil: (promise) => manager.waitForToolsUntil?.(promise),
     };
   const context = [document.modelContext, navigator.modelContext].find(
@@ -138,7 +188,8 @@ function resolveRegistry(): WebMCPRegistry | undefined {
   );
   if (!context) return undefined;
   return {
-    register: (tool, signal) => context.registerTool(tool, { signal }),
+    register: (tool, signal) =>
+      context.registerTool(returningRefusals(tool), { signal }),
     waitForToolsUntil: (promise) => context.waitForToolsUntil?.(promise),
   };
 }

@@ -1,6 +1,6 @@
 import type { InsightCanvasView } from "@/lib/insights/canvas-view";
 import type { InsightFilter, InsightSort } from "@dashframe/types";
-import type { Dispatch, SetStateAction } from "react";
+import { useEffect, type Dispatch, type SetStateAction } from "react";
 import { create } from "zustand";
 
 export interface WebMCPDashboardPageState {
@@ -65,3 +65,18 @@ export const useWebMCPPageStore = create<WebMCPPageState>((set) => ({
       state.insight?.insightId === insightId ? { insight: null } : state,
     ),
 }));
+
+/** Tells WebMCP which table and column the person is looking at. */
+export function useWebMCPTable(
+  table: { id: string } | null,
+  field: { id: string } | null,
+): void {
+  const setTable = useWebMCPPageStore((state) => state.setTable);
+  const tableId = table?.id;
+  const selectedFieldId = field?.id;
+  useEffect(() => {
+    if (!tableId) return;
+    setTable({ tableId, selectedFieldId });
+    return () => setTable(null);
+  }, [selectedFieldId, setTable, tableId]);
+}
