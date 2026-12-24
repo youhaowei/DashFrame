@@ -26,6 +26,7 @@ import { isPrincipal, type Principal } from "@wystack/identity";
 import schema from "@dashframe/convex-backend/schema";
 import { api } from "@dashframe/convex-backend/api";
 import { fieldIdToColumnAlias } from "@dashframe/engine";
+import { cmd, type Field } from "@dashframe/types";
 import type { ApplicationOperations } from "../host/application";
 import type { HostContext } from "../host/context";
 import { createDataFetchFunctions } from "../host/data-fetch";
@@ -540,6 +541,14 @@ describe("MCP route", () => {
     try {
       const listed = await client.listTools();
       expect(listed.tools.map((tool) => tool.name)).toEqual([
+        "list_connectors",
+        "list_data_sources",
+        "describe_table",
+        "query_data",
+        "propose_insight",
+        "propose_chart",
+        "add_to_dashboard",
+        "propose_dashboard",
         "read_neighborhood",
         "read_graph",
         "find_nodes",
@@ -1674,11 +1683,6 @@ describe("MCP route", () => {
     const { client, transport } = await connect();
     try {
       expect(transport.sessionId).toEqual(expect.any(String));
-      const listed = await client.listTools();
-      expect(
-        listed.tools.find((tool) => tool.name === "find_nodes")?.inputSchema,
-      ).not.toMatchObject({ properties: { draftId: expect.anything() } });
-
       const first = await writeDashboard(client, "Stateful first");
       const second = await writeDashboard(client, "Stateful second");
       const draftId = (first.structuredContent as { draftId: string }).draftId;
@@ -1712,6 +1716,118 @@ describe("MCP route", () => {
       expect(afterClose.structuredContent).not.toMatchObject({ draftId });
     } finally {
       await transport.close();
+    }
+  });
+
+  it("proposes a whole dashboard in one draft that another session can continue", async () => {
+    await start("stateful");
+    const sourceId = crypto.randomUUID();
+    const tableId = crypto.randomUUID();
+    const field = (name: string, type: string) => ({
+      id: crypto.randomUUID(),
+      name,
+      columnName: name,
+      tableId,
+      type,
+    });
+    const channel = field("channel", "string");
+    const revenue = field("revenue", "number");
+    const seeded = await fetch(`${server!.url}/test/native/commitBatch`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...bearer(USER_TOKEN) },
+      body: JSON.stringify({
+        commands: [
+          cmd("CreateDataSource", {
+            id: sourceId,
+            type: "local",
+            name: "Files",
+          }),
+          cmd("CreateDataTable", {
+            id: tableId,
+            dataSourceId: sourceId,
+            name: "Sales",
+            table: "sales.csv",
+            fields: [channel, revenue] as Field[],
+          }),
+        ],
+      }),
+    });
+    expect(seeded.status).toBe(200);
+
+    const owner = await connect();
+    const later = await connect();
+    try {
+      const call = async (
+        client: Client,
+        name: string,
+        args: Record<string, unknown>,
+      ) => {
+        const result = await client.callTool({ name, arguments: args });
+        expect(resultText(result)).not.toBe("");
+        expect(result.isError).not.toBe(true);
+        return result.structuredContent as Record<string, unknown>;
+      };
+      await owner.client.listTools();
+      const insight = await call(owner.client, "propose_insight", {
+        name: "Revenue by channel",
+        sourceType: "dataTable",
+        sourceId: tableId,
+        selectedFieldIds: [channel.id],
+        metrics: [{ name: "Revenue", aggregation: "sum", fieldId: revenue.id }],
+        intent: "Show which channel sells most",
+      });
+      const { draftId } = insight as { draftId: string };
+      // No draftId: the session continues its own draft, and sees into it.
+      const chart = await call(owner.client, "propose_chart", {
+        insightId: insight.insightId,
+        name: "Revenue by channel",
+        chartType: "barY",
+        encoding: {
+          x: `field:${channel.id}`,
+          y: (insight.metrics as { encoding: string }[])[0]!.encoding,
+        },
+      });
+      expect(chart.draftId).toBe(draftId);
+      // A command line opens a new session each time and names the draft.
+      await later.client.listTools();
+      const dashboard = await call(later.client, "propose_dashboard", {
+        name: "Sales",
+        draftId,
+        items: [
+          { visualizationId: chart.visualizationId, width: 8 },
+          { note: "Partner revenue is new.", width: 6 },
+        ],
+      });
+      expect(dashboard.draftId).toBe(draftId);
+      const read = await call(later.client, "read_draft", { draftId });
+      expect(read).toMatchObject({
+        intent: "Show which channel sells most",
+        steps: [
+          { type: "CreateInsight" },
+          { type: "CreateVisualization" },
+          { type: "CreateDashboard" },
+          { type: "AddDashboardItem", args: { item: { x: 0, y: 0 } } },
+          { type: "AddDashboardItem", args: { item: { x: 0, y: 6 } } },
+        ],
+      });
+      expect(
+        await native.run((ctx) => ctx.db.query("dashboards").collect()),
+      ).toHaveLength(0);
+      await expectToolError(
+        later.client,
+        "propose_chart",
+        {
+          draftId: crypto.randomUUID(),
+          insightId: insight.insightId,
+          name: "Elsewhere",
+          chartType: "barY",
+          encoding: {},
+        },
+        /^draft unavailable$/i,
+      );
+    } finally {
+      await owner.transport.close();
+      await later.transport.close();
     }
   });
 

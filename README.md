@@ -132,6 +132,29 @@ can only fetch commits that exist upstream.
   `--public-origin` names the address the browser opens; without it the server
   names the one Vite proxies to and the client refuses the reply.
 
+### Command line
+
+`dashframe` works with a running server from a terminal, for people and agents.
+Run `bun link` in `apps/server` to put it on your `PATH`, or use
+`bun run dashframe` from the repository root.
+
+```sh
+dashframe serve                       # start a server; later commands find it
+dashframe import samples/revenue.csv  # returns the table and column ids
+dashframe help                        # every command this server offers
+dashframe propose-insight --help
+dashframe review                      # open the waiting draft in the browser
+```
+
+Every command except `serve`, `import` and `review` is one of the server's MCP
+tools, so the two always offer the same abilities. Shared tools are defined once
+in `packages/assistant/src/shared-tools`. Changes go into a draft, and only a
+person can publish it, on its review page.
+
+For a server that needs a token, or one started elsewhere (such as the desktop
+app), set `DASHFRAME_URL` and `DASHFRAME_TOKEN`. Importing a file needs the
+server's own token; a named access credential cannot import.
+
 ### Packages
 
 Each package is a TypeScript-first workspace member that exposes its source through

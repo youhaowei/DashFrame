@@ -29,6 +29,7 @@
   "scripts": {
     "setup": "git submodule update --init --recursive && bun install && bun run build:wystack",
     "build:wystack": "bun run --cwd libs/wystack build",
+    "dashframe": "bun run apps/server/src/cli.ts",
     "dev": "sh -c 'exec node apps/desktop/scripts/dev.mjs'",
     "dev:info": "node scripts/dev-worktree.mjs identity",
     "dev:status": "node scripts/dev-worktree.mjs status-all",
