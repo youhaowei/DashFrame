@@ -974,10 +974,10 @@ function SourceNameInput({
 }
 
 function profileStatusOf(profile: {
-  isLoading: boolean;
+  isFetching: boolean;
   isError: boolean;
 }): ColumnInspectorProps["profileStatus"] {
-  if (profile.isLoading) return "loading";
+  if (profile.isFetching) return "loading";
   return profile.isError ? "error" : "idle";
 }
 

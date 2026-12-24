@@ -697,6 +697,14 @@ describe("DataSourcePageContent — preview and column inspector", () => {
     expect(refetch).toHaveBeenCalledOnce();
     unmount();
 
+    // A retry keeps the query's error state until it settles.
+    mockUseProfile.mockReturnValue({ isError: true, isFetching: true });
+    const retrying = render(<Page />);
+    fireEvent.click(screen.getByRole("button", { name: "Amount" }));
+    screen.getByText("Calculating…");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    retrying.unmount();
+
     const amount = {
       fieldId: "field-amount",
       columnName: "amount",
