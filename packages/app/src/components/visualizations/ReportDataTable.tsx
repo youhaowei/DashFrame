@@ -53,6 +53,16 @@ type TileTableProps = Omit<ReportDataTableProps, "insight"> & {
   columns: VirtualTableColumn[];
 };
 
+function measureFormat(
+  { format }: Insight["metrics"][number],
+  type: ColumnType,
+  comparison: "previous" | "change" | "change_percent" | undefined,
+): (value: unknown) => string {
+  return comparison || format
+    ? (value) => formatReportValue(value, { format, comparison })
+    : (value) => formatMetricValue(value, type);
+}
+
 function configureMeasure(
   configs: Map<string, VirtualTableColumnConfig>,
   metric: Insight["metrics"][number],
@@ -69,11 +79,7 @@ function configureMeasure(
     const config = configs.get(id);
     if (!config) continue;
     config.align = "right";
-    config.format =
-      comparison || metric.format
-        ? (value) =>
-            formatReportValue(value, { format: metric.format, comparison })
-        : (value) => formatMetricValue(value, type);
+    config.format = measureFormat(metric, type, comparison);
     if (comparison)
       config.label =
         metric.name +
