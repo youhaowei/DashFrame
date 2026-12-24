@@ -23,6 +23,11 @@ type Query = (sql: string) => Promise<Row[]>;
 
 /** Columns per statement, so a very wide table stays within engine limits. */
 const COLUMNS_PER_QUERY = 50;
+/**
+ * Column expressions per statement, in bytes. The hosted sandbox rejects a
+ * statement over 32 KiB; the rest is room for aliases and the table name.
+ */
+const MAX_EXPRESSION_BYTES = 24 * 1024;
 /** Leading rows searched for sample values. */
 const SAMPLE_ROWS = 200;
 const MAX_SAMPLES = 10;
@@ -175,6 +180,33 @@ function distinctSamples(rows: Row[], alias: string): unknown[] {
   return [...seen];
 }
 
+/** Splits columns so each chunk's statement stays within both limits. */
+function chunkColumns(
+  columns: readonly ColumnProfileInput[],
+): ColumnProfileInput[][] {
+  const encoder = new TextEncoder();
+  const chunks: ColumnProfileInput[][] = [];
+  let bytes = 0;
+  for (const column of columns) {
+    const size = encoder.encode(
+      Object.values(aggregates(column)).join(""),
+    ).byteLength;
+    const chunk = chunks.at(-1);
+    if (
+      chunk &&
+      chunk.length < COLUMNS_PER_QUERY &&
+      bytes + size <= MAX_EXPRESSION_BYTES
+    ) {
+      chunk.push(column);
+      bytes += size;
+    } else {
+      chunks.push([column]);
+      bytes = size;
+    }
+  }
+  return chunks;
+}
+
 async function profileChunk(
   source: string,
   columns: readonly ColumnProfileInput[],
@@ -219,8 +251,7 @@ export async function profileColumns(
 ): Promise<ColumnAnalysis[]> {
   const source = quoteIdentifier(input.table);
   const profiles: ColumnAnalysis[] = [];
-  for (let at = 0; at < input.columns.length; at += COLUMNS_PER_QUERY) {
-    const chunk = input.columns.slice(at, at + COLUMNS_PER_QUERY);
+  for (const chunk of chunkColumns(input.columns)) {
     profiles.push(...(await profileChunk(source, chunk, query)));
   }
   return profiles;

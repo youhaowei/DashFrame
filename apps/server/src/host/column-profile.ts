@@ -17,11 +17,14 @@ import {
 import { requireUser, type HostContext } from "./context";
 import { frameIsOwned, frameSchema, readOwnedFrame } from "./data-frame-query";
 
-/** Undefined when the frame can't be read. `include` limits what is scanned. */
+/**
+ * Undefined when the frame can't be read. With `countsOnlyFor`, only those
+ * fields are scanned, and only their values are counted.
+ */
 async function profileFrame(
   ctx: HostContext,
   id: UUID,
-  include: (fieldId: string) => boolean = () => true,
+  countsOnlyFor?: ReadonlySet<string>,
 ): Promise<{ rowCount?: number; columns: ColumnAnalysis[] } | undefined> {
   if (!(await frameIsOwned(ctx, id))) return undefined;
   const row = (await ctx.metadata.getDataFrame(id)) as {
@@ -31,17 +34,20 @@ async function profileFrame(
   };
   const { schema, physicalNamesById } = frameSchema(row.analysis, row.fieldIds);
   const columns = schema
-    .filter((field) => include(field.id))
+    .filter((field) => countsOnlyFor?.has(field.id) ?? true)
     .map((field) => ({
       fieldId: field.id,
       name: physicalNamesById.get(field.id)!,
-      type: field.type as ColumnType,
+      // An "unknown" column is counted without a range or samples.
+      type: countsOnlyFor ? "unknown" : (field.type as ColumnType),
     }));
   const rowCount = row.rowCount ?? undefined;
   if (columns.length === 0) return { rowCount, columns: [] };
   const read = await readOwnedFrame(ctx, id, (table) =>
     profileColumns({ table, columns }, async (sql) =>
-      arrowIpcToJsonRows(await ctx.dataPlaneRuntime!.queryArrow(sql)),
+      arrowIpcToJsonRows(
+        await ctx.dataPlaneRuntime!.queryArrow(sql, [], ctx.requestSignal),
+      ),
     ),
   );
   return read && { rowCount, columns: read.value };
@@ -81,9 +87,7 @@ export async function countTableColumns(
       .filter((field) => !isFieldRestricted(field))
       .map((field) => field.id),
   );
-  const profile = await profileFrame(ctx, table.dataFrameId, (id) =>
-    cleared.has(id),
-  );
+  const profile = await profileFrame(ctx, table.dataFrameId, cleared);
   if (!profile) return null;
   return {
     ...(profile.rowCount === undefined ? {} : { rowCount: profile.rowCount }),

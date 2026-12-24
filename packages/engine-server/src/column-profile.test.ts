@@ -94,3 +94,29 @@ it("recognizes what text values are", async () => {
     { semantic: "text" },
   ]);
 });
+
+it("keeps every statement within the hosted sandbox's 32 KiB limit", async () => {
+  const names = Array.from(
+    { length: 60 },
+    (_, i) => `客户备注 "${i}" ${"x".repeat(40)}`,
+  );
+  await engine.queryArrow(
+    `CREATE TABLE t AS SELECT ${names
+      .map((name, i) => `'v${i}' AS "${name.replaceAll('"', '""')}"`)
+      .join(", ")}`,
+  );
+  const sizes: number[] = [];
+  const profiles = await profileColumns(
+    {
+      table: "t",
+      columns: names.map((name) => ({ fieldId: name, name, type: "string" })),
+    },
+    (sql) => {
+      sizes.push(Buffer.byteLength(sql));
+      return query(sql);
+    },
+  );
+  expect(Math.max(...sizes)).toBeLessThan(32 * 1024);
+  expect(profiles.map(({ fieldId }) => fieldId)).toEqual(names);
+  expect(profiles[59]?.sampleValues).toEqual(["v59"]);
+});
