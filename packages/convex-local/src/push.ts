@@ -8,6 +8,7 @@ import {
   isTransientDeploymentDiagnostic,
   retryDeployment,
 } from "./deployment-retry.js";
+import { hasErrorCode, isRecord } from "./narrow.js";
 
 /**
  * What `convex deploy` would send, prepared at build time by the pinned Convex
@@ -29,29 +30,29 @@ export async function readPreparedPush(
   try {
     contents = await readFile(path.join(directory, PUSH_REQUEST_FILE), "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    if (hasErrorCode(error, "ENOENT")) return undefined;
     throw error;
   }
+  const request: unknown = JSON.parse(contents);
+  if (!isRecord(request))
+    throw new Error(
+      `${PUSH_REQUEST_FILE} is damaged. Install DashFrame again.`,
+    );
   const hash = createHash("sha256").update(contents).digest("hex");
-  return {
-    digest: `${CONVEX_VERSION}:${hash}`,
-    request: JSON.parse(contents) as Record<string, unknown>,
-  };
+  return { digest: `${CONVEX_VERSION}:${hash}`, request };
 }
 
 const DEADLINE_MS = 120_000;
 /** How long the backend holds one request while it checks the documents. */
 const SCHEMA_POLL_MS = 10_000;
 
-type SchemaStatus =
-  | { type: "inProgress" | "raceDetected" | "complete" }
-  | { type: "failed"; error: string; tableName: string | null };
-
-function schemaProblem(status: SchemaStatus): string {
-  if (status.type !== "failed")
+function schemaProblem(status: Record<string, unknown>): string {
+  if (status.type === "raceDetected")
     return "Local Convex function deployment failed: another deployment replaced the schema.";
-  const table = status.tableName ?? "unknown table";
-  return `Local Convex function deployment failed: saved data does not fit the new schema (${table}): ${status.error}`;
+  if (status.type !== "failed")
+    return `Local Convex function deployment failed: unknown schema status ${String(status.type)}.`;
+  const table = String(status.tableName ?? "unknown table");
+  return `Local Convex function deployment failed: saved data does not fit the new schema (${table}): ${String(status.error)}`;
 }
 
 /** The three requests that `convex deploy` makes. */
@@ -62,7 +63,7 @@ export async function deployPreparedPush(
 ): Promise<void> {
   await retryDeployment(async () => {
     const deadline = AbortSignal.timeout(DEADLINE_MS);
-    const post = async (step: string, body: object): Promise<unknown> => {
+    const post = async (step: string, body: object) => {
       const response = await fetch(`${url}/api/deploy2/${step}`, {
         method: "POST",
         headers: {
@@ -72,7 +73,14 @@ export async function deployPreparedPush(
         body: JSON.stringify({ ...body, adminKey, dryRun: false }),
         signal: deadline,
       });
-      if (response.ok) return response.json();
+      if (response.ok) {
+        const answer: unknown = await response.json();
+        if (isRecord(answer)) return answer;
+        throw new DeploymentFailure(
+          `Local Convex function deployment failed: ${step} gave an unexpected answer.`,
+          false,
+        );
+      }
       const text = (await response.text()).replaceAll(adminKey, "[redacted]");
       throw new DeploymentFailure(
         `Local Convex function deployment failed: ${step} answered ${response.status}: ${text}`,
@@ -80,15 +88,13 @@ export async function deployPreparedPush(
       );
     };
     try {
-      const startPush = (await post("start_push", request)) as {
-        schemaChange: unknown;
-      };
-      let status: SchemaStatus;
+      const startPush = await post("start_push", request);
+      let status: Record<string, unknown>;
       do {
-        status = (await post("wait_for_schema", {
+        status = await post("wait_for_schema", {
           schemaChange: startPush.schemaChange,
           timeoutMs: SCHEMA_POLL_MS,
-        })) as SchemaStatus;
+        });
       } while (status.type === "inProgress");
       if (status.type !== "complete")
         throw new DeploymentFailure(schemaProblem(status), false);

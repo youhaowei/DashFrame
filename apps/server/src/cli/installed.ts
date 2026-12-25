@@ -34,8 +34,11 @@ export async function ensureComplete(
   try {
     await loadDuckDB();
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "MODULE_NOT_FOUND")
-      throw error;
+    const isMissing =
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "MODULE_NOT_FOUND";
+    if (!isMissing) throw error;
     const npxCopy = /^.*[\\/]_npx[\\/][0-9a-f]+(?=[\\/]node_modules[\\/])/.exec(
       installedPath,
     )?.[0];

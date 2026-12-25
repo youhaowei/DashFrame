@@ -33,6 +33,7 @@ import {
   isTransientDeploymentDiagnostic,
   retryDeployment,
 } from "./deployment-retry.js";
+import { hasErrorCode } from "./narrow.js";
 import { deployPreparedPush, readPreparedPush } from "./push.js";
 
 export interface LocalConvexOptions {
@@ -466,10 +467,6 @@ async function waitUntil(
 
 const PROJECT_OWNED_MESSAGE =
   "Local Convex project is already owned, or has an unclean-shutdown lock. Stop its owner before removing .convex/runtime.lock; existing data was preserved.";
-
-function hasErrorCode(error: unknown, code: string) {
-  return error instanceof Error && "code" in error && error.code === code;
-}
 
 function ownerIsAlive(ownerPid: number) {
   try {
