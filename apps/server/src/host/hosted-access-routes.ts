@@ -7,6 +7,7 @@ import {
 import type { ApplicationOperations } from "./application";
 import { hostOperationByName } from "./registry";
 import { HostBatchOutcomeUnknownError } from "./commands";
+import { readOperationInput } from "./operation-input";
 import type { HostedAdmission } from "./hosted-admission-service";
 import type {
   HostedTokenIssuer,
@@ -49,9 +50,7 @@ export function createHostedAccessRoutes(options: {
 
   app.use(
     "/api/host/*",
-    bodyLimit({
-      maxSize: Math.ceil((MAX_LOCAL_ARROW_BYTES * 4) / 3) + 1024 * 1024,
-    }),
+    bodyLimit({ maxSize: MAX_LOCAL_ARROW_BYTES + 1024 * 1024 }),
   );
   for (const target of ["runtime", "convex-token", "operation"] as const) {
     app.post(
@@ -138,9 +137,9 @@ async function executeHostedOperation(
 ): Promise<Response> {
   let input: unknown;
   try {
-    input = await c.req.json();
+    input = await readOperationInput(c.req.raw);
   } catch {
-    return c.json({ error: "Invalid JSON input" }, 400);
+    return c.json({ error: "Invalid input" }, 400);
   }
   try {
     if (signal.aborted) throw signal.reason;

@@ -225,7 +225,7 @@ async function valuesTable() {
     ]);
   const request = {
     dataTableId: tableId,
-    arrowBase64: Buffer.from(converted.arrowBuffer).toString("base64"),
+    arrow: converted.arrowBuffer,
   };
   return { converted, request, createValuesTable };
 }
