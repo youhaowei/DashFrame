@@ -69,6 +69,11 @@ it("clears all workspace drafts with canonical data without touching another wor
       }),
     ],
   });
+  await user().mutation(api.app.sendDraftBack, { draftId, message: "Fix it" });
+  await user("other").mutation(api.app.sendDraftBack, {
+    draftId: foreign.draftId,
+    message: "Fix it",
+  });
   await t.mutation(internal.host.clearAllData, { workspaceId: "w" });
   expect(await listAll(user(), api.app.listDataSources, {})).toEqual([]);
   expect(await user().query(api.app.listDrafts, {})).toEqual([]);
@@ -84,7 +89,12 @@ it("clears all workspace drafts with canonical data without touching another wor
     }),
   ).rejects.toThrow("Draft unavailable");
   await t.run(async (ctx) => {
-    for (const table of ["drafts", "draftLog", "draftChanges"] as const) {
+    for (const table of [
+      "drafts",
+      "draftLog",
+      "draftChanges",
+      "draftFeedback",
+    ] as const) {
       const rows = await ctx.db.query(table).collect();
       expect(rows.filter((row) => row.workspaceId === "w")).toEqual([]);
       expect(

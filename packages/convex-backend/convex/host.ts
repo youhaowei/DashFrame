@@ -1514,6 +1514,18 @@ export const clearAllData = internalMutation({
     await step(
       (limit) =>
         ctx.db
+          .query("draftFeedback")
+          .withIndex("by_workspaceId_and_draftId", (q) =>
+            q.eq("workspaceId", workspaceId),
+          )
+          .take(limit),
+      async (rows) => {
+        for (const row of rows) await ctx.db.delete(row._id);
+      },
+    );
+    await step(
+      (limit) =>
+        ctx.db
           .query("columnReviews")
           .withIndex("by_workspaceId", (q) => q.eq("workspaceId", workspaceId))
           .take(limit),

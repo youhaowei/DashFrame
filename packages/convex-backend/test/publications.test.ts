@@ -41,6 +41,7 @@ async function publish(...commands: Command[]) {
     mode: "draft",
     stagedRefs: [],
     agent: "Claude\u0000 Code ",
+    intent: "Show revenue by channel",
   });
   const { result } = await t.mutation(internal.host.executeHostBatch, identity);
   const { draftId } = result as { draftId: string };
@@ -142,6 +143,7 @@ describe("publish history", () => {
         publishedBy: "user:u",
         author: { kind: "agent", via: "host", name: "Claude Code" },
         title: 'Create insight "By channel"',
+        intent: "Show revenue by channel",
         steps: [
           { summary: 'Create insight "By channel"', artifactId: insight },
           { summary: 'Create chart "Channels"', artifactId: chart },

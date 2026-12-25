@@ -69,6 +69,7 @@ export const hostOperations = {
     batch.extend({
       draftId: z.string().uuid().optional(),
       agent: z.string().optional(),
+      intent: z.string().optional(),
     }),
     async (ctx, input) => {
       // A key the owner named says who this is better than the client does.

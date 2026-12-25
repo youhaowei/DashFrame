@@ -27,6 +27,7 @@ import {
 import { internal } from "./_generated/api";
 export { LIMIT, rowValue };
 import { clean } from "./values";
+import { eraseFeedback } from "./draftFeedback";
 import { deploymentMode } from "./admissionConfig";
 import {
   hostedUserSubject,
@@ -363,5 +364,6 @@ export async function eraseDraft(ctx: MutationCtx, row: Doc<"drafts">) {
   );
   for (const entry of entries) await ctx.db.delete(entry._id);
   for (const c of pending) await ctx.db.delete(c._id);
+  await eraseFeedback(ctx, row);
   await ctx.db.delete(row._id);
 }

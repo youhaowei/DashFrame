@@ -814,3 +814,83 @@ it("carries untouched staged rows forward when a draft is appended", async () =>
     (await listAll(user(), api.app.listInsights, {})).map((r) => r.name).sort(),
   ).toEqual(["First", "Second"]);
 });
+
+it("lets a draft's author fix it in place after a person sends it back", async () => {
+  const { sourceId, tableId } = await seed();
+  const { draftId } = await service().mutation(api.app.draftBatch, {
+    intent: "Name things\n  after the region",
+    commands: [rename(tableId, "Wrong"), rename(sourceId, "Kept")],
+  });
+  const { feedbackId } = await user().mutation(api.app.sendDraftBack, {
+    draftId,
+    message: "The table is EMEA",
+  });
+  expect(await user().query(api.app.listDrafts, {})).toMatchObject([
+    { title: "Name things after the region", openFeedbackCount: 1 },
+  ]);
+  const seen = await service().query(api.app.getDraft, { draftId });
+  expect(seen.feedback).toMatchObject([
+    { feedbackId, message: "The table is EMEA", reply: null },
+  ]);
+  const fix = {
+    draftId,
+    expectedLogSignature: seen.logSignature,
+    removals: [],
+    replacements: [{ commandIndex: 0, command: rename(tableId, "EMEA") }],
+    commands: [],
+    replies: [{ feedbackId, reply: "Renamed it" }],
+  };
+  await expect(
+    service("other").mutation(api.app.amendDraft, fix),
+  ).rejects.toThrow("Draft unavailable");
+  // A step that cannot run leaves the comment open and every step in place.
+  await expect(
+    service().mutation(api.app.amendDraft, {
+      ...fix,
+      commands: [rename(uuid(), "Nothing")],
+    }),
+  ).rejects.toThrow("not found");
+  expect(await service().query(api.app.getDraft, { draftId })).toEqual(seen);
+
+  await service().mutation(api.app.amendDraft, fix);
+  await expect(service().mutation(api.app.amendDraft, fix)).rejects.toThrow(
+    "Draft changed since it was read",
+  );
+  expect(await user().query(api.app.listDrafts, {})).toMatchObject([
+    { draftId, commandCount: 2, openFeedbackCount: 0 },
+  ]);
+  await user().mutation(api.app.publishDraft, await publication(draftId));
+  expect(
+    (await user().query(api.app.getDataTable, { id: tableId }))?.name,
+  ).toBe("EMEA");
+  expect(
+    (await user().query(api.app.getDataSource, { id: sourceId }))?.name,
+  ).toBe("Kept");
+  expect(await t.run((ctx) => ctx.db.query("draftFeedback").collect())).toEqual(
+    [],
+  );
+});
+
+it("refuses a credential reference in an amended step", async () => {
+  const { draftId } = await user().mutation(api.app.draftBatch, {
+    commands: [],
+  });
+  const { logSignature } = await user().query(api.app.getDraft, { draftId });
+  await expect(
+    user().mutation(api.app.amendDraft, {
+      draftId,
+      expectedLogSignature: logSignature,
+      removals: [],
+      replacements: [],
+      commands: [
+        cmd("CreateDataSource", {
+          id: uuid(),
+          type: "notion",
+          name: "Borrowed",
+          apiKey: `secret:${uuid()}`,
+        }),
+      ],
+      replies: [],
+    }),
+  ).rejects.toThrow("Credentials must be staged through the host");
+});

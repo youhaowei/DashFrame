@@ -234,13 +234,11 @@ export async function persistPublication(
       ...(typeof target === "string" ? { artifactId: target } : {}),
     };
   });
-  // What the agent said the draft is for, on drafts that carry it.
-  const { intent } = row as { intent?: string };
   const publicationId = await insertPublication(ctx, who, changes, {
     action: "publish",
     author: draftAuthor(row),
     title: steps[0]!.summary,
-    ...(intent ? { intent } : {}),
+    ...(row.intent ? { intent: row.intent } : {}),
     steps,
   });
   return { publicationId, tablesWritten };
