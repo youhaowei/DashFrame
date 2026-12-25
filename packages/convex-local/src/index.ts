@@ -1,4 +1,5 @@
-export { FUNCTIONS_DIGEST_FILE, startLocalConvex } from "./runtime.js";
+export { PUSH_REQUEST_FILE } from "./push.js";
+export { startLocalConvex } from "./runtime.js";
 export type { LocalConvex, LocalConvexOptions } from "./runtime.js";
 export { createAdminInternalClient } from "./admin-client.js";
 export type {

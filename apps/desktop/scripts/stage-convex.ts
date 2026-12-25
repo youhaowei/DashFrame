@@ -1,5 +1,4 @@
 import { cp, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
-import { createRequire } from "node:module";
 import path from "node:path";
 import {
   backendExecutableName,
@@ -11,8 +10,6 @@ import { stageConvexFunctions } from "../../server/scripts/stage-convex-function
 const destination = path.resolve(
   process.argv[2] ?? path.join(import.meta.dirname, "../dist/convex"),
 );
-const require = createRequire(import.meta.url);
-const convex = path.dirname(require.resolve("convex/package.json"));
 const binary = await verifyBackendBinary(process.env.DASHFRAME_CONVEX_BINARY);
 // Build in a fresh sibling so stale files cannot survive a successful stage.
 // Replace the prior output only after the functions have bundled successfully.
@@ -26,9 +23,6 @@ try {
     path.join(path.dirname(binary), "LICENSE.md"),
     path.join(staging, "LICENSE.md"),
   );
-  await cp(convex, path.join(functions, "node_modules/convex"), {
-    recursive: true,
-  });
   await stageConvexFunctions(functions);
   await rm(destination, { recursive: true, force: true });
   await rename(staging, destination);

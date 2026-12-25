@@ -33,6 +33,7 @@ import {
   isTransientDeploymentDiagnostic,
   retryDeployment,
 } from "./deployment-retry.js";
+import { deployPreparedPush, readPreparedPush } from "./push.js";
 
 export interface LocalConvexOptions {
   projectDir: string;
@@ -299,23 +300,7 @@ async function setEnvironment(
   });
 }
 
-/** Written beside functions that were bundled ahead of time. */
-export const FUNCTIONS_DIGEST_FILE = "bundle.sha256";
 const DEPLOYED_DIGEST = "DASHFRAME_FUNCTIONS_DIGEST";
-
-/** Source functions have no digest: what they import can change unnoticed. */
-async function bundledDigest(directory: string): Promise<string | undefined> {
-  try {
-    const digest = await readFile(
-      path.join(directory, FUNCTIONS_DIGEST_FILE),
-      "utf8",
-    );
-    return `${CONVEX_VERSION}:${digest.trim()}`;
-  } catch (error) {
-    if (hasErrorCode(error, "ENOENT")) return undefined;
-    throw error;
-  }
-}
 
 /** Kept in the deployment itself, so it always describes that database. */
 async function deployedDigest(
@@ -357,15 +342,19 @@ async function prepareDeployment(
     { name: "DASHFRAME_AUTH_ISSUER", value: options.auth.issuer },
     { name: "DASHFRAME_AUTH_JWKS", value: options.auth.jwksDataUri },
   ]);
-  const digest = await bundledDigest(options.functionsDirectory);
-  if (digest && digest === (await deployedDigest(url, config))) return;
+  const prepared = await readPreparedPush(options.functionsDirectory);
+  // Source functions have no digest: what they import can change unnoticed.
+  if (!prepared) {
+    await setEnvironment(url, config, [{ name: DEPLOYED_DIGEST, value: null }]);
+    return deployFunctions(options, state, url, config);
+  }
+  if (prepared.digest === (await deployedDigest(url, config))) return;
   // Cleared first: a deployment that stops halfway must not look complete.
   await setEnvironment(url, config, [{ name: DEPLOYED_DIGEST, value: null }]);
-  await deployFunctions(options, state, url, config);
-  if (digest)
-    await setEnvironment(url, config, [
-      { name: DEPLOYED_DIGEST, value: digest },
-    ]);
+  await deployPreparedPush(url, config.adminKey, prepared.request);
+  await setEnvironment(url, config, [
+    { name: DEPLOYED_DIGEST, value: prepared.digest },
+  ]);
 }
 
 async function deployFunctions(

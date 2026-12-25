@@ -214,6 +214,9 @@ bun run build:npm        # writes apps/server/dist/npm
 node apps/server/scripts/smoke-npm.mjs  # packs, installs and starts it
 ```
 
+DuckDB is its only dependency. The Convex functions ship as `push.json`, the
+deployment that the pinned Convex CLI prepared during the build.
+
 What a user reads on npm is `apps/server/npm/README.md`. Publishing is manual:
 `npm publish` in `apps/server/dist/npm`. Raising `BACKEND_VERSION` after a release needs an upgrade
 path first, because existing projects refuse to start on another version.

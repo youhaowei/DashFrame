@@ -23,11 +23,11 @@ cannot accidentally ship the build host's backend executable.
 
 The Electron application layout preserves `desktop/dist` and `renderer/dist`.
 Convex lives separately at `process.resourcesPath/convex`; packaging checks that
-the executable, license, function modules, renderer, preload, and Convex CLI are
-present. Each staging run replaces the whole Convex resource tree, so removed
-function modules and other stale files cannot carry over.
+the executable, license, prepared function deployment (`push.json`), renderer,
+preload, and the `convex` client library are present. Each staging run replaces
+the whole Convex resource tree, so stale files cannot carry over.
 
 The directory package uses unpacked dependencies (`asar: false`) so the native
-DuckDB addon and Convex CLI can execute from real paths. This command does not
+DuckDB addon can load from a real path. This command does not
 sign, notarize, create installers, or publish. Signed distribution needs a
 separate release pipeline; it must preserve the checksum-pinned backend bytes.
