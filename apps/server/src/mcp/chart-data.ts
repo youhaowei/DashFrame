@@ -31,6 +31,7 @@ const BUSY_RETRIES = 20;
 const BUSY_WAIT_MS = 500;
 /** Past this a view would spend its time loading, not showing. */
 const MAX_ROWS = 2_000;
+const COLUMNS_HELD = "Some of this chart's columns can't be shown here.";
 const DRAWN_TYPES = new Set(["barY", "barX", "line", "areaY", "dot"]);
 
 interface Channel {
@@ -73,7 +74,8 @@ type FramePage = {
   status?: string;
   message?: string;
   withheld?: string;
-  schema?: { id: string; name: string; type: string }[];
+  /** A restricted column keeps its name here, but its rows have no values. */
+  schema?: { id: string; name: string; type: string; restricted?: true }[];
   rows?: Record<string, unknown>[];
   totalCount?: number;
 };
@@ -155,7 +157,12 @@ async function fetchFrame(
       code?: string;
       dataFrameId?: string;
       message?: string;
+      leftOut?: true;
+      withheld?: string;
     };
+    // Computed without a column the chart uses, this is not the saved chart.
+    if (frame.leftOut)
+      return { status: "failed", message: frame.withheld ?? COLUMNS_HELD };
     if (frame.code !== "FETCH_BUSY" || attempt === BUSY_RETRIES) return frame;
     signal?.throwIfAborted();
     await new Promise<void>((resolve) => {
@@ -200,7 +207,8 @@ export async function loadChart(
   const page = (read.structuredContent ?? {}) as FramePage;
   if (page.status !== "ready" || !page.schema || !page.rows)
     return unavailable(page.message ?? "This chart's data can't be read now.");
-  const { schema, rows, totalCount = rows.length } = page;
+  const { rows, totalCount = rows.length } = page;
+  const schema = page.schema.filter(({ restricted }) => !restricted);
   const channel = (value: string | undefined) =>
     resolveChannel(value, insight, schema);
   const x = channel(encoding.x);
@@ -215,9 +223,7 @@ export async function loadChart(
     (encoding.color && !color) ||
     (chart.visualizationType === "dot" && encoding.size && !size)
   )
-    return unavailable(
-      page.withheld ?? "Some of this chart's columns can't be shown here.",
-    );
+    return unavailable(page.withheld ?? COLUMNS_HELD);
   const tooMany = limitMessage(chart, totalCount);
   if (tooMany) return unavailable(tooMany);
   const { seriesOrder, seriesColors } = encoding;

@@ -30,7 +30,7 @@ import {
   insightOutputFields,
 } from "./insight-fields.js";
 
-const CHART_TYPES: VisualizationType[] = [
+export const CHART_TYPES: VisualizationType[] = [
   "barY",
   "barX",
   "line",
@@ -44,7 +44,7 @@ const GRID_COLUMNS = 12;
 const MAX_NOTE_LENGTH = 20_000;
 
 /** Every propose tool can continue a draft and say what the draft is for. */
-const DRAFT_PROPERTIES = {
+export const DRAFT_PROPERTIES = {
   draftId: {
     type: "string",
     description:
@@ -60,7 +60,10 @@ const DRAFT_PROPERTIES = {
 } as const;
 
 /** The fields every propose tool returns, plus the ids it created. */
-function proposalOutput(ids: Record<string, unknown>, required: string[]) {
+export function proposalOutput(
+  ids: Record<string, unknown>,
+  required: string[],
+) {
   return {
     type: "object",
     properties: {
@@ -88,7 +91,7 @@ const STAGES_DRAFT = {
   untrustedContentHint: false,
 } as const;
 
-function stage(
+export function stage(
   port: SharedToolPort,
   input: Record<string, unknown>,
   commands: readonly Command[],
@@ -102,7 +105,7 @@ function stage(
   });
 }
 
-function proposal(
+export function proposal(
   staged: StagedDraft,
   summary: string,
   ids: Record<string, unknown>,
@@ -116,6 +119,82 @@ function proposal(
     ...(staged.warnings?.length ? { warnings: [...staged.warnings] } : {}),
   };
 }
+
+/** Shared by the tools that create an Insight and that change one. */
+export const METRIC_PROPERTIES = {
+  name: { type: "string", minLength: 1, maxLength: 120 },
+  aggregation: { type: "string", enum: AGGREGATIONS },
+  fieldId: {
+    type: "string",
+    description:
+      "Source column id from describe_table. Required except for count, which counts rows and must omit fieldId. sum and avg require a number field.",
+  },
+} as const;
+export const FILTERS_SCHEMA = {
+  description:
+    "Grouped dimension filters apply before aggregation. A filter on a metric's source column applies to its aggregate unless that column is also a selected dimension. To filter rows before aggregating that same column, first propose a filtered Insight without metrics, then aggregate it in a second Insight.",
+  type: "array",
+  maxItems: 20,
+  items: {
+    type: "object",
+    properties: {
+      field: { type: "string" },
+      operator: {
+        type: "string",
+        enum: [
+          "eq",
+          "ne",
+          "gt",
+          "gte",
+          "lt",
+          "lte",
+          "contains",
+          "in",
+          "between",
+        ],
+      },
+      value: {
+        description:
+          "between requires an object { low, high }, not an array; contains requires a string. in accepts an array of values or one scalar. eq and ne accept null for null comparisons.",
+      },
+    },
+    allOf: [
+      {
+        if: { properties: { operator: { const: "between" } } },
+        // oxlint-disable-next-line unicorn/no-thenable -- JSON Schema `if`/`then` keyword, not a thenable
+        then: {
+          properties: {
+            value: {
+              type: "object",
+              properties: { low: {}, high: {} },
+              required: ["low", "high"],
+            },
+          },
+        },
+      },
+      {
+        if: { properties: { operator: { const: "contains" } } },
+        // oxlint-disable-next-line unicorn/no-thenable -- JSON Schema `if`/`then` keyword, not a thenable
+        then: { properties: { value: { type: "string" } } },
+      },
+    ],
+    required: ["field", "operator", "value"],
+    additionalProperties: false,
+  },
+};
+export const SORT_SCHEMA = {
+  type: "array",
+  maxItems: 3,
+  items: {
+    type: "object",
+    properties: {
+      field: { type: "string" },
+      direction: { type: "string", enum: ["asc", "desc"] },
+    },
+    required: ["field", "direction"],
+    additionalProperties: false,
+  },
+};
 
 const proposeInsight: SharedTool = {
   name: "propose_insight",
@@ -144,84 +223,13 @@ const proposeInsight: SharedTool = {
           "Optional aggregations. With metrics, selectedFieldIds are group-by dimensions; an empty selection aggregates all rows. Returns stable metric ids and encoding references for propose_chart.",
         items: {
           type: "object",
-          properties: {
-            name: { type: "string", minLength: 1, maxLength: 120 },
-            aggregation: { type: "string", enum: AGGREGATIONS },
-            fieldId: {
-              type: "string",
-              description:
-                "Source column id from describe_table. Required except for count, which counts rows and must omit fieldId. sum and avg require a number field.",
-            },
-          },
+          properties: METRIC_PROPERTIES,
           required: ["name", "aggregation"],
           additionalProperties: false,
         },
       },
-      filters: {
-        description:
-          "Grouped dimension filters apply before aggregation. A filter on a metric's source column applies to its aggregate unless that column is also a selected dimension. To filter rows before aggregating that same column, first propose a filtered Insight without metrics, then aggregate it in a second Insight.",
-        type: "array",
-        maxItems: 20,
-        items: {
-          type: "object",
-          properties: {
-            field: { type: "string" },
-            operator: {
-              type: "string",
-              enum: [
-                "eq",
-                "ne",
-                "gt",
-                "gte",
-                "lt",
-                "lte",
-                "contains",
-                "in",
-                "between",
-              ],
-            },
-            value: {
-              description:
-                "between requires an object { low, high }, not an array; contains requires a string. in accepts an array of values or one scalar. eq and ne accept null for null comparisons.",
-            },
-          },
-          allOf: [
-            {
-              if: { properties: { operator: { const: "between" } } },
-              // oxlint-disable-next-line unicorn/no-thenable -- JSON Schema `if`/`then` keyword, not a thenable
-              then: {
-                properties: {
-                  value: {
-                    type: "object",
-                    properties: { low: {}, high: {} },
-                    required: ["low", "high"],
-                  },
-                },
-              },
-            },
-            {
-              if: { properties: { operator: { const: "contains" } } },
-              // oxlint-disable-next-line unicorn/no-thenable -- JSON Schema `if`/`then` keyword, not a thenable
-              then: { properties: { value: { type: "string" } } },
-            },
-          ],
-          required: ["field", "operator", "value"],
-          additionalProperties: false,
-        },
-      },
-      sort: {
-        type: "array",
-        maxItems: 3,
-        items: {
-          type: "object",
-          properties: {
-            field: { type: "string" },
-            direction: { type: "string", enum: ["asc", "desc"] },
-          },
-          required: ["field", "direction"],
-          additionalProperties: false,
-        },
-      },
+      filters: FILTERS_SCHEMA,
+      sort: SORT_SCHEMA,
       ...DRAFT_PROPERTIES,
     },
     required: ["name", "sourceType", "sourceId", "selectedFieldIds"],
@@ -320,6 +328,39 @@ const proposeInsight: SharedTool = {
   },
 };
 
+export const CHANNELS = ["x", "y", "color", "size"] as const;
+export const CHANNEL_PROPERTIES = Object.fromEntries(
+  CHANNELS.map((channel) => [
+    channel,
+    {
+      type: "string",
+      description:
+        "A field:<id> or metric:<id> reference; an empty string clears the channel.",
+    },
+  ]),
+);
+
+/** The encoding a tool was given, refused when a channel names a column. */
+export function parseEncoding(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("encoding must be an object.");
+  const problem = validateVisualizationEncoding(value);
+  if (problem) throw new Error(problem);
+  const encoding = value as Record<string, unknown>;
+  for (const channel of CHANNELS) {
+    const reference = encoding[channel];
+    if (
+      reference !== undefined &&
+      reference !== "" &&
+      !isEncodingValue(reference)
+    )
+      throw new Error(
+        `encoding.${channel} must use field:<id> or metric:<id>, not a column name.`,
+      );
+  }
+  return encoding;
+}
+
 const proposeChart: SharedTool = {
   name: "propose_chart",
   title: "Propose chart",
@@ -338,16 +379,7 @@ const proposeChart: SharedTool = {
         type: "object",
         description:
           "Chart channels use stable field:<id> or metric:<id> references, never column names. Use selected column ids from describe_table and metric references returned by propose_insight. barY requires a metric on y; barX requires a metric on x; line and areaY require a metric on y. Example barY: {x: 'field:<region-column-id>', y: 'metric:<sum-revenue-metric-id>'}. Supply draftId when the Insight is staged in that draft.",
-        properties: Object.fromEntries(
-          ["x", "y", "color", "size"].map((channel) => [
-            channel,
-            {
-              type: "string",
-              description:
-                "A field:<id> or metric:<id> reference; an empty string clears the channel.",
-            },
-          ]),
-        ),
+        properties: CHANNEL_PROPERTIES,
       },
       ...DRAFT_PROPERTIES,
     },
@@ -365,23 +397,7 @@ const proposeChart: SharedTool = {
     const name = stringValue(input, "name");
     if (!CHART_TYPES.includes(input.chartType as VisualizationType))
       throw new Error("Unsupported chartType.");
-    if (
-      !input.encoding ||
-      typeof input.encoding !== "object" ||
-      Array.isArray(input.encoding)
-    )
-      throw new Error("encoding must be an object.");
-    const encodingProblem = validateVisualizationEncoding(input.encoding);
-    if (encodingProblem) throw new Error(encodingProblem);
-    const encoding = input.encoding as Record<string, unknown>;
-    for (const channel of ["x", "y", "color", "size"]) {
-      const value = encoding[channel];
-      if (value !== undefined && value !== "" && !isEncodingValue(value)) {
-        throw new Error(
-          `encoding.${channel} must use field:<id> or metric:<id>, not a column name.`,
-        );
-      }
-    }
+    const encoding = parseEncoding(input.encoding);
     const [insights, tables] = await Promise.all([
       port.list("insights", draftId),
       port.list("dataTables", draftId),
@@ -402,7 +418,7 @@ const proposeChart: SharedTool = {
         name,
         insightId,
         visualizationType: input.chartType as VisualizationType,
-        encoding: input.encoding as VisualizationEncoding,
+        encoding: encoding as VisualizationEncoding,
         spec: {},
       }),
     ]);

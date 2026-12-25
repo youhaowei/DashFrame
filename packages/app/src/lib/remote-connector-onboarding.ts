@@ -1,13 +1,17 @@
 import type { CreateDataSourceInput, UUID } from "@dashframe/types";
 
 export type SupportedRemoteConnectorId =
+  | "bigquery"
   | "notion"
   | "postgres"
+  | "rest"
   | "googleAnalytics";
 
 export interface RemoteResource {
   id: string;
   title: string;
+  /** What it holds, when the title alone may not say. */
+  description?: string;
 }
 
 interface ConnectRemoteSourceOptions {
@@ -16,8 +20,8 @@ interface ConnectRemoteSourceOptions {
   credentials: Record<string, unknown>;
   addSource: (input: CreateDataSourceInput) => Promise<UUID>;
   removeSource: (id: UUID) => Promise<void>;
-  listNotionDatabases: (id: UUID) => Promise<RemoteResource[]>;
-  listPostgresTables: (id: UUID) => Promise<RemoteResource[]>;
+  /** Lists what the new source offers, which also proves it connects. */
+  listResources: (id: UUID) => Promise<RemoteResource[]>;
 }
 
 /** The source may still exist because its compensating delete failed. */
@@ -41,8 +45,7 @@ export async function connectRemoteSource({
   credentials,
   addSource,
   removeSource,
-  listNotionDatabases,
-  listPostgresTables,
+  listResources,
 }: ConnectRemoteSourceOptions): Promise<{
   connectorId: SupportedRemoteConnectorId;
   sourceId: UUID;
@@ -54,11 +57,17 @@ export async function connectRemoteSource({
     typeof credentials.connectionString === "string"
       ? credentials.connectionString
       : undefined;
-  const defaultSchema =
-    typeof credentials.defaultSchema === "string" &&
-    credentials.defaultSchema.trim()
-      ? credentials.defaultSchema.trim()
-      : undefined;
+  // Everything the form asks for besides the credential is a plain setting.
+  const settings = Object.fromEntries(
+    Object.entries(credentials).flatMap(([key, value]) =>
+      key !== "apiKey" &&
+      key !== "connectionString" &&
+      typeof value === "string" &&
+      value.trim()
+        ? [[key, value.trim()]]
+        : [],
+    ),
+  );
 
   let sourceId: UUID | null = null;
   try {
@@ -67,12 +76,9 @@ export async function connectRemoteSource({
       name: connectorName,
       apiKey,
       connectionString,
-      config: defaultSchema ? { defaultSchema } : undefined,
+      config: Object.keys(settings).length ? settings : undefined,
     });
-    const resources =
-      connectorId === "notion"
-        ? await listNotionDatabases(sourceId)
-        : await listPostgresTables(sourceId);
+    const resources = await listResources(sourceId);
     return { connectorId, sourceId, resources };
   } catch (cause) {
     if (sourceId) {

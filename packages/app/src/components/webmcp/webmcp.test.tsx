@@ -1,24 +1,16 @@
-import { useWebMCPPageStore } from "@/lib/stores/webmcp-page-store";
 import type {
   Command,
   DataTable,
   Insight,
   Visualization,
 } from "@dashframe/types";
-import { render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { createWebMCPHighlightController } from "./highlight";
 import {
   createWebMCPTools,
   defineWebMCPToolDependencies,
   type WebMCPToolData,
   type WebMCPToolDependencies,
 } from "./tools";
-import {
-  useWebMCPTools,
-  type WebMCPModelContext,
-  type WebMCPToolDefinition,
-} from "./webmcp";
 
 const { queryDataFrameMock } = vi.hoisted(() => ({
   queryDataFrameMock: vi.fn(),
@@ -36,9 +28,8 @@ const EXPECTED_TOOLS = [
   "propose_chart",
   "add_to_dashboard",
   "propose_dashboard",
-  "whats_on_screen",
-  "show_draft",
-  "highlight_widget",
+  "propose_insight_change",
+  "propose_chart_change",
 ] as const;
 
 const TABLE = {
@@ -97,14 +88,9 @@ const SALES_TABLE: DataTable = {
 function fixture(options?: {
   stageDraft?: WebMCPToolDependencies["mutations"]["stageDraft"];
   getDraftData?: (draftId: string) => Promise<Partial<WebMCPToolData>>;
-  route?: string;
-  navigateToDraft?: WebMCPToolDependencies["ui"]["navigateToDraft"];
   data?: Partial<WebMCPToolData>;
-  highlight?: WebMCPToolDependencies["ui"]["highlight"];
 }) {
-  const controller = createWebMCPHighlightController(document);
   const defaults: WebMCPToolData = {
-    route: options?.route ?? "/dashboards/dashboard-1",
     connectors: [],
     dataSources: [],
     dataTables: [TABLE],
@@ -146,7 +132,6 @@ function fixture(options?: {
         createdAt: 1,
       },
     ],
-    drafts: [{ draftId: "draft-1" }, { draftId: "draft-42" }],
   };
   const dependencies = defineWebMCPToolDependencies({
     read: {
@@ -160,14 +145,8 @@ function fixture(options?: {
     mutations: {
       stageDraft: options?.stageDraft ?? (async () => ({ draftId: "draft-1" })),
     },
-    ui: {
-      navigateToDraft:
-        options?.navigateToDraft ??
-        (async (draftId) => ({ route: `/generated/${draftId}` })),
-      highlight: options?.highlight ?? controller.highlight,
-    },
   });
-  return { controller, dependencies, tools: createWebMCPTools(dependencies) };
+  return { dependencies, tools: createWebMCPTools(dependencies) };
 }
 
 function tool(
@@ -175,11 +154,6 @@ function tool(
   options?: Parameters<typeof fixture>[0],
 ) {
   return fixture(options).tools.find((candidate) => candidate.name === name)!;
-}
-
-function RegistryProbe({ tools }: { tools: readonly WebMCPToolDefinition[] }) {
-  useWebMCPTools(tools);
-  return null;
 }
 
 describe("DashFrame WebMCP registry", () => {
@@ -193,7 +167,7 @@ describe("DashFrame WebMCP registry", () => {
 
   it("can reach only the draft staging mutation", () => {
     const { dependencies } = fixture();
-    expect(Object.keys(dependencies)).toEqual(["read", "mutations", "ui"]);
+    expect(Object.keys(dependencies)).toEqual(["read", "mutations"]);
     expect(Object.keys(dependencies.mutations)).toEqual(["stageDraft"]);
     expect(() =>
       createWebMCPTools({
@@ -217,7 +191,6 @@ describe("DashFrame WebMCP registry", () => {
       "list_data_sources",
       "describe_table",
       "query_data",
-      "whats_on_screen",
     ]);
     expect(
       tools
@@ -228,7 +201,8 @@ describe("DashFrame WebMCP registry", () => {
       "describe_table",
       "query_data",
       "add_to_dashboard",
-      "whats_on_screen",
+      "propose_insight_change",
+      "propose_chart_change",
     ]);
   });
 
@@ -262,10 +236,6 @@ describe("DashFrame WebMCP registry", () => {
     expect(byName.get("add_to_dashboard")).toMatchObject({
       required: ["dashboardId"],
       properties: { draftId: { type: "string" } },
-    });
-    expect(byName.get("show_draft")).toMatchObject({ required: ["draftId"] });
-    expect(byName.get("highlight_widget")).toMatchObject({
-      required: ["kind", "id"],
     });
   });
 
@@ -755,6 +725,12 @@ describe("DashFrame WebMCP registry", () => {
       rows: [{ Status: "<text>", "Created at": "2026-09-02" }],
     });
     await expect(
+      tool("query_data").execute({
+        tableId: "table-1",
+        sort: [{ fieldId: "field-status", direction: "asc" }],
+      }),
+    ).rejects.toThrow("not marked Safe");
+    await expect(
       tool("describe_table").execute({ tableId: "table-1" }),
     ).resolves.toMatchObject({
       masked: true,
@@ -764,183 +740,5 @@ describe("DashFrame WebMCP registry", () => {
         { id: "field-created", sampleValues: ["2026-09-02"] },
       ],
     });
-  });
-
-  it("returns live controls and reachable dashboard widget ids", async () => {
-    useWebMCPPageStore.getState().setDashboard({
-      dashboardId: "dashboard-1",
-      transientControlValues: { "control-1": "open" },
-    });
-    await expect(
-      tool("whats_on_screen", { route: "/dashboards/dashboard-1" }).execute({}),
-    ).resolves.toMatchObject({
-      openDashboard: {
-        items: [{ id: "widget-1", visualizationId: "visualization-1" }],
-        unsavedControlValues: { "control-1": "open" },
-      },
-    });
-    useWebMCPPageStore.getState().setDashboard(null);
-  });
-
-  it("returns the insight edits that have not finished saving", async () => {
-    useWebMCPPageStore.getState().setInsight({
-      insightId: "insight-1",
-      activeView: { kind: "visualization", visualizationId: "visualization-1" },
-      pendingFilters: [
-        { id: "filter-1", field: "status", operator: "eq", value: "open" },
-      ],
-      pendingSorts: [{ field: "created_at", direction: "desc" }],
-    });
-    await expect(tool("whats_on_screen").execute({})).resolves.toMatchObject({
-      openInsight: {
-        activeView: {
-          kind: "visualization",
-          visualizationId: "visualization-1",
-        },
-        unsaved: {
-          filters: [{ field: "status", value: "open" }],
-          sorts: [{ field: "created_at", direction: "desc" }],
-        },
-      },
-    });
-    useWebMCPPageStore.getState().setInsight(null);
-  });
-
-  it("reports page metadata loading instead of claiming no artifact is open", async () => {
-    useWebMCPPageStore.getState().setInsight({ insightId: "insight-1" });
-    await expect(
-      tool("whats_on_screen", {
-        route: "/dashboards/dashboard-1",
-        data: { insights: undefined },
-      }).execute({}),
-    ).rejects.toThrow("Insights are still loading");
-    useWebMCPPageStore.getState().setInsight(null);
-    await expect(
-      tool("whats_on_screen", {
-        route: "/dashboards/dashboard-1",
-        data: { dashboards: undefined },
-      }).execute({}),
-    ).rejects.toThrow("Dashboards are still loading");
-  });
-
-  it("verifies a draft and returns the generated route", async () => {
-    const navigateToDraft = vi.fn(async () => ({ route: "/router/draft-42" }));
-    await expect(
-      tool("show_draft", { navigateToDraft }).execute({ draftId: "draft-42" }),
-    ).resolves.toEqual({
-      draftId: "draft-42",
-      route: "/router/draft-42",
-      summary: "Draft review is now open.",
-    });
-    await expect(
-      tool("show_draft", { navigateToDraft }).execute({ draftId: "stale" }),
-    ).rejects.toThrow("Draft not found");
-    await expect(
-      tool("show_draft", {
-        navigateToDraft,
-        data: { drafts: undefined },
-      }).execute({ draftId: "draft-42" }),
-    ).rejects.toThrow("Drafts are still loading");
-    expect(navigateToDraft).toHaveBeenCalledTimes(1);
-  });
-
-  it("uses one registration AbortSignal and aborts it on unmount", () => {
-    const registrations: Array<{
-      tool: WebMCPToolDefinition;
-      signal: AbortSignal | undefined;
-    }> = [];
-    Object.defineProperty(document, "modelContext", {
-      value: {
-        registerTool: (
-          registeredTool: WebMCPToolDefinition,
-          options?: { signal?: AbortSignal },
-        ) => {
-          registrations.push({ tool: registeredTool, signal: options?.signal });
-        },
-      } satisfies WebMCPModelContext,
-      configurable: true,
-    });
-    const view = render(<RegistryProbe tools={fixture().tools} />);
-    expect(
-      registrations.map(({ tool: registeredTool }) => registeredTool.name),
-    ).toEqual(EXPECTED_TOOLS);
-    expect(new Set(registrations.map(({ signal }) => signal)).size).toBe(1);
-    expect(registrations[0]?.signal?.aborted).toBe(false);
-    view.unmount();
-    expect(registrations[0]?.signal?.aborted).toBe(true);
-    delete document.modelContext;
-  });
-
-  it("continues registration and retains cleanup after a synchronous rejection", () => {
-    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const registered: string[] = [];
-    const signals: AbortSignal[] = [];
-    Object.defineProperty(document, "modelContext", {
-      value: {
-        registerTool: (
-          registeredTool: WebMCPToolDefinition,
-          options?: { signal?: AbortSignal },
-        ) => {
-          if (registeredTool.name === "list_connectors")
-            throw new Error("descriptor rejected");
-          registered.push(registeredTool.name);
-          if (options?.signal) signals.push(options.signal);
-        },
-      } satisfies WebMCPModelContext,
-      configurable: true,
-    });
-    const view = render(<RegistryProbe tools={fixture().tools} />);
-    expect(registered).toEqual(EXPECTED_TOOLS.slice(1));
-    expect(new Set(signals).size).toBe(1);
-    expect(warning).toHaveBeenCalledWith(
-      "[dashframe] Could not register list_connectors",
-      expect.any(Error),
-    );
-    view.unmount();
-    expect(signals[0]?.aborted).toBe(true);
-    delete document.modelContext;
-    warning.mockRestore();
-  });
-
-  it("registers through navigator.modelContext when only that form exists", () => {
-    const registered: string[] = [];
-    delete document.modelContext;
-    Object.defineProperty(navigator, "modelContext", {
-      value: {
-        registerTool: (registeredTool: WebMCPToolDefinition) => {
-          registered.push(registeredTool.name);
-        },
-      } satisfies WebMCPModelContext,
-      configurable: true,
-    });
-    render(<RegistryProbe tools={fixture().tools} />);
-    expect(registered).toEqual(EXPECTED_TOOLS);
-    delete navigator.modelContext;
-  });
-
-  it("prefers document.modelContext when both forms exist", () => {
-    const viaDocument: string[] = [];
-    const viaNavigator: string[] = [];
-    Object.defineProperty(document, "modelContext", {
-      value: {
-        registerTool: (registeredTool: WebMCPToolDefinition) => {
-          viaDocument.push(registeredTool.name);
-        },
-      } satisfies WebMCPModelContext,
-      configurable: true,
-    });
-    Object.defineProperty(navigator, "modelContext", {
-      value: {
-        registerTool: (registeredTool: WebMCPToolDefinition) => {
-          viaNavigator.push(registeredTool.name);
-        },
-      } satisfies WebMCPModelContext,
-      configurable: true,
-    });
-    render(<RegistryProbe tools={fixture().tools} />);
-    expect(viaDocument).toEqual(EXPECTED_TOOLS);
-    expect(viaNavigator).toEqual([]);
-    delete document.modelContext;
-    delete navigator.modelContext;
   });
 });

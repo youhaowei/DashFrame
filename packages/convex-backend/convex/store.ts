@@ -27,6 +27,7 @@ import {
 import { internal } from "./_generated/api";
 export { LIMIT, rowValue };
 import { clean } from "./values";
+import { markOutdatedNotes } from "./outdatedNotes";
 import { eraseFeedback } from "./draftFeedback";
 import { deploymentMode } from "./admissionConfig";
 import {
@@ -98,6 +99,7 @@ export async function persist(
   workspaceId: string,
   graph: Graph,
 ): Promise<ArtifactTable[]> {
+  await markOutdatedNotes(graph);
   const diff = await graph.changes();
   const retiring: ArtifactRow[] = [];
   for (const change of diff) {

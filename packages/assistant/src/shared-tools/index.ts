@@ -1,4 +1,5 @@
 import type { SharedTool } from "./contract.js";
+import { PROPOSE_CHANGE_TOOLS } from "./propose-change-tools.js";
 import { PROPOSE_TOOLS } from "./propose-tools.js";
 import { READ_TOOLS } from "./read-tools.js";
 
@@ -16,4 +17,5 @@ export { inputRecord, stringValue } from "./input.js";
 export const SHARED_TOOLS: readonly SharedTool[] = [
   ...READ_TOOLS,
   ...PROPOSE_TOOLS,
+  ...PROPOSE_CHANGE_TOOLS,
 ];

@@ -9,6 +9,7 @@ import {
 
 import { AppTopBar } from "@/components/AppTopBar";
 import { useRenderPerf } from "@/lib/perf";
+import { ColumnReviewDialog } from "@/components/column-reviews/ColumnReviewDialog";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Navigation } from "@/components/navigation";
 import { ConnectorSetup } from "@/components/providers/ConnectorSetup";
@@ -138,6 +139,8 @@ export function RouteRoot({
               </ContextPanelProvider>
               <Toaster
                 toastOptions={{
+                  // Sonner's own description color ignores the app's theme.
+                  classNames: { description: "text-neutral-fg-subtle!" },
                   style: {
                     background: "var(--neutral-bg)",
                     color: "var(--neutral-fg)",
@@ -145,6 +148,7 @@ export function RouteRoot({
                   },
                 }}
               />
+              <ColumnReviewDialog />
               <ConfirmDialog />
             </VisualizationSetup>
           </TooltipProvider>

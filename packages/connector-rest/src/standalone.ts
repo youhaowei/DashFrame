@@ -1,46 +1,15 @@
 // Server-only, operator-provisioned GETs. No author-provided headers, methods,
 // URL templates, credentials or pagination. The ordinary connector has no
 // access to this capability (including when hosted).
-import { get as httpGet, type IncomingMessage } from "node:http";
-import { get as httpsGet } from "node:https";
-import { isIP } from "node:net";
+import type { IncomingMessage } from "node:http";
 import type { UUID } from "@dashframe/engine";
 import {
   flattenObject,
   jsonToDataFrame,
   type JsonValue,
 } from "@dashframe/json";
-import { extractRows } from "./connector.js";
-import { checkedAddress } from "./checked-address.js";
+import { openChecked, readBody } from "./public-request.js";
 export { parseAllowedHosts } from "./checked-address.js";
-async function requestPage(
-  url: URL,
-  allowed: ReadonlySet<string>,
-  signal: AbortSignal,
-) {
-  const address = await checkedAddress(url, allowed, signal);
-  const tls = url.protocol === "https:";
-  const host = url.hostname.replace(/^\[|\]$/g, "");
-  const port = url.port || (tls ? "443" : "80");
-  // Dial the checked IP, never a second DNS lookup. Preserve Host and TLS
-  // identity, and don't reuse a pooled socket from another resolution.
-  return new Promise<IncomingMessage>((resolve, reject) => {
-    const get = tls ? httpsGet : httpGet;
-    get(
-      {
-        hostname: address,
-        port,
-        path: url.pathname + url.search,
-        headers: { host: url.host, accept: "application/json" },
-        ...(tls && !isIP(host) ? { servername: host } : {}),
-        signal,
-        agent: false,
-      },
-      resolve,
-    ).on("error", reject);
-  });
-}
-
 export async function fetchStandaloneTable(
   endpoint: string,
   tableId: UUID,
@@ -51,7 +20,7 @@ export async function fetchStandaloneTable(
   const timeout = AbortSignal.timeout(15000);
   const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout;
   for (let hop = 0; hop <= 5; hop++) {
-    const response = await requestPage(url, allowed, deadline);
+    const response = await openChecked(url, allowed, deadline);
     try {
       const status = response.statusCode ?? 0;
       if (
@@ -74,17 +43,10 @@ export async function fetchStandaloneTable(
 
 async function readTable(response: IncomingMessage, tableId: UUID) {
   if (response.statusCode !== 200) throw new Error("REST request failed");
-  const chunks: Buffer[] = [];
-  let bytes = 0;
-  for await (const chunk of response) {
-    bytes += chunk.length;
-    if (bytes > 8 * 1024 * 1024) throw new Error("REST response too large");
-    chunks.push(chunk);
-  }
-  const rows = extractRows(
-    JSON.parse(Buffer.concat(chunks).toString("utf8")),
-    "",
-  );
+  const body = await readBody(response, 8 * 1024 * 1024);
+  if (!body) throw new Error("REST response too large");
+  const data: unknown = JSON.parse(body.toString("utf8"));
+  const rows: unknown[] = Array.isArray(data) ? data : [];
   if (
     !rows.every(
       (row) => row !== null && typeof row === "object" && !Array.isArray(row),

@@ -5,6 +5,7 @@ import {
 } from "@/components/data-sources/RemoteResourceImport";
 import { useHostMutation } from "@/data/host";
 import type { RemoteResource } from "@/lib/remote-connector-onboarding";
+import { restFailureMessage } from "@dashframe/connector-rest/src/failures";
 import type { UUID } from "@dashframe/types";
 import { CONNECTOR_SIGN_IN_EXPIRED } from "@dashframe/types";
 import {
@@ -22,13 +23,15 @@ type ListingState =
   | { status: "loading" }
   | { status: "ready"; resources: RemoteResource[] }
   | { status: "sign-in-expired" }
-  | { status: "failed" };
+  | { status: "failed"; message?: string };
 
 /** Connector kinds that can list more of their tables for an existing source. */
 export const LISTABLE_REMOTE_CONNECTORS = [
+  "bigquery",
   "googleAnalytics",
   "notion",
   "postgres",
+  "rest",
 ] as const;
 type ListableConnectorId = (typeof LISTABLE_REMOTE_CONNECTORS)[number];
 
@@ -87,15 +90,20 @@ function ImportTablesBody({
   );
   const { mutateAsync: listPostgresTables } =
     useHostMutation("listPostgresTables");
+  const { mutateAsync: listBigQueryTables } =
+    useHostMutation("listBigQueryTables");
+  const { mutateAsync: listRestTables } = useHostMutation("listRestTables");
   const [state, setState] = useState<ListingState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let current = true;
     const list = {
+      bigquery: listBigQueryTables,
       googleAnalytics: listGa4Properties,
       notion: listNotionDatabases,
       postgres: listPostgresTables,
+      rest: listRestTables,
     }[sourceType];
     list({ dataSourceId: sourceId }).then(
       (resources) => {
@@ -103,13 +111,11 @@ function ImportTablesBody({
       },
       (cause: unknown) => {
         if (!current) return;
-        setState({
-          status:
-            cause instanceof Error &&
-            cause.message === CONNECTOR_SIGN_IN_EXPIRED
-              ? "sign-in-expired"
-              : "failed",
-        });
+        setState(
+          cause instanceof Error && cause.message === CONNECTOR_SIGN_IN_EXPIRED
+            ? { status: "sign-in-expired" }
+            : { status: "failed", message: restFailureMessage(cause) },
+        );
       },
     );
     return () => {
@@ -118,9 +124,11 @@ function ImportTablesBody({
     };
   }, [
     attempt,
+    listBigQueryTables,
     listGa4Properties,
     listNotionDatabases,
     listPostgresTables,
+    listRestTables,
     sourceId,
     sourceType,
   ]);
@@ -161,7 +169,7 @@ function ImportTablesBody({
             Couldn&apos;t load what this source offers.
           </p>
           <p className="mt-1 text-sm text-neutral-fg-subtle">
-            Check your connection and try again.
+            {state.message ?? "Check your connection and try again."}
           </p>
         </div>
         <Button

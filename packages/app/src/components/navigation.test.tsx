@@ -81,6 +81,7 @@ vi.mock("@wystack/ui-react/icons", () => ({
   GridIcon: () => null,
   SearchIcon: () => null,
   SettingsIcon: () => null,
+  ShieldIcon: () => null,
   SparklesIcon: () => null,
 }));
 

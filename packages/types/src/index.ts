@@ -15,6 +15,7 @@ export type {
   Field,
   FieldSensitivity,
   FieldSensitivitySource,
+  FieldSensitivityUpdate,
   SourceSchema,
 } from "./field";
 
@@ -217,6 +218,7 @@ export { CARDINALITY_THRESHOLDS, looksLikeIdentifier } from "./column-analysis";
 export {
   suggestSensitivityFromAnalysis,
   suggestSensitivityFromName,
+  suggestSensitivityFromValues,
   suggestSensitivityReasons,
 } from "./sensitivity";
 
@@ -231,6 +233,7 @@ export type {
   PreviewDiff,
   PreviewDirectNode,
   PreviewDownstreamNode,
+  PreviewOutdatedNote,
   PreviewError,
   PreviewIntent,
   RenamedTarget,

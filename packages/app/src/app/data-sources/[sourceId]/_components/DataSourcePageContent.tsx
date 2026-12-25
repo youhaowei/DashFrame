@@ -1,3 +1,7 @@
+import {
+  useColumnReviewDialog,
+  useWaitingColumnReviews,
+} from "@/components/column-reviews/column-reviews";
 import { ConvexReview } from "@/components/data-sources/ConvexSource";
 import { DataPickerModal } from "@/components/data-sources/DataPickerModal";
 import { Ga4PropertyPicker } from "@/components/data-sources/Ga4PropertyPicker";
@@ -20,6 +24,7 @@ import {
   useCrampedPane,
   useWorkbenchPanes,
 } from "@/components/workbench/Workbench";
+import { useHostQuery } from "@/data/host";
 import { queryStatus } from "@/data/query-status";
 import { useArtifactList } from "@/data/artifact-lists";
 import { useOpenChartInReport } from "@/hooks/useOpenChartInReport";
@@ -29,19 +34,27 @@ import {
   getConnectorById,
   useRegistryVersion,
 } from "@/lib/connectors/registry";
+import {
+  classifyUndecidedColumns,
+  columnWarnings,
+  countColumns,
+} from "@/lib/column-sensitivity";
 import { PerfStage, withPerfAsync } from "@/lib/perf";
 import { useConfirmDialogStore } from "@/lib/stores/confirm-dialog-store";
+import { useWebMCPTable } from "@/lib/stores/webmcp-page-store";
 import { api } from "@dashframe/convex-backend/api";
-import { extractColumnAliasComponents } from "@dashframe/engine";
 import type {
-  ColumnAnalysis,
   DataSource,
   DataTable,
   Field,
   FieldSensitivity,
   UUID,
 } from "@dashframe/types";
-import { buildSensitivityUpdate, cmd } from "@dashframe/types";
+import {
+  buildSensitivityUpdate,
+  cmd,
+  getFieldSensitivity,
+} from "@dashframe/types";
 import { useNavigate } from "@tanstack/react-router";
 import {
   Button,
@@ -65,12 +78,13 @@ import {
   MoreIcon,
   PlusIcon,
   SearchIcon,
+  ShieldIcon,
   TableIcon,
 } from "@wystack/ui-react/icons";
 import { useMutation } from "convex/react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ColumnInspector } from "./ColumnInspector";
+import { ColumnInspector, type ColumnInspectorProps } from "./ColumnInspector";
 import {
   ImportTablesDialog,
   isListableRemoteConnector,
@@ -100,48 +114,6 @@ const SENSITIVITY_TOASTS: Record<FieldSensitivity, string> = {
   cleared: "Column marked as not sensitive",
   unclassified: "Column reset to unclassified",
 };
-
-/**
- * Build a lookup map from field ID → column analysis.
- *
- * Keys use the same synthetic-ID convention as `buildInsightAvailableFields`:
- * - Base / first-join instance (j0): canonical UUID  → `"<uuid>"`
- * - Repeat-join j1, j2, …:          instance-qualified → `"<uuid>_j1"`, `"<uuid>_j2"`
- *
- * This prevents a repeat-join's j1 analysis from overwriting j0's in the map,
- * and ensures that `analysisByFieldId.get(field.id)` returns the correct instance
- * for every field shown in the UI.
- *
- * Exported for unit testing.
- */
-export function buildAnalysisByFieldId(
-  columns: ColumnAnalysis[],
-): Map<string, ColumnAnalysis> {
-  const map = new Map<string, ColumnAnalysis>();
-  for (const column of columns) {
-    if (column.fieldId) {
-      // Fast-path: analysis already carries an explicit fieldId.
-      // IMPORTANT: if fieldId is ever populated from a column alias with its
-      // _jN suffix stripped, this path will silently re-introduce the
-      // j1-overwrites-j0 collapse. The only safe source for fieldId here is a
-      // value already instance-qualified (e.g. "<uuid>_j1") — matching the keys
-      // produced by buildInsightAvailableFields.
-      // As of today, analyze.ts does NOT persist fieldId onto ColumnAnalysis, so
-      // this branch is dead. Keep it as-is to not break any future caller that
-      // correctly provides instance-qualified fieldIds.
-      map.set(column.fieldId, column);
-      continue;
-    }
-    const components = extractColumnAliasComponents(column.columnName);
-    if (!components) continue;
-    const fieldId =
-      components.instanceIndex === 0
-        ? components.uuid
-        : `${components.uuid}_j${components.instanceIndex}`;
-    map.set(fieldId, column);
-  }
-  return map;
-}
 
 function CentreMessage({
   title,
@@ -266,6 +238,8 @@ export default function DataSourcePageContent({
         null)
       : null;
 
+  useWebMCPTable(showTable, selectedTable, selectedField);
+
   const connector = dataSource ? getConnectorById(dataSource.type) : null;
   const isFileSource = connector?.sourceType === "file";
   const isRemoteSource = connector?.sourceType === "remote-api";
@@ -280,13 +254,6 @@ export default function DataSourcePageContent({
   const preview = useDataFrameData(selectedTable?.dataFrameId, {
     limit: PREVIEW_ROW_LIMIT,
   });
-
-  // Cached column analysis keyed by field ID, for the inspector's profile and
-  // data-driven sensitivity signals beyond name heuristics.
-  const analysisByFieldId = useMemo(
-    () => buildAnalysisByFieldId(dataFrameEntry?.analysis?.columns ?? []),
-    [dataFrameEntry],
-  );
 
   const {
     setRoot,
@@ -372,6 +339,8 @@ export default function DataSourcePageContent({
     dataSource?.name,
   );
 
+  const markColumnsSafe = useMarkColumnsSafe(selectedTable, preview);
+
   const openDataSources = () => navigate({ to: "/data-sources" } as never);
   const tablesStatus = tablesStatusOf(isLoadingDataTables, isDataTablesError);
 
@@ -398,6 +367,7 @@ export default function DataSourcePageContent({
 
   const centre = showTable ? (
     <>
+      <ColumnReviewNotice tableId={selectedTable.id} />
       <TableToolbar
         columnQuery={columnQuery}
         onColumnQueryChange={(query) =>
@@ -464,7 +434,7 @@ export default function DataSourcePageContent({
               key={selectedField.id}
               tableId={selectedField.tableId}
               field={selectedField}
-              analysis={analysisByFieldId.get(selectedField.id)}
+              dataFrameId={selectedTable?.dataFrameId}
               sampleValues={sampleColumnValues(
                 preview.data?.rows ?? [],
                 selectedField,
@@ -510,6 +480,7 @@ export default function DataSourcePageContent({
                   ? void handleStartReport({ kind: "new" })
                   : setIsReportPickerOpen(true)
               }
+              onMarkColumnsSafe={markColumnsSafe}
               onClearCache={clearCache}
               onDelete={handleDeleteTable}
             />
@@ -593,6 +564,84 @@ function useClearTableCache(
           toast.error("Failed to clear cached data");
         }
       },
+    });
+}
+
+const LISTED_COLUMN_LIMIT = 12;
+
+function listColumnNames(fields: Field[]): string {
+  const names = fields.slice(0, LISTED_COLUMN_LIMIT).map((field) => field.name);
+  const more = fields.length - names.length;
+  return more > 0 ? `${names.join(", ")} and ${more} more` : names.join(", ");
+}
+
+/**
+ * Marks a table's unclassified columns Safe after confirmation, or `undefined`
+ * when there are none to mark. Columns marked Sensitive are never touched, and
+ * likely sensitive ones, and those with no values to check, are left for a
+ * decision of their own.
+ */
+function useMarkColumnsSafe(
+  table: DataTable | null,
+  /** Its rows' values are checked. */
+  preview: ReturnType<typeof useDataFrameData>,
+): (() => void) | undefined {
+  const { confirm } = useConfirmDialogStore();
+  const commitBatch = useMutation(api.app.commitBatch);
+  if (!table) return undefined;
+  const undecided = table.fields.filter(
+    (field) => getFieldSensitivity(field) === "unclassified",
+  );
+  const rows = preview.isLoading ? [] : (preview.data?.rows ?? []);
+  const checked = undecided.map((field) => ({
+    field,
+    ...columnWarnings(
+      field,
+      sampleColumnValues(rows, field, PREVIEW_ROW_LIMIT),
+    ),
+  }));
+  const fieldsOf = (group: typeof checked) => group.map(({ field }) => field);
+  const likely = fieldsOf(checked.filter((c) => c.likelySensitive.length > 0));
+  const unsampled = fieldsOf(
+    checked.filter((c) => c.unsampled && !likely.includes(c.field)),
+  );
+  const toMark = undecided.filter(
+    (field) => !likely.includes(field) && !unsampled.includes(field),
+  );
+  if (toMark.length === 0) return undefined;
+
+  const markSafe = async () => {
+    try {
+      const marked = await classifyUndecidedColumns(
+        commitBatch,
+        table.id,
+        toMark.map((field) => ({
+          fieldId: field.id,
+          updates: buildSensitivityUpdate("cleared"),
+        })),
+      );
+      if (marked > 0) toast.success(`Marked ${countColumns(marked)} safe`);
+      else toast.info(`${table.name} changed, so no columns were marked`);
+    } catch {
+      toast.error("Failed to mark every column safe. Try again.");
+    }
+  };
+
+  return () =>
+    confirm({
+      title: `Mark ${countColumns(toMark.length)} safe`,
+      description: [
+        `Agents will be able to read the values in ${listColumnNames(toMark)}.`,
+        likely.length > 0 &&
+          `Likely sensitive, so left unclassified: ${listColumnNames(likely)}.`,
+        unsampled.length > 0 &&
+          `No values to check, so left unclassified: ${listColumnNames(unsampled)}.`,
+        "Columns marked Sensitive stay as they are.",
+      ]
+        .filter(Boolean)
+        .join(" "),
+      confirmLabel: "Mark safe",
+      onConfirm: markSafe,
     });
 }
 
@@ -732,6 +781,31 @@ function NoTableCentre({
   );
 }
 
+/** Tells the person looking at a table that an agent waits on its columns. */
+function ColumnReviewNotice({ tableId }: { tableId: string }) {
+  const waiting = useWaitingColumnReviews()?.find(
+    (entry) => entry.tableId === tableId,
+  );
+  const review = useColumnReviewDialog((state) => state.review);
+  if (!waiting) return null;
+  return (
+    <div
+      role="status"
+      className="mb-2 flex shrink-0 items-center gap-2 rounded-[var(--inner-radius)] bg-neutral-bg-subtle py-1.5 pr-1.5 pl-3 text-sm"
+    >
+      <ShieldIcon
+        aria-hidden
+        className="size-4 shrink-0 text-neutral-fg-subtle"
+      />
+      <span className="min-w-0 flex-1">
+        An agent asks to read {countColumns(waiting.fields.length)} of this
+        table.
+      </span>
+      <Button size="sm" label="Review" onClick={() => review(tableId)} />
+    </div>
+  );
+}
+
 /** Above the grid: find a column, the table's size, and grid or list. */
 function TableToolbar({
   columnQuery,
@@ -795,6 +869,7 @@ function TableActions({
   onSignInExpired,
   isStartingReport,
   onStartReport,
+  onMarkColumnsSafe,
   onClearCache,
   onDelete,
 }: {
@@ -804,6 +879,8 @@ function TableActions({
   onSignInExpired?: () => void;
   isStartingReport: boolean;
   onStartReport: () => void;
+  /** Offered only while the table has unclassified columns to mark. */
+  onMarkColumnsSafe?: () => void;
   /** Offered only for a remote table with fetched rows to clear. */
   onClearCache?: () => void;
   onDelete: () => void;
@@ -840,6 +917,12 @@ function TableActions({
           }
         />
         <DropdownMenuContent align="end">
+          {onMarkColumnsSafe && (
+            <DropdownMenuItem onClick={onMarkColumnsSafe}>
+              <ShieldIcon className="mr-2 h-4 w-4" />
+              Mark unclassified columns safe
+            </DropdownMenuItem>
+          )}
           {onClearCache && (
             <DropdownMenuItem onClick={onClearCache}>
               <ResetIcon className="mr-2 h-4 w-4" />
@@ -1023,19 +1106,34 @@ function SourceNameInput({
   );
 }
 
+function profileStatusOf(profile: {
+  isFetching: boolean;
+  isError: boolean;
+}): ColumnInspectorProps["profileStatus"] {
+  if (profile.isFetching) return "loading";
+  return profile.isError ? "error" : "idle";
+}
+
 /** The column inspector, saving its edits to the column's field. */
 function FieldInspectorPane({
   tableId,
   field,
-  analysis,
+  dataFrameId,
   sampleValues,
 }: {
   tableId: UUID;
   field: Field;
-  analysis?: ColumnAnalysis;
+  dataFrameId?: UUID;
   sampleValues: string[];
 }) {
   const commitBatch = useMutation(api.app.commitBatch);
+  // A frame's rows never change, and one request covers every column, so
+  // moving between columns asks nothing more.
+  const profile = useHostQuery("profileDataFrame", {
+    args: { dataFrameId: dataFrameId ?? "" },
+    skip: !dataFrameId,
+    immutable: true,
+  });
   const updateField = async (updates: Partial<Field>) => {
     try {
       await commitBatch({
@@ -1052,7 +1150,11 @@ function FieldInspectorPane({
   return (
     <ColumnInspector
       field={field}
-      analysis={analysis}
+      analysis={profile.data?.columns.find(
+        (column) => column.fieldId === field.id,
+      )}
+      profileStatus={profileStatusOf(profile)}
+      onRetryProfile={profile.refetch}
       sampleValues={sampleValues}
       onRename={async (name) => {
         const saved = await updateField({ name });

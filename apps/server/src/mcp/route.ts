@@ -30,6 +30,8 @@ export interface McpRequestContext {
   draftId?: string;
   /** Web address of a DashFrame page; absent without a web app. */
   appUrl?: (route: string) => string | undefined;
+  /** What the client called itself when it connected; a stateless call cannot know. */
+  agent?: string;
 }
 
 /** The MCP Apps views, each self-contained HTML without network access. */
@@ -70,6 +72,8 @@ interface McpRouteOptions {
   statefulSessionTtlMs?: number;
   now?: () => number;
   appUrl?: McpRequestContext["appUrl"];
+  /** Told the client's own name each time one completes `initialize`. */
+  onClientConnected?: (name: string) => void;
   resolveContext(request: Request): Promise<Record<string, unknown>>;
 }
 
@@ -314,6 +318,15 @@ function createServer(tools: McpTool[]): Server {
   return server;
 }
 
+/** What a connecting client calls itself; untrusted, so bounded. */
+function clientName(body: unknown): string | undefined {
+  if (!isInitializeRequest(body)) return undefined;
+  const { title, name } = body.params.clientInfo;
+  // The bridge Claude Desktop uses appends itself; people know the app's name.
+  const own = (title || name).replace(/ \(via mcp-remote [^)]*\)$/, "");
+  return (own === "claude-ai" ? "Claude Desktop" : own).slice(0, 80);
+}
+
 /** In-process Streamable HTTP route; all auth remains in the server resolver. */
 export function createMcpRoute(opts: McpRouteOptions) {
   const mode = opts.mode ?? "stateful";
@@ -351,6 +364,12 @@ export function createMcpRoute(opts: McpRouteOptions) {
       ? handleStateful(c, context.principal, key)
       : handleStateless(c, context.principal);
   };
+
+  function reportClient(body: unknown, response: Response): Response {
+    const name = response.ok ? clientName(body) : undefined;
+    if (name) opts.onClientConnected?.(name);
+    return response;
+  }
 
   async function handleStateless(
     c: Context,
@@ -396,7 +415,10 @@ export function createMcpRoute(opts: McpRouteOptions) {
     );
     try {
       await server.connect(transport);
-      return await transport.handleRequest(c.req.raw, { parsedBody });
+      return reportClient(
+        parsedBody,
+        await transport.handleRequest(c.req.raw, { parsedBody }),
+      );
     } finally {
       await server.close();
     }
@@ -453,10 +475,17 @@ export function createMcpRoute(opts: McpRouteOptions) {
           }
           await closeSession(eligible[0]);
         }
-        const opened = await openSession(principal, key);
+        const opened = await openSession(
+          principal,
+          key,
+          clientName(parsedBody),
+        );
         // Keep admission reserved through handleRequest: the transport inserts
         // into `sessions` only from onsessioninitialized during this call.
-        return opened.transport.handleRequest(c.req.raw, { parsedBody });
+        return reportClient(
+          parsedBody,
+          await opened.transport.handleRequest(c.req.raw, { parsedBody }),
+        );
       });
     } else {
       return jsonRpcError(
@@ -471,8 +500,13 @@ export function createMcpRoute(opts: McpRouteOptions) {
   async function openSession(
     principal: unknown,
     key: string,
+    agent: string | undefined,
   ): Promise<ActiveMcpSession> {
-    const context: McpRequestContext = { principal, appUrl: opts.appUrl };
+    const context: McpRequestContext = {
+      principal,
+      appUrl: opts.appUrl,
+      ...(agent ? { agent } : {}),
+    };
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: () => crypto.randomUUID(),
       enableJsonResponse: true,

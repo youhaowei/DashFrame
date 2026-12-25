@@ -408,6 +408,7 @@ describe("MCP route", () => {
       dataFrameId,
       offset: 0,
       limit: 10,
+      audience: "agent",
     });
 
     await expect(
@@ -551,6 +552,8 @@ describe("MCP route", () => {
         "propose_chart",
         "add_to_dashboard",
         "propose_dashboard",
+        "propose_insight_change",
+        "propose_chart_change",
         "read_neighborhood",
         "read_graph",
         "find_nodes",
@@ -566,6 +569,7 @@ describe("MCP route", () => {
         "list_drafts",
         "read_draft",
         "revise_draft",
+        "request_column_review",
         "draft_batch",
       ]);
       const renderTool = listed.tools.find(
@@ -1012,10 +1016,14 @@ describe("MCP route", () => {
     );
     await start("stateless", {
       dataHandler: async (name, input) => {
+        // The registry strips the audience before these run.
+        const { audience: _audience, ...args } = input as {
+          audience?: unknown;
+        };
         if (name === "fetchData")
-          return fetchData(hostCtx, input as Parameters<typeof fetchData>[1]);
+          return fetchData(hostCtx, args as Parameters<typeof fetchData>[1]);
         if (name === "runInsight")
-          return runInsight(hostCtx, input as Parameters<typeof runInsight>[1]);
+          return runInsight(hostCtx, args as Parameters<typeof runInsight>[1]);
         return {
           status: "failed",
           code: "FRAME_NOT_FOUND",
@@ -1693,6 +1701,10 @@ describe("MCP route", () => {
       const second = await writeDashboard(client, "Stateful second");
       const draftId = (first.structuredContent as { draftId: string }).draftId;
       expect(second.structuredContent).toMatchObject({ draftId });
+      // The draft keeps the name the client gave when it connected.
+      expect(
+        await native.run((ctx) => ctx.db.query("drafts").collect()),
+      ).toMatchObject([{ draftId, agent: "dashframe-mcp-test" }]);
 
       const read = await client.callTool({
         name: "find_nodes",

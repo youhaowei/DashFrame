@@ -256,7 +256,6 @@ export async function createHostedServerSurface(options: {
             getServerEndpoint: () => publicOrigin,
             accessConnectionInfo: {
               endpoint: `${publicOrigin}/workspaces/${encodeURIComponent(workspaceId)}/mcp`,
-              transport: "mcp",
               authentication: "Bearer",
             },
             connectorSetup,

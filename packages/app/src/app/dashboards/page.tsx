@@ -1,8 +1,4 @@
-import {
-  useMutation,
-  useQueries,
-  useQuery_experimental as useQuery,
-} from "convex/react";
+import { useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
 import { queryStatus } from "@/data/query-status";
 import { useArtifactList } from "@/data/artifact-lists";
@@ -18,9 +14,9 @@ import {
   resolveReportContents,
 } from "@/lib/reports/report-contents";
 import {
-  pendingDraftsByReport,
-  type PendingReportDraft,
-} from "@/lib/reports/report-attention";
+  pendingDraftLabel,
+  usePendingReportDrafts,
+} from "@/lib/reports/use-pending-report-drafts";
 import {
   ArtifactCard,
   ArtifactCollection,
@@ -39,6 +35,7 @@ import {
 import { ReportMiniature } from "@/components/artifacts/ReportMiniature";
 import {
   useWelcomeSession,
+  type WelcomeSession,
   WorkspaceWelcome,
 } from "./_components/WorkspaceWelcome";
 import { RoutedCardActionMenuTrigger } from "@/components/RoutedCardActionMenuTrigger";
@@ -106,64 +103,6 @@ const SORT_LABELS: Record<ReportSort, string> = {
 
 function touchedAt(row: { createdAt: number; updatedAt?: number }) {
   return Math.max(row.createdAt, row.updatedAt ?? 0);
-}
-
-/**
- * The reports each pending draft would change, read from the drafts' command
- * logs and traced through the charts and questions each report depends on.
- * Reports whether any query needed for that mapping failed so the page can
- * flag incomplete attention status without blocking browsing.
- */
-function usePendingReportDrafts(
-  dashboards: readonly Dashboard[],
-  visualizations: readonly Visualization[],
-) {
-  const insightsQuery = queryStatus(
-    useArtifactList({ query: api.app.listInsights, args: {} }),
-  );
-  const draftsQuery = queryStatus(
-    useQuery({ query: api.app.listDrafts, args: {} }),
-  );
-  const insights = insightsQuery.data;
-  const drafts = draftsQuery.data;
-  // One stable request per set of drafts: `useQueries` resubscribes whenever
-  // it is handed a new request object.
-  const draftIdsKey = (drafts ?? []).map((draft) => draft.draftId).join(",");
-  const requests = useMemo(
-    () =>
-      Object.fromEntries(
-        (draftIdsKey ? draftIdsKey.split(",") : []).map((draftId) => [
-          draftId,
-          { query: api.app.getDraftLog, args: { draftId } },
-        ]),
-      ),
-    [draftIdsKey],
-  );
-  const logs = useQueries(requests);
-  const draftLogFailed = Object.values(logs).some(
-    (entry) => entry instanceof Error,
-  );
-  const pendingDrafts = useMemo(() => {
-    const loaded = (drafts ?? []).flatMap((draft) => {
-      const commands = logs[draft.draftId];
-      return Array.isArray(commands)
-        ? [{ draftId: draft.draftId, commands }]
-        : [];
-    });
-    return pendingDraftsByReport(
-      { reports: dashboards, visualizations, insights: insights ?? [] },
-      loaded,
-    );
-  }, [dashboards, visualizations, insights, drafts, logs]);
-
-  return {
-    pendingDrafts,
-    unavailable: insightsQuery.isError || draftsQuery.isError || draftLogFailed,
-  };
-}
-
-function pendingDraftLabel(draft: PendingReportDraft) {
-  return `Draft · ${draft.changes} change${draft.changes === 1 ? "" : "s"} to review`;
 }
 
 /** "1 chart can't load": a report's actionable failure, worded once. */
@@ -274,11 +213,13 @@ function ReportsStart({
   visualizations,
   isCreating,
   onCreate,
+  welcome,
 }: {
   dashboards: readonly Dashboard[];
   visualizations: readonly Visualization[];
   isCreating: boolean;
   onCreate: CreateReport;
+  welcome: WelcomeSession;
 }) {
   const {
     isLoading,
@@ -288,12 +229,6 @@ function ReportsStart({
     questionsLoadError,
     tablesLoadError,
   } = useUnplacedRecentQuestions(dashboards, visualizations);
-  const welcome = useWelcomeSession({
-    isCreating,
-    // With nothing to place yet, the first report opens on the chart picker,
-    // which can also connect data.
-    onCreateBlank: () => onCreate(UNTITLED_REPORT, { openChartPicker: true }),
-  });
 
   // The welcome's own import creates Local Files before its table, so the
   // project stops looking new mid-import; the welcome stays until that import
@@ -558,6 +493,14 @@ export default function DashboardsPage() {
     return true;
   };
 
+  const welcome = useWelcomeSession({
+    isCreating,
+    // With nothing to place yet, the first report opens on the chart picker,
+    // which can also connect data.
+    onCreateBlank: () =>
+      createReport(UNTITLED_REPORT, { openChartPicker: true }),
+  });
+
   const openNaming = (next: NonNullable<typeof naming>) => {
     setNewDashboardName(next.kind === "rename" ? next.report.name : "");
     setNaming(next);
@@ -819,6 +762,7 @@ export default function DashboardsPage() {
             visualizations={visualizations}
             isCreating={isCreating}
             onCreate={createReport}
+            welcome={welcome}
           />
         }
       >

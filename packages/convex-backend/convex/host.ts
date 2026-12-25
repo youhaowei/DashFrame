@@ -1,4 +1,9 @@
 import {
+  columnReviewArgs,
+  columnReviewResult,
+  requestColumnReview as requestReview,
+} from "./columnReviews";
+import {
   ga4Repair,
   legacyGa4Source,
   repairedGa4Table,
@@ -566,6 +571,12 @@ export const getDataSource = internalQuery({
     return row ? (rowValue(row) as unknown as DataSourceRow) : null;
   },
 });
+export const requestColumnReview = internalMutation({
+  args: { ...workspace, ...columnReviewArgs },
+  returns: columnReviewResult,
+  handler: async (ctx, { workspaceId, ...input }) =>
+    requestReview(ctx, workspaceId, input),
+});
 export const getDataTable = internalQuery({
   args: { ...workspace, id: v.string() },
   returns: typed<DataTableRow | null>(v.union(object, v.null())),
@@ -1020,6 +1031,7 @@ export const publishMaterialization = internalMutation({
         analysis: {
           schema: result.schema,
           definitionFingerprint: value.definitionFingerprint,
+          ...(result.lineage ? { lineage: result.lineage } : {}),
           provenance: value.provenance,
           fetchedAt,
           ...(target.kind === "saved" ? { currentInsightResult: true } : {}),
@@ -1474,6 +1486,52 @@ export const clearAllData = internalMutation({
       async (rows) => {
         for (const row of rows) await ctx.db.delete(row._id);
       },
+    );
+    await step(
+      (limit) =>
+        ctx.db
+          .query("columnReviews")
+          .withIndex("by_workspaceId", (q) => q.eq("workspaceId", workspaceId))
+          .take(limit),
+      async (rows) => {
+        for (const row of rows) await ctx.db.delete(row._id);
+      },
+    );
+    // The history of what is gone goes too. It holds no frame or secret.
+    const forget = async (
+      rows: Doc<
+        "publications" | "publicationChanges" | "publicationDashboards"
+      >[],
+    ) => {
+      for (const row of rows) await ctx.db.delete(row._id);
+    };
+    await step(
+      (limit) =>
+        ctx.db
+          .query("publications")
+          .withIndex("by_workspaceId", (q) => q.eq("workspaceId", workspaceId))
+          .take(limit),
+      forget,
+    );
+    await step(
+      (limit) =>
+        ctx.db
+          .query("publicationChanges")
+          .withIndex("by_workspaceId_and_publicationId", (q) =>
+            q.eq("workspaceId", workspaceId),
+          )
+          .take(limit),
+      forget,
+    );
+    await step(
+      (limit) =>
+        ctx.db
+          .query("publicationDashboards")
+          .withIndex("by_workspaceId_and_dashboardId", (q) =>
+            q.eq("workspaceId", workspaceId),
+          )
+          .take(limit),
+      forget,
     );
     if (complete) {
       await endBulkRun(ctx, workspaceId, "clearAllData", runId);

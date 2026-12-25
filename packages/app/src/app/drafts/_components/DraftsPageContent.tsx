@@ -1,3 +1,4 @@
+import { ConnectAgentButton } from "@/components/connect-agent/ConnectAgentDialog";
 import { AppLayout } from "@/components/layouts/AppLayout";
 import { useAppBreadcrumbs } from "@/components/shell/app-breadcrumbs";
 import { useTopBarTabs } from "@/components/shell/topbar-tabs";
@@ -11,8 +12,8 @@ import {
   WorkbenchPaneToggle,
   useWorkbenchPanes,
 } from "@/components/workbench/Workbench";
+import { PublishHistorySheet } from "@/components/publish-history/PublishHistorySheet";
 import { queryStatus } from "@/data/query-status";
-import { useArtifactList } from "@/data/artifact-lists";
 import type { PreviewDiff } from "@dashframe/types";
 import { getConvexClient } from "@/data/runtime";
 import { api } from "@dashframe/convex-backend/api";
@@ -32,6 +33,7 @@ import {
   MoreIcon,
 } from "@wystack/ui-react/icons";
 import { useQuery_experimental as useQuery, useMutation } from "convex/react";
+import { HistoryIcon } from "lucide-react";
 import {
   useEffect,
   useLayoutEffect,
@@ -42,8 +44,11 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { ChangeInspector } from "./ChangeInspector";
+import { DraftConflicts, type ConflictChoice } from "./DraftConflicts";
+import { ChangeResult, hasResult } from "./ChangeResult";
 import { DiscardDraftDialog, type DraftSteps } from "./DiscardDraftDialog";
 import { useClosedDraftTabs } from "./closed-draft-tabs";
+import { artifactNames, useDraftArtifacts } from "./draft-artifacts";
 import { DraftChangeList } from "./DraftChangeList";
 import { DraftConfigPane } from "./DraftConfigPane";
 import { OpenChartButton } from "./OpenChartButton";
@@ -181,6 +186,7 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
   const publish = useMutation(api.app.publishDraft);
   const discard = useMutation(api.app.discardDraft);
   const revise = useMutation(api.app.reviseDraft);
+  const resolveConflicts = useMutation(api.app.resolveDraftConflicts);
   const [busy, setBusy] = useState<"publish" | "discard" | "revise" | null>(
     null,
   );
@@ -190,6 +196,7 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
   const lifecycleInFlight = useRef(false);
   // The draft the open Discard dialog asks about, as the reviewer saw it.
   const [discarding, setDiscarding] = useState<DiscardSnapshot | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   // Selections and errors belong to the draft they were made on.
   const [selection, setSelection] = useState({ draftId: "", key: "" });
   const [reviewError, setReviewError] = useState({
@@ -198,15 +205,8 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
   });
 
   const changes = review ? draftChanges(review) : [];
-  const { data: savedVisualizations } = queryStatus(
-    useArtifactList({ query: api.app.listVisualizations, args: {} }),
-  );
-  // A tile's chart may be one this draft creates, so the draft's own charts
-  // are named first, then the saved ones.
-  const visualizationName = (id: string): string | undefined =>
-    (review?.diff as PreviewDiff | undefined)?.directNodes.find(
-      (node) => node.kind === "visualization" && node.nodeId === id,
-    )?.name || savedVisualizations?.find((viz) => viz.id === id)?.name;
+  const artifacts = useDraftArtifacts(review?.draftId ?? null);
+  const names = artifactNames(artifacts);
   const selectedChange =
     selection.draftId === selectedDraft?.draftId
       ? (changes.find((change) => change.key === selection.key) ?? null)
@@ -262,15 +262,20 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
     setRightOpen(true);
   };
 
-  const runRevision = async (op: RevisionOp): Promise<boolean> => {
+  /** Changes the draft as reviewed, and says so when the server refuses. */
+  const changeDraft = async (
+    change: (reviewed: {
+      draftId: string;
+      expectedLogSignature: string;
+    }) => Promise<unknown>,
+  ): Promise<boolean> => {
     if (!review) return false;
     setBusy("revise");
     setReviewError({ draftId: review.draftId, message: "" });
     try {
-      await revise({
+      await change({
         draftId: review.draftId,
         expectedLogSignature: review.logSignature,
-        ops: [op],
       });
       return true;
     } catch (error) {
@@ -283,6 +288,11 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
       setBusy(null);
     }
   };
+
+  const runRevision = (op: RevisionOp) =>
+    changeDraft((reviewed) => revise({ ...reviewed, ops: [op] }));
+  const applyChoices = (choices: ConflictChoice[]) =>
+    void changeDraft((reviewed) => resolveConflicts({ ...reviewed, choices }));
 
   /**
    * After a publish or discard: remember the draft as finished and open the
@@ -370,6 +380,10 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
     />
   );
 
+  const historySheet = (
+    <PublishHistorySheet open={historyOpen} onOpenChange={setHistoryOpen} />
+  );
+
   if (isLoadingDrafts || isDraftsError || !selectedDraft) {
     return (
       <AppLayout pageHeader={null} childrenClassName="overflow-hidden">
@@ -379,10 +393,12 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
               status={draftsStatusOf(isLoadingDrafts, isDraftsError)}
               waiting={drafts.length}
               onReopenAll={reopenAll}
+              onShowHistory={() => setHistoryOpen(true)}
             />
           </div>
         </Workbench>
         {discardDialog}
+        {historySheet}
       </AppLayout>
     );
   }
@@ -393,9 +409,30 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
       changes={changes}
       selectedKey={selectedChange?.key ?? null}
       onSelect={selectChange}
+      names={names}
       reviewError={shownReviewError}
       onRetry={() => globalThis.location.reload()}
       busy={busy !== null}
+      notice={
+        review.conflicts.length > 0 && (
+          <DraftConflicts
+            key={review.draftId}
+            review={review}
+            names={names}
+            busy={busy !== null}
+            onResolve={applyChoices}
+          />
+        )
+      }
+      renderResult={(change) =>
+        change.type === "node" && hasResult(change) ? (
+          <ChangeResult
+            change={change}
+            diff={review.diff as PreviewDiff}
+            artifacts={artifacts}
+          />
+        ) : null
+      }
       onBindValue={(commandIndex, jsonPath, value) =>
         runRevision({ type: "bindOperand", commandIndex, jsonPath, value })
       }
@@ -424,7 +461,7 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
               onRemoveStep={(commandIndex) =>
                 runRevision({ type: "removeCommand", commandIndex })
               }
-              names={{ visualization: visualizationName }}
+              names={names}
               openAction={
                 selectedChange.type === "node" &&
                 selectedChange.node.kind === "visualization" ? (
@@ -489,6 +526,10 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
               }
             />
             <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={() => setHistoryOpen(true)}>
+                <HistoryIcon className="mr-2 h-4 w-4" />
+                Publish history
+              </DropdownMenuItem>
               <DropdownMenuItem
                 disabled={busy !== null || !discardTarget}
                 onClick={handleDiscard}
@@ -519,6 +560,7 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
         </div>
       </Workbench>
       {discardDialog}
+      {historySheet}
     </AppLayout>
   );
 }
@@ -580,10 +622,12 @@ function NoOpenDraft({
   status,
   waiting,
   onReopenAll,
+  onShowHistory,
 }: {
   status: DraftsStatus;
   waiting: number;
   onReopenAll: () => void;
+  onShowHistory: () => void;
 }) {
   if (status === "loading") return <CentreLoading label="Loading drafts…" />;
   if (status === "error")
@@ -609,6 +653,16 @@ function NoOpenDraft({
     <CentreMessage
       title="No changes waiting for review"
       line="When an agent proposes changes to your project, they wait here until you publish them."
+      action={
+        <div className="flex flex-wrap justify-center gap-2">
+          <ConnectAgentButton />
+          <Button
+            variant="outline"
+            label="Publish history"
+            onClick={onShowHistory}
+          />
+        </div>
+      }
     />
   );
 }

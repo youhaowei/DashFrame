@@ -24,13 +24,13 @@ export function executableFieldReferences(
   );
 }
 
-export function insightOutputFields(
+/** Every field an Insight can select: its source's, and its joins'. */
+export function insightAvailableFields(
   insight: Insight,
   tables: readonly DataTable[],
   insights: readonly Insight[],
   seen = new Set<string>(),
 ): Field[] {
-  if (seen.has(insight.id)) return [];
   const nextSeen = new Set(seen).add(insight.id);
   const upstream =
     insight.source.sourceType === "insight"
@@ -56,12 +56,23 @@ export function insightOutputFields(
     dataFrameId: insight.source.sourceId,
     createdAt: insight.createdAt,
   };
-  const joinedFields =
+  return (
     buildInsightAvailableFields(
       syntheticBase,
       new Map(tables.map((table) => [table.id, table])),
       insight,
-    ) ?? [];
+    ) ?? []
+  );
+}
+
+export function insightOutputFields(
+  insight: Insight,
+  tables: readonly DataTable[],
+  insights: readonly Insight[],
+  seen = new Set<string>(),
+): Field[] {
+  if (seen.has(insight.id)) return [];
+  const joinedFields = insightAvailableFields(insight, tables, insights, seen);
   const selected = insight.selectedFields ?? [];
   const metrics = insight.metrics ?? [];
   return [

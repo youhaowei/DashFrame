@@ -65,19 +65,36 @@ const columns = [
 ];
 const row = { [x]: "EU", [y]: 3, [color]: "Pro" };
 
-it("says a column is withheld instead of drawing the chart without it", async () => {
-  const { run } = showChart({
-    schema: columns.slice(0, 2),
-    rows: [{ [x]: "EU", [y]: 3 }],
-    withheld: "Plan is hidden from agents.",
-  });
-  const { structuredContent } = await run({ visualizationId: CHART });
-  expect(structuredContent).toMatchObject({
-    status: "unavailable",
-    message: "Plan is hidden from agents.",
-  });
-  expect(structuredContent).not.toHaveProperty("rows");
-});
+it.each([
+  {
+    held: "in the rows",
+    page: {
+      schema: [...columns.slice(0, 2), { ...columns[2], restricted: true }],
+      rows: [{ [x]: "EU", [y]: 3 }],
+      withheld: "Plan is hidden from agents.",
+    },
+  },
+  {
+    held: "by computing the result without it",
+    page: { schema: columns.slice(0, 2), rows: [{ [x]: "EU", [y]: 3 }] },
+    fetchData: {
+      ...answers.fetchData,
+      leftOut: true,
+      withheld: "Plan is hidden from agents.",
+    },
+  },
+])(
+  "won't draw a chart whose column is held $held",
+  async ({ page, fetchData = answers.fetchData }) => {
+    const { run } = showChart(page, { fetchData });
+    const { structuredContent } = await run({ visualizationId: CHART });
+    expect(structuredContent).toMatchObject({
+      status: "unavailable",
+      message: "Plan is hidden from agents.",
+    });
+    expect(structuredContent).not.toHaveProperty("rows");
+  },
+);
 
 it("waits for a busy host, and sends only the columns the chart draws", async () => {
   vi.useFakeTimers();

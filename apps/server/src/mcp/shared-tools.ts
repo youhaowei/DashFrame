@@ -54,7 +54,7 @@ export function createSharedMcpTools(options: {
     queryRows: async (dataFrameId, page) =>
       (await app.execute(
         "queryDataFrame",
-        { dataFrameId, ...page },
+        { dataFrameId, ...page, audience: "agent" },
         principal,
       )) as RowPage,
     stageDraft: options.stageDraft,

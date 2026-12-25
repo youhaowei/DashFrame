@@ -32,21 +32,17 @@ vi.mock("convex/react", () => ({
 }));
 
 vi.mock("@tanstack/react-router", () => ({
-  useNavigate: () => vi.fn(),
-  useRouter: () => ({ buildLocation: vi.fn() }),
   useRouterState: () => "/",
 }));
 
-vi.mock("./highlight", () => ({
-  useWebMCPHighlightController: () => ({ highlight: vi.fn() }),
-}));
+vi.mock("./use-page-actions", () => ({ useWebMCPPageActions: () => ({}) }));
 
 vi.mock("./webmcp", () => ({ useWebMCPTools: vi.fn() }));
 
 import { WebMCPProvider } from "./WebMCPProvider";
 
 describe("WebMCPProvider", () => {
-  it("binds the tool mutation surface to draftBatch", () => {
+  it("reaches only the mutations that write an agent's own drafts", () => {
     mutationReferences.length = 0;
     render(
       <WebMCPProvider>
@@ -55,6 +51,9 @@ describe("WebMCPProvider", () => {
     );
     expect(
       mutationReferences.map((reference) => getFunctionName(reference)),
-    ).toEqual([getFunctionName(api.app.draftBatch)]);
+    ).toEqual([
+      getFunctionName(api.app.draftBatch),
+      getFunctionName(api.app.amendDraft),
+    ]);
   });
 });
