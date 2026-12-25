@@ -1,0 +1,70 @@
+/**
+ * How a command finds the server on this computer. `serve` picks a free port by
+ * default, so it records its address, never its token, in the data directory.
+ */
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
+interface Endpoint {
+  url: string;
+  pid: number;
+}
+
+const endpointFile = (dataDir: string) => path.join(dataDir, "server.json");
+
+// A server that was killed leaves its record; its port may now be another
+// program's, which must not receive a token.
+function isRunning({ pid }: Endpoint) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Running servers, newest first: each project can have its own. */
+function readEndpoints(dataDir: string): Endpoint[] {
+  try {
+    const value: unknown = JSON.parse(
+      readFileSync(endpointFile(dataDir), "utf8"),
+    );
+    if (!Array.isArray(value)) return [];
+    return (value as (Partial<Endpoint> | null)[]).filter(
+      (entry): entry is Endpoint =>
+        typeof entry?.url === "string" &&
+        typeof entry.pid === "number" &&
+        isRunning(entry as Endpoint),
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writeEndpoints(dataDir: string, endpoints: Endpoint[]) {
+  writeFileSync(endpointFile(dataDir), `${JSON.stringify(endpoints)}\n`, {
+    mode: 0o600,
+  });
+}
+
+export const readEndpoint = (dataDir: string): Endpoint | undefined =>
+  readEndpoints(dataDir)[0];
+
+/** Best effort: a server still works when nothing can find it by itself. */
+export function recordEndpoint(dataDir: string, url: string): () => void {
+  const others = () =>
+    readEndpoints(dataDir).filter(({ pid }) => pid !== process.pid);
+  try {
+    mkdirSync(dataDir, { recursive: true });
+    writeEndpoints(dataDir, [{ url, pid: process.pid }, ...others()]);
+  } catch {
+    console.warn(
+      "[dashframe] could not record the server address; pass --url to commands",
+    );
+  }
+  return () => {
+    const running = others();
+    if (running.length > 0) writeEndpoints(dataDir, running);
+    else rmSync(endpointFile(dataDir), { force: true });
+  };
+}

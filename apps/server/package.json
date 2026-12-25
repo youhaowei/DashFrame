@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "bin": {
-    "dashframe": "src/index.ts"
+    "dashframe": "src/cli.ts"
   },
   "exports": {
     ".": "./src/index.ts",
@@ -39,6 +39,7 @@
     "@dashframe/assistant": "workspace:*",
     "@dashframe/connector-bigquery": "workspace:*",
     "@dashframe/connector-ga4": "workspace:*",
+    "@dashframe/connector-local": "workspace:*",
     "@dashframe/connector-notion": "workspace:*",
     "@dashframe/connector-postgres": "workspace:*",
     "@dashframe/connector-convex": "workspace:*",
@@ -67,7 +68,6 @@
     "zod": "^4.1.12"
   },
   "devDependencies": {
-    "@dashframe/connector-local": "workspace:*",
     "@types/bun": "^1.2.0",
     "esbuild": "^0.28.0",
     "typescript": "5.7.2",

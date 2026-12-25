@@ -72,6 +72,24 @@ const commandNames = new Map<string, string>(
   Object.entries(COMMAND_PATHS).map(([name, path]) => [path, name]),
 );
 
+/** The name agents use for a command, from the path the backend stores. */
+export function commandNameOf(path: string): string {
+  return commandNames.get(path) ?? path;
+}
+
+/** Where a person reviews a draft, when the host has a web address. */
+export const reviewUrlSchema = Type.Optional(
+  Type.String({
+    description: "Give this to the person who will review the draft.",
+  }),
+);
+
+export function reviewLink(context: McpRequestContext, draftId: string) {
+  return context.appOrigin === undefined
+    ? {}
+    : { reviewUrl: `${context.appOrigin}/drafts/${draftId}` };
+}
+
 function checkedArgs(schema: TSchema, args: unknown): Record<string, unknown> {
   const checked = validateToolArgs(schema, args);
   if (!checked.ok) throw new Error(checked.error.message);
@@ -142,6 +160,7 @@ export function createDraftReviewTools(options: {
               openFeedbackCount: Type.Integer({ minimum: 0 }),
               createdAt: Type.String(),
               updatedAt: nullableString,
+              reviewUrl: reviewUrlSchema,
             },
             CLOSED_SCHEMA,
           ),
@@ -171,6 +190,7 @@ export function createDraftReviewTools(options: {
           openFeedbackCount: draft.openFeedbackCount,
           createdAt: draft.createdAt,
           updatedAt: draft.updatedAt,
+          ...reviewLink(context, draft.draftId),
         }));
       const lines = drafts.map(
         (draft) =>
@@ -216,6 +236,7 @@ export function createDraftReviewTools(options: {
           ),
         ),
         feedback: feedbackSchema,
+        reviewUrl: reviewUrlSchema,
       },
       CLOSED_SCHEMA,
     ),
@@ -229,7 +250,7 @@ export function createDraftReviewTools(options: {
         })) as DraftDetail;
       const steps = detail.steps.map((step, index) => ({
         step: index,
-        type: commandNames.get(step.path) ?? step.path,
+        type: commandNameOf(step.path),
         summary: step.summary,
         args: step.args,
       }));
@@ -264,6 +285,7 @@ export function createDraftReviewTools(options: {
           logSignature: detail.logSignature,
           steps,
           feedback: detail.feedback,
+          ...reviewLink(context, detail.draftId),
         },
       };
     },
@@ -347,6 +369,7 @@ export function createDraftReviewTools(options: {
         draftId: Type.String(),
         stepCount: Type.Integer({ minimum: 0 }),
         logSignature: Type.String(),
+        reviewUrl: reviewUrlSchema,
         charts: options.chartsSchema,
       },
       CLOSED_SCHEMA,
@@ -402,6 +425,7 @@ export function createDraftReviewTools(options: {
           draftId: result.draftId,
           stepCount: result.commandCount,
           logSignature: result.logSignature,
+          ...reviewLink(context, result.draftId),
           ...(result.charts.length ? { charts: result.charts } : {}),
         },
       };

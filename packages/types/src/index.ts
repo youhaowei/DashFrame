@@ -86,6 +86,7 @@ export type {
   CreateDataSourceInput,
   DataSource,
 } from "./data-sources";
+export { deterministicDataSourceId } from "./data-source-id";
 
 export type { DataTable, TableDefinition, TableOrigin } from "./data-tables";
 export { tableOrigin } from "./data-tables";
