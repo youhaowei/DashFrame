@@ -19,11 +19,25 @@ function draftIdOf(result: ToolResult): string | undefined {
   return typeof draftId === "string" ? draftId : undefined;
 }
 
+/** A draft's steps in order, or null when it can't answer this call. */
+type ReadSteps = (draftId: string) => Promise<readonly unknown[] | null>;
+
+interface SavedCall {
+  result: ToolResult;
+  draftId?: string;
+  /** The draft as the call left it. */
+  stepCount: number;
+  steps: string;
+}
+
 /**
  * What the drafting tools saved lately, so that a call sent again after its
  * answer was lost returns that answer and not a second draft. Only the server
  * can tell: the agent never saw a draft id, and a proposal generates new
  * artifact ids each time it runs.
+ *
+ * An earlier answer stands only while the draft still begins with the steps the
+ * call left there. Whoever removes or replaces one, the call is new again.
  *
  * Shared by every session of a route, because a dropped connection usually
  * comes back as a new session. Kept in memory: after a restart, a repeated call
@@ -32,15 +46,14 @@ function draftIdOf(result: ToolResult): string | undefined {
 export class RecentProposals {
   private readonly calls = new Map<
     string,
-    { at: number; result: Promise<ToolResult> }
+    { at: number; saved: Promise<SavedCall> }
   >();
 
   constructor(private readonly now: () => number = Date.now) {}
 
-  /** `isOpen` says whether a person still has the draft to review. */
   async run(
     call: { principal: unknown; tool: string; args: unknown },
-    isOpen: (draftId: string) => Promise<boolean>,
+    readSteps: ReadSteps,
     save: () => Promise<ToolResult>,
   ): Promise<ToolResult> {
     for (const [key, { at }] of this.calls)
@@ -49,30 +62,50 @@ export class RecentProposals {
     const earlier = this.calls.get(key);
     if (earlier) {
       // It may still be running: a client can stop waiting before the host does.
-      const result = await earlier.result;
-      const draftId = draftIdOf(result);
-      if (draftId !== undefined && (await isOpen(draftId)))
+      const { result, draftId, stepCount, steps } = await earlier.saved;
+      const now = draftId === undefined ? null : await readSteps(draftId);
+      if (
+        draftId !== undefined &&
+        now &&
+        JSON.stringify(now.slice(0, stepCount), sortedKeys) === steps
+      )
         return repeated(result, draftId);
       // Unless another repeat got here first and is saving it anew.
-      if (this.calls.get(key) !== earlier) return this.run(call, isOpen, save);
+      if (this.calls.get(key) !== earlier)
+        return this.run(call, readSteps, save);
     }
-    const result = save();
-    this.calls.set(key, { at: this.now(), result });
+    const entry = { at: this.now(), saved: saveAndRead(save, readSteps) };
+    this.calls.set(key, entry);
+    const forget = () => {
+      if (this.calls.get(key) === entry) this.calls.delete(key);
+    };
     try {
-      return await result;
+      const { result, draftId } = await entry.saved;
+      if (draftId === undefined) forget();
+      return result;
     } catch (error) {
-      if (this.calls.get(key)?.result === result) this.calls.delete(key);
+      forget();
       throw error;
     }
   }
+}
 
-  /** After a revision, the draft may no longer hold what a call added. */
-  async forget(draftId: string): Promise<void> {
-    for (const [key, { result }] of this.calls) {
-      const saved = await result.then(draftIdOf, () => undefined);
-      if (saved === draftId) this.calls.delete(key);
-    }
-  }
+async function saveAndRead(
+  save: () => Promise<ToolResult>,
+  readSteps: ReadSteps,
+): Promise<SavedCall> {
+  const result = await save();
+  const draftId = draftIdOf(result);
+  // The proposal is saved whatever this read says; without it, the call just
+  // can't be recognized when it comes again.
+  const steps =
+    draftId === undefined ? null : await readSteps(draftId).catch(() => null);
+  return {
+    result,
+    ...(steps ? { draftId } : {}),
+    stepCount: steps?.length ?? 0,
+    steps: JSON.stringify(steps, sortedKeys),
+  };
 }
 
 function repeated(result: ToolResult, draftId: string): ToolResult {

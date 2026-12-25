@@ -75,6 +75,8 @@ it.each<[string, boolean]>([
   ["--token t --port 4000", true],
   ["--token t list-data-sources", false],
   ["--token=t --text list-data-sources", false],
+  ["--project /sales --port 4000", true],
+  ["--project /sales list-data-sources", false],
 ])("routes `dashframe %s` to the server: %s", (line, expected) => {
   expect(isServe(line.split(" "))).toBe(expected);
 });

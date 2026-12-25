@@ -31,6 +31,7 @@ import { REPORT_APP_URI } from "./report-app";
 import {
   commandNameOf,
   createDraftReviewTools,
+  draftSteps,
   draftIntentSchema,
   reviewLink,
   reviewUrlSchema,
@@ -1910,31 +1911,32 @@ export function createMcpTools(
 
   /**
    * Answers a repeated drafting call with what the first one saved. A batch
-   * with an operationId says itself what it repeats.
+   * with an operationId says itself what it repeats, and a revision names the
+   * draft version it changes.
    */
   function once(tool: McpTool): McpTool {
     const { recentProposals } = context;
     if (
       !recentProposals ||
       tool.annotations?.readOnlyHint !== false ||
-      tool.annotations.idempotentHint
+      tool.annotations.idempotentHint ||
+      tool.name === REVISE_DRAFT_TOOL_NAME
     )
       return tool;
     return {
       ...tool,
       async execute(args) {
-        if (tool.name === REVISE_DRAFT_TOOL_NAME) {
-          const result = await tool.execute(args);
-          const draftId = result.structuredContent?.draftId;
-          if (typeof draftId === "string")
-            await recentProposals.forget(draftId);
-          return result;
-        }
-        if (typeof args === "object" && args && "operationId" in args)
-          return tool.execute(args);
+        const named = typeof args === "object" && args ? args : {};
+        if ("operationId" in named) return tool.execute(args);
         const result = await recentProposals.run(
           { principal: context.principal, tool: tool.name, args },
-          (draftId) => isDraftOpen(app, context, draftId),
+          async (draftId) => {
+            // A session that has moved on to another draft means that one now.
+            const current = "draftId" in named ? draftId : context.draftId;
+            if (current !== undefined && current !== draftId) return null;
+            if (!(await isDraftOpen(app, context, draftId))) return null;
+            return draftSteps(app, context.principal, draftId);
+          },
           () => tool.execute(args),
         );
         // The session that comes back continues the draft the lost one opened.

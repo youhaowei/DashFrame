@@ -75,9 +75,26 @@ async function startHost(root: string, mode: McpMode) {
     "/mcp",
     createMcpRoute({ app, mode, resolveContext: async () => ({ principal }) }),
   );
+  /** What the review page does when a person takes a change out. */
+  async function removeFirstStep(draftId: string) {
+    const person = native.withIdentity({
+      subject: "person",
+      issuer: "https://mcp.test",
+      workspaceId: "w",
+      principalKind: "user",
+      userId: "person",
+    });
+    const { logSignature } = await person.query(api.app.getDraft, { draftId });
+    await person.mutation(api.app.reviseDraft, {
+      draftId,
+      expectedLogSignature: logSignature,
+      ops: [{ type: "removeCommand", commandIndex: 0 }],
+    });
+  }
   return {
     app,
     metadata,
+    removeFirstStep,
     /** `drop` loses the answer to a tool call the host already carried out. */
     async connect(drop = false) {
       const client = new Client({ name: "retry-test", version: "1" });
@@ -237,4 +254,37 @@ describe("MCP durable batch retries", () => {
       expect(Object(fresh.structuredContent).draftId).not.toBe(draftId);
     },
   );
+
+  it("saves a repeated proposal anew once its steps or the session's draft changed", async () => {
+    const host = await startHost(root, "stateful");
+    const client = await host.connect();
+    const note = (text: string, draftId?: string) => ({
+      name: "propose_dashboard",
+      arguments: { name: text, items: [], ...(draftId ? { draftId } : {}) },
+    });
+    const draftOf = async (request: ReturnType<typeof note>) =>
+      Object((await client.callTool(request)).structuredContent).draftId;
+    const names = async (draftId: string) =>
+      (await host.stored()).log
+        .filter((entry) => entry.draftId === draftId)
+        .map(({ command }) => Object(command.args).name);
+
+    const first = await draftOf(note("A"));
+    // Later additions leave what the call saved in place.
+    await draftOf(note("B"));
+    expect(await draftOf(note("A"))).toBe(first);
+    expect(await names(first)).toEqual(["A", "B"]);
+
+    await host.removeFirstStep(first);
+    expect(await draftOf(note("A"))).toBe(first);
+    expect(await names(first)).toEqual(["B", "A"]);
+
+    // Another session opened a second draft, and this one moves on to it.
+    const second = Object(
+      (await (await host.connect()).callTool(note("C"))).structuredContent,
+    ).draftId;
+    expect(await draftOf(note("D", second))).toBe(second);
+    expect(await draftOf(note("A"))).toBe(second);
+    expect(await names(second)).toEqual(["C", "D", "A"]);
+  });
 });
