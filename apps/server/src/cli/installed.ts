@@ -22,12 +22,19 @@ export interface InstalledApp {
   functionsDirectory: string;
 }
 
-function showProgress(received: number, total: number | undefined): void {
-  if (!process.stderr.isTTY || !total) return;
-  const percent = Math.floor((received / total) * 100);
-  process.stderr.write(
-    `\r  ${percent}% of ${Math.round(total / 1_000_000)} MB${percent === 100 ? "\n" : ""}`,
-  );
+/** One updating line in a terminal; elsewhere, such as in a log, a line per tenth. */
+function progressReporter() {
+  const inPlace = process.stderr.isTTY;
+  let shown = -1;
+  return (received: number, total: number | undefined): void => {
+    if (!total) return;
+    const percent = Math.floor((received / total) * 100);
+    if (percent < shown + (inPlace ? 1 : 10)) return;
+    shown = percent;
+    const line = `  ${percent}% of ${Math.round(total / 1_000_000)} MB`;
+    const end = inPlace && percent < 100 ? "" : "\n";
+    process.stderr.write(`${inPlace ? "\r" : ""}${line}${end}`);
+  };
 }
 
 /** Downloads the pinned database engine the first time, and after a bad copy. */
@@ -44,7 +51,7 @@ export async function ensureBackend(
     await provisionBackendBinary(undefined, target, {
       fetch: ((url: string, init: { signal: AbortSignal }) =>
         proxiedFetch(url, { ...init, dispatcher })) as unknown as typeof fetch,
-      onProgress: showProgress,
+      onProgress: progressReporter(),
     });
   } catch (error) {
     const { message, cause } = error as Error;

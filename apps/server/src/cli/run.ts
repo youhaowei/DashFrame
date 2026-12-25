@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import {
   flagChoices,
   flagKind,
+  jsonShape,
   kebab,
   parseToolArgs,
   UsageError,
@@ -122,6 +123,10 @@ function flagLine(name: string, schema: JsonSchemaLike, required: boolean) {
     `  --${kebab(name)} <${value}>${required ? "  (required)" : ""}`,
   ];
   if (schema.description) lines.push(`      ${schema.description}`);
+  const shape = jsonShape(
+    flagKind(schema) === "array" ? (schema.items ?? {}) : schema,
+  );
+  if (/[{[]/.test(shape)) lines.push(`      JSON: ${shape}`);
   if (flagKind(schema) === "array")
     lines.push("      Repeat the flag, or give a JSON array.");
   return lines.join("\n");

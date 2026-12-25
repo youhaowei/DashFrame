@@ -38,6 +38,25 @@ export function flagChoices(schema: JsonSchemaLike): string[] {
   );
 }
 
+/** What JSON a flag takes, such as `{"name": string, "limit"?: integer}`. */
+export function jsonShape(schema: JsonSchemaLike): string {
+  if (schema.const !== undefined) return JSON.stringify(schema.const);
+  const options =
+    schema.enum?.map((value) => JSON.stringify(value)) ??
+    schema.anyOf?.map(jsonShape);
+  if (options) return [...new Set(options)].join(" | ");
+  if (schema.type === "array")
+    return `[${schema.items ? jsonShape(schema.items) : "…"}, …]`;
+  if (schema.properties) {
+    const fields = Object.entries(schema.properties).map(
+      ([name, field]) =>
+        `"${name}"${schema.required?.includes(name) ? "" : "?"}: ${jsonShape(field)}`,
+    );
+    return `{${fields.join(", ")}}`;
+  }
+  return [schema.type ?? "any"].flat().join(" | ");
+}
+
 function parseJson(text: string, flag: string): unknown {
   try {
     return JSON.parse(text);
