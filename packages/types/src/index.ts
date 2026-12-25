@@ -204,12 +204,14 @@ export type {
 } from "./column-analysis";
 
 export {
+  HOSTED_FILE_HELPER_TEXT,
+  HOSTED_FILE_SOURCE_LIMIT_MB,
   LOCAL_ARROW_LIMIT_MB,
   LOCAL_FILE_ACCEPT,
   LOCAL_FILE_HELPER_TEXT,
   LOCAL_FILE_SOURCE_LIMIT_MB,
+  MAX_HOSTED_ARROW_BYTES,
   MAX_LOCAL_ARROW_BYTES,
-  MAX_LOCAL_SOURCE_BYTES,
   localArrowSizeIsAllowed,
 } from "./local-file-limits";
 

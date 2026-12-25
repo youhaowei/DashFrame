@@ -12,6 +12,8 @@ import type {
   ConnectorFormField,
 } from "@dashframe/types";
 import {
+  HOSTED_FILE_HELPER_TEXT,
+  HOSTED_FILE_SOURCE_LIMIT_MB,
   LOCAL_FILE_ACCEPT,
   LOCAL_FILE_HELPER_TEXT,
   LOCAL_FILE_SOURCE_LIMIT_MB,
@@ -74,6 +76,12 @@ export const LOCAL_CATALOG_ENTRY: ConnectorCatalogEntry = Object.freeze({
   accept: LOCAL_FILE_ACCEPT,
   maxSizeMB: LOCAL_FILE_SOURCE_LIMIT_MB,
   helperText: LOCAL_FILE_HELPER_TEXT,
+});
+
+const HOSTED_LOCAL_CATALOG_ENTRY: ConnectorCatalogEntry = Object.freeze({
+  ...LOCAL_CATALOG_ENTRY,
+  maxSizeMB: HOSTED_FILE_SOURCE_LIMIT_MB,
+  helperText: HOSTED_FILE_HELPER_TEXT,
 });
 
 /**
@@ -145,12 +153,20 @@ function oauthUnavailableReason(
 /**
  * The catalog as this server can serve it: OAuth connectors carry an
  * `unavailableReason` when the host cannot start setup, because it has no
- * OAuth client or cannot name the callback Google would return to.
+ * OAuth client or cannot name the callback Google would return to. A shared
+ * host takes smaller files.
  */
 export async function getConnectorCatalog(
-  ctx: Pick<HostContext, "googleOAuth" | "getServerEndpoint">,
+  ctx: Pick<
+    HostContext,
+    "googleOAuth" | "getServerEndpoint" | "workspaceOwnerId"
+  >,
 ) {
-  const entries = getConnectorCatalogEntries();
+  const entries = getConnectorCatalogEntries().map((entry) =>
+    entry === LOCAL_CATALOG_ENTRY && ctx.workspaceOwnerId !== undefined
+      ? HOSTED_LOCAL_CATALOG_ENTRY
+      : entry,
+  );
   const unavailableReason = oauthUnavailableReason(ctx);
   if (!unavailableReason) return entries;
   return entries.map((entry) =>

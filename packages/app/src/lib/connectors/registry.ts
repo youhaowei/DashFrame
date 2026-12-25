@@ -115,12 +115,12 @@ export function registerConnector(connector: AnyConnector): void {
  */
 export function hydrateConnectorRegistry(
   catalog: ConnectorCatalogEntry[],
-  factories: Record<string, () => AnyConnector>,
+  factories: Record<string, (entry: ConnectorCatalogEntry) => AnyConnector>,
 ): void {
   for (const entry of catalog) {
     const factory = factories[entry.id];
     if (!factory) continue;
-    registerConnector(factory());
+    registerConnector(factory(entry));
   }
 }
 

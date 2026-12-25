@@ -1,5 +1,5 @@
 import type { BaseConnector, FileSourceConnector } from "@dashframe/engine";
-import { Button, cn, FieldError } from "@wystack/ui-react";
+import { Button, cn, FieldError, Spinner } from "@wystack/ui-react";
 import { GoogleSignInButton } from "../GoogleSignInButton";
 import {
   ChevronDownIcon,
@@ -29,6 +29,8 @@ interface ConnectorCardProps {
   onFileSelect?: (file: File) => void;
   /** Called when connect button is clicked (remote-api connectors only) */
   onConnect?: () => void;
+  /** Name of the file being imported; the file well shows it and is locked. */
+  importingFile?: string;
   /** Whether an action is in progress */
   isLoading?: boolean;
   /** Error message to display */
@@ -68,6 +70,7 @@ export function ConnectorCard({
   onToggle,
   onFileSelect,
   onConnect,
+  importingFile,
   isLoading,
   submitError,
   unavailableReason,
@@ -107,6 +110,11 @@ export function ConnectorCard({
   const Chevron = expanded ? ChevronDownIcon : ChevronRightIcon;
   const [dragging, setDragging] = useState(false);
   const [dropError, setDropError] = useState<string | null>(null);
+  const isImporting = importingFile !== undefined;
+  const chooseFile = (file: File) => {
+    setDropError(null);
+    onFileSelect?.(file);
+  };
 
   return (
     <div
@@ -144,8 +152,9 @@ export function ConnectorCard({
             // A drop target as well as a picker: a hairline-dashed well, the
             // one place on the panel that takes a file.
             <label
+              aria-busy={isImporting || undefined}
               onDragOver={(event) => {
-                if (isLoading) return;
+                if (isImporting) return;
                 event.preventDefault();
                 setDragging(true);
               }}
@@ -154,7 +163,7 @@ export function ConnectorCard({
                 event.preventDefault();
                 setDragging(false);
                 const files = event.dataTransfer.files;
-                if (!files || files.length === 0 || isLoading) return;
+                if (!files || files.length === 0 || isImporting) return;
                 if (files.length > 1) {
                   setDropError("Drop one file at a time.");
                   return;
@@ -166,23 +175,35 @@ export function ConnectorCard({
                   );
                   return;
                 }
-                setDropError(null);
-                onFileSelect?.(dropped);
+                chooseFile(dropped);
               }}
               className={cn(
-                "flex cursor-pointer flex-col items-center justify-center gap-1 rounded-[var(--inner-radius)] border border-dashed px-6 py-7 text-center text-[13px] transition-colors duration-150 has-focus-visible:ring-2 has-focus-visible:ring-neutral-ring motion-reduce:transition-none",
-                dragging
-                  ? "border-palette-primary bg-neutral-bg-muted"
-                  : "border-neutral-border hover:bg-neutral-bg-muted dark:hover:bg-neutral-fg/[0.05]",
+                "flex flex-col items-center justify-center gap-1 rounded-[var(--inner-radius)] border border-dashed px-6 py-7 text-center text-[13px] transition-colors duration-150 has-focus-visible:ring-2 has-focus-visible:ring-neutral-ring motion-reduce:transition-none",
+                isImporting ? "border-neutral-border" : "cursor-pointer",
+                dragging && "border-palette-primary bg-neutral-bg-muted",
+                !dragging &&
+                  !isImporting &&
+                  "border-neutral-border hover:bg-neutral-bg-muted dark:hover:bg-neutral-fg/[0.05]",
               )}
             >
-              <ImportIcon
-                aria-hidden
-                className="mb-1 size-5 text-neutral-fg-subtle"
-              />
-              <span className="font-medium text-neutral-fg">Choose a file</span>
+              {isImporting ? (
+                <Spinner size="sm" className="mb-1" aria-hidden />
+              ) : (
+                <ImportIcon
+                  aria-hidden
+                  className="mb-1 size-5 text-neutral-fg-subtle"
+                />
+              )}
+              <span
+                className="max-w-full font-medium [overflow-wrap:anywhere] text-neutral-fg"
+                aria-live="polite"
+              >
+                {isImporting ? `Importing ${importingFile}…` : "Choose a file"}
+              </span>
               <span className="text-xs text-neutral-fg-subtle">
-                or drop a file here
+                {isImporting
+                  ? "A large file can take half a minute."
+                  : "or drop a file here"}
               </span>
               {fileConnector?.helperText && (
                 <span className="mt-2 max-w-sm text-xs text-neutral-fg-subtle">
@@ -194,12 +215,11 @@ export function ConnectorCard({
                 aria-label="Choose a file"
                 accept={fileConnector?.accept}
                 className="sr-only"
-                disabled={isLoading}
+                disabled={isImporting}
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (file) {
-                    setDropError(null);
-                    onFileSelect?.(file);
+                    chooseFile(file);
                     e.target.value = "";
                   }
                 }}

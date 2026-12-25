@@ -112,9 +112,10 @@ export abstract class FileSourceConnector extends BaseConnector {
 
   /**
    * The tables a file holds, for formats that can hold several: a workbook has
-   * one per sheet. Without it a file is one table, read with `parse`.
+   * one per sheet. Without it a file is one table, read with `parse`. The
+   * caller aborts `signal` once it needs no more tables, which frees the file.
    */
-  openTables?(file: File): Promise<FileTable[]>;
+  openTables?(file: File, signal?: AbortSignal): Promise<FileTable[]>;
 }
 
 /**

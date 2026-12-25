@@ -7,7 +7,7 @@ import { serve } from "@hono/node-server";
 import { WebSocket } from "ws";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { createHostedServerSurface } from "./hosted";
-import { MAX_LOCAL_ARROW_BYTES } from "@dashframe/types";
+import { MAX_HOSTED_ARROW_BYTES } from "@dashframe/types";
 import { createHostedTokenIssuer } from "./host/hosted-token-issuer";
 import type { HostedBrowserSession } from "./host/hosted-workos-session";
 import type { HostedAdmission } from "./host/hosted-admission-service";
@@ -95,7 +95,7 @@ it("serves the hosted shell and enforces session/admission before opening worksp
           method: "POST",
           headers: {
             origin,
-            "content-length": String(MAX_LOCAL_ARROW_BYTES + 1),
+            "content-length": String(MAX_HOSTED_ARROW_BYTES + 1),
           },
           body: "oversized",
         })

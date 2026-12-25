@@ -81,6 +81,7 @@ export function ConnectorCardWithForm({
   const { form, formFields, execute, isSubmitting, submitError } =
     useConnectorForm(connector);
 
+  const [importingFile, setImportingFile] = useState<string>();
   const [signInUrl, setSignInUrl] = useState<string>();
   const pollToken = useRef<PollToken>(newPollToken());
   const onActivityChangeRef = useRef(onActivityChange);
@@ -109,9 +110,11 @@ export function ConnectorCardWithForm({
       return;
     }
     if (onActivityChange?.(true) === false) return;
+    setImportingFile(file.name);
     try {
       await onFileSelect(connector, file);
     } finally {
+      setImportingFile(undefined);
       onActivityChange?.(false);
     }
   };
@@ -172,6 +175,7 @@ export function ConnectorCardWithForm({
       onToggle={onToggle}
       onFileSelect={handleFileSelect}
       onConnect={handleConnect}
+      importingFile={importingFile}
       isLoading={isSubmitting}
       submitError={submitError}
       unavailableReason={unavailableReason}

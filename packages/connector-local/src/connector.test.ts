@@ -58,15 +58,15 @@ describe("LocalFileConnector", () => {
   }
 
   describe("parse - file size validation", () => {
-    it("should reject files exceeding the 16MB source limit", async () => {
+    it("should reject files exceeding the source limit", async () => {
       await expect(
-        parse("name,value\na,1", "large.csv", "text/csv", 17 * 1024 * 1024),
-      ).rejects.toThrow("File size exceeds 16MB limit");
+        parse("name,value\na,1", "large.csv", "text/csv", 201 * 1024 * 1024),
+      ).rejects.toThrow("File size exceeds 200MB limit");
     });
 
-    it("should accept files at exactly the 16MB source limit", async () => {
+    it("should accept files at exactly the source limit", async () => {
       await expect(
-        parse("name,value\na,1", "exact.csv", "text/csv", 16 * 1024 * 1024),
+        parse("name,value\na,1", "exact.csv", "text/csv", 200 * 1024 * 1024),
       ).resolves.toBeDefined();
     });
   });

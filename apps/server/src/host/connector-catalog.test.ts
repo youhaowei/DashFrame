@@ -37,6 +37,18 @@ it("lets exactly the remote connectors clear their cached data", async () => {
   ).toEqual([...REFETCHABLE_SOURCE_KINDS]);
 });
 
+it("offers smaller files on a shared host", async () => {
+  const local = async (workspaceOwnerId?: string) =>
+    (
+      await getConnectorCatalog({
+        getServerEndpoint: () => "http://127.0.0.1:4000",
+        workspaceOwnerId,
+      })
+    ).find(({ id }) => id === "local");
+  expect((await local("owner"))?.maxSizeMB).toBe(16);
+  expect((await local())?.maxSizeMB).toBe(200);
+});
+
 describe("connector catalog OAuth availability", () => {
   const googleAnalytics = (entries: ConnectorCatalogEntry[]) =>
     entries.find(({ id }) => id === "googleAnalytics");

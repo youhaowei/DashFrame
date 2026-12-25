@@ -602,7 +602,7 @@ describe("DataPickerContent file replacement", () => {
         arrowBuffer: { byteLength } as Uint8Array,
       })),
     });
-    const sheets = [sheet("Q1 - Orders", 10), sheet("Q1 - Log", 101 << 20)];
+    const sheets = [sheet("Q1 - Orders", 10), sheet("Q1 - Log", 251 << 20)];
     const workbooks = new TestFileConnector();
     workbooks.openTables = async () => sheets;
 

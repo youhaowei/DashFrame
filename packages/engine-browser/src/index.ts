@@ -10,5 +10,8 @@
 
 export * from "@dashframe/engine";
 
-export { createArrowIPCBufferFromRows } from "./arrow";
+export {
+  createArrowIPCBufferFromColumns,
+  createArrowIPCBufferFromRows,
+} from "./arrow";
 export type { ArrowColumn } from "./arrow";

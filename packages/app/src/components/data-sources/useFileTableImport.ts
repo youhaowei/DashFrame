@@ -89,10 +89,11 @@ export function useFileTableImport({
   const tablesLoading = dataTablesQuery.isLoading;
   const tablesFailed = dataTablesQuery.isError;
 
-  return useCallback(
+  const importTables = useCallback(
     async (
       connector: FileSourceConnector,
       file: File,
+      reading: AbortSignal,
     ): Promise<ImportedFileTable | null> => {
       // Without both lists the overwrite check below cannot be made.
       if (sourcesLoading)
@@ -116,7 +117,7 @@ export function useFileTableImport({
 
       const sources = dataSources ?? [];
       const fileTables: FileTable[] = connector.openTables
-        ? await connector.openTables(file)
+        ? await connector.openTables(file, reading)
         : [
             {
               name: file.name.replace(FILE_TABLE_NAME_EXTENSION, ""),
@@ -207,5 +208,17 @@ export function useFileTableImport({
       excludeTableIds,
       confirm,
     ],
+  );
+
+  return useCallback(
+    async (connector: FileSourceConnector, file: File) => {
+      const reading = new AbortController();
+      try {
+        return await importTables(connector, file, reading.signal);
+      } finally {
+        reading.abort();
+      }
+    },
+    [importTables],
   );
 }
