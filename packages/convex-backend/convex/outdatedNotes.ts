@@ -1,4 +1,5 @@
 import { ConvexError } from "convex/values";
+import { tileOverrideRuns } from "./engine";
 import type { Graph } from "./graph";
 import type { ArtifactRow, ArtifactTable } from "./model";
 import { stable, type Json, type ObjectValue } from "./values";
@@ -112,19 +113,95 @@ function dropUndrawnMetrics(
   return { ...numbers, metrics: metrics.filter((metric) => drawn.has(metric)) };
 }
 
-/** What a chart tile shows, as comparable text; null when it cannot be read. */
+/**
+ * The filters a tile asks for: its own, and those of the controls bound to it.
+ * A bound control owns its field, and one left blank clears the insight's
+ * filter on it (`computeItemOverrides` in the app).
+ */
+function tileFilters(dashboard: ArtifactRow, tile: ObjectValue): ObjectValue[] {
+  const bound = objects(dashboard.controls ?? undefined).filter(
+    (control) =>
+      Array.isArray(control.boundInstances) &&
+      control.boundInstances.includes(tile.id!),
+  );
+  return [
+    ...objects(object(tile.overrides).filters).filter(
+      (filter) => !bound.some((control) => control.field === filter.field),
+    ),
+    ...bound.map(({ field, defaultValue }): ObjectValue => {
+      const blank = defaultValue === undefined || defaultValue === "";
+      return {
+        field: field!,
+        operator: "eq",
+        value: blank ? null : defaultValue,
+      };
+    }),
+  ].map((filter) =>
+    filter.cleared === true || filter.value === null
+      ? { ...filter, value: null, cleared: true }
+      : filter,
+  );
+}
+
+/** The filters, sort and limit of a tile that its insight lets it run. */
+async function runningOverrides(
+  read: Read,
+  dashboard: ArtifactRow,
+  tile: ObjectValue,
+  insight: ArtifactRow,
+) {
+  const reader = {
+    async get(table: ArtifactTable, id: string) {
+      const row = await read(table, id);
+      if (!row) throw new Error(`${table} ${id} not found`);
+      return row;
+    },
+  };
+  const runs = (kind: string, value: Json) =>
+    tileOverrideRuns(reader, insight, { kind, value });
+  const overrides = object(tile.overrides);
+  const filters: ObjectValue[] = [];
+  for (const filter of tileFilters(dashboard, tile))
+    if (
+      (await runs("filter", filter)) ||
+      // The tile sends a boolean as text where the saved filter holds text.
+      (typeof filter.value === "boolean" &&
+        (await runs("filter", { ...filter, value: String(filter.value) })))
+    )
+      filters.push(
+        filter.cleared
+          ? { field: filter.field!, cleared: true }
+          : without(filter, "id"),
+      );
+  const { limit } = overrides;
+  // A tile runs the first key only.
+  const sorts = objects(overrides.sorts).slice(0, 1);
+  return {
+    filters,
+    limit: limit !== undefined && (await runs("limit", limit)) ? limit : null,
+    sorts: sorts.length && (await runs("sorts", sorts)) ? sorts : [],
+  };
+}
+
+/**
+ * What a chart tile shows, as comparable text; null when it cannot be read.
+ * A tile shown as a table (`listsAll`) lists every metric.
+ */
 async function shownBy(
   read: Read,
   dashboard: ArtifactRow,
   tile: ObjectValue,
+  listsAll: boolean,
 ): Promise<string | null> {
   const chart = await read("visualizations", String(tile.visualizationId));
   if (!chart?.insightId) return null;
   const insight = await read("insights", chart.insightId);
   if (!insight) return null;
-  const overrides = object(tile.overrides);
+  const overrides = await runningOverrides(read, dashboard, tile, insight);
   const comparison = comparisonOf(chart);
-  const own = numbersOf(insight, overrides.limit !== undefined);
+  const own = numbersOf(insight, overrides.limit !== null);
+  const limited =
+    overrides.limit !== null || object(own.reporting).limit !== undefined;
   const parents: ObjectValue[] = [];
   const seen = new Set([insight.id]);
   let below = insight;
@@ -140,24 +217,9 @@ async function shownBy(
   }
   return stable({
     comparison,
-    // A tile shown as a table lists every metric.
-    numbers: tile.view === "table" ? own : dropUndrawnMetrics(own, comparison),
+    numbers: listsAll ? own : dropUndrawnMetrics(own, comparison),
     parents,
-    overrides: {
-      filters: objects(overrides.filters).map((f) => without(f, "id")),
-      limit: overrides.limit ?? null,
-      sorts: overrides.limit === undefined ? [] : (overrides.sorts ?? []),
-    },
-    controls: objects(dashboard.controls ?? undefined)
-      .filter(
-        (control) =>
-          control.defaultValue !== undefined &&
-          Array.isArray(control.boundInstances) &&
-          control.boundInstances.includes(tile.id!),
-      )
-      .map(
-        ({ field, defaultValue }) => ({ field, defaultValue }) as ObjectValue,
-      ),
+    overrides: { ...overrides, sorts: limited ? overrides.sorts : [] },
   });
 }
 
@@ -203,6 +265,11 @@ async function editedCharts(
 ): Promise<Set<string>> {
   const charts = new Set<string>(),
     insights = new Set<string>();
+  // The controls decide which overrides of a tile run.
+  const decides = (insight: ArtifactRow) => [
+    numbersOf(insight, true),
+    insight.definition?.runtimeControls ?? null,
+  ];
   for (const { table, before, now } of edited) {
     if (
       table === "visualizations" &&
@@ -213,7 +280,7 @@ async function editedCharts(
     if (
       table === "insights" &&
       !now.newChart &&
-      stable(numbersOf(before, true)) !== stable(numbersOf(now, true))
+      stable(decides(before)) !== stable(decides(now))
     )
       insights.add(now.id);
   }
@@ -289,9 +356,11 @@ async function changedDashboards(
       for (const tile of now.layout.filter(isChart)) {
         const old = before.layout?.find((item) => item.id === tile.id);
         if (!old || !isChart(old)) continue;
-        const was = await shownBy(readBefore, before, old),
-          is = await shownBy(readNow, now, tile);
-        // Switching a tile between chart and table redraws the same numbers.
+        // Switching a tile between chart and table redraws the same numbers,
+        // so both sides are read the way the tile was shown before.
+        const listsAll = old.view === "table";
+        const was = await shownBy(readBefore, before, old, listsAll),
+          is = await shownBy(readNow, now, tile, listsAll);
         if (was === null || is === null || was === is) continue;
         tiles.push({
           itemId: String(tile.id),
@@ -334,10 +403,11 @@ export async function markOutdatedNotes(graph: Graph): Promise<void> {
       );
       for (const tile of tiles) {
         if (!isAbout(note, tile.itemId)) continue;
-        const marked = charts.find((chart) => chart.itemId === tile.itemId);
-        if (!marked) charts.push({ itemId: tile.itemId, was: tile.was });
-        else if (marked.was === tile.now)
-          charts = charts.filter((chart) => chart !== marked);
+        const was =
+          charts.find((chart) => chart.itemId === tile.itemId)?.was ?? tile.was;
+        charts = charts.filter((chart) => chart.itemId !== tile.itemId);
+        if (was !== tile.now)
+          charts.push({ itemId: tile.itemId, was, shows: tile.now });
       }
       if (charts.length) marks.set(noteId, charts);
       else marks.delete(noteId);
@@ -389,12 +459,12 @@ export async function previewOutdatedNotes(graph: Graph) {
 /** Marks as the app reads them: only notes and chart tiles still in place. */
 export function publicOutdatedNotes(row: ArtifactRow) {
   const present = new Set(row.layout?.map((item) => String(item.id)));
-  const notes = (row.outdatedNotes ?? []).flatMap(({ noteId, charts }) => {
-    const chartItemIds = charts
-      .map((chart) => chart.itemId)
-      .filter((id) => present.has(id));
-    return present.has(noteId) && chartItemIds.length
-      ? [{ noteId, chartItemIds }]
+  const notes = (row.outdatedNotes ?? []).flatMap((mark) => {
+    const charts = mark.charts
+      .filter(({ itemId }) => present.has(itemId))
+      .map(({ itemId, shows }) => ({ itemId, shows }));
+    return present.has(mark.noteId) && charts.length
+      ? [{ noteId: mark.noteId, charts }]
       : [];
   });
   return notes.length ? notes : undefined;

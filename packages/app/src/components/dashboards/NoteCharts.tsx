@@ -1,7 +1,7 @@
 import { useArtifactList } from "@/data/artifact-lists";
 import { queryStatus } from "@/data/query-status";
 import { api } from "@dashframe/convex-backend/api";
-import type { DashboardItem, UUID } from "@dashframe/types";
+import type { DashboardItem, OutdatedNoteChart, UUID } from "@dashframe/types";
 import {
   Button,
   DropdownMenu,
@@ -46,19 +46,19 @@ export function chartNamesPhrase(names: readonly string[]): string {
  */
 export function OutdatedNoteNotice({
   items,
-  chartItemIds,
+  charts,
   onEdit,
   onConfirm,
   confirming,
 }: {
   items: readonly DashboardItem[];
-  chartItemIds: readonly UUID[];
+  charts: readonly OutdatedNoteChart[];
   onEdit: () => void;
   onConfirm: () => void;
   confirming: boolean;
 }) {
   const names = useChartTiles(items)
-    .filter((tile) => chartItemIds.includes(tile.id))
+    .filter((tile) => charts.some((chart) => chart.itemId === tile.id))
     .map((tile) => tile.name);
   return (
     <div
