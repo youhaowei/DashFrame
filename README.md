@@ -1,10 +1,53 @@
 # DashFrame
 
-[![CodeRabbit Pull Request Reviews](https://img.shields.io/coderabbit/prs/github/youhaowei/DashFrame)](https://coderabbit.ai)
+**Dashboards you build with your AI agent, on your own computer.** The agent drafts. You see the real numbers before and after, then decide what to publish.
 
-DashFrame is a local-first business intelligence tool focused on the data → chart journey: import data, query it with DuckDB, and build visualizations. It ships as **two surfaces of the same UI** (`packages/app`) — an Electron **desktop** app and a browser **web** app — both backed by local Convex and the same Hono host API. [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md), and [GLOSSARY.md](GLOSSARY.md) cover the product, its UI conventions, and its vocabulary; architecture specs are maintained separately.
+![A draft in review: monthly revenue before, and split by channel after, with the note the draft rewrites](docs/images/draft-review.png)
 
-## Stack
+## Why DashFrame
+
+- **Nothing changes until you publish.** An agent's work arrives as a draft. Review shows each chart, table and note before and after, computed from your data.
+- **Every number can be checked.** A chart is a saved definition: its source, fields, metrics and filters. You can open it, read it and change it, and it runs again when the data changes.
+- **Your data stays with you.** Files, queries and dashboards live on your computer, and DuckDB runs the queries there. An agent you connect sends what it reads to the AI service behind it.
+- **Use the agent you already have.** Claude Code, Cursor and other MCP clients can read your tables and draft dashboards. DashFrame also works without one.
+
+It suits you if you look at the same numbers every week, keep them in spreadsheets or a database, and would rather not upload them to a cloud BI service.
+
+![The sample dashboard: revenue by month and by channel](docs/images/dashboard.png)
+
+## Try it
+
+You need [Bun](https://bun.sh) 1.4.2 and Node.js 20.19 or newer.
+
+```bash
+git clone https://github.com/youhaowei/DashFrame.git
+cd DashFrame
+bun run setup
+bun --filter @dashframe/convex-local provision
+bun dev
+```
+
+The desktop app opens on a welcome page. Choose **Explore sample data** for a finished dashboard with a draft waiting for your review, or drop in a file of your own. To use a browser instead, see [Running the app](#running-the-app).
+
+## Bring your data
+
+CSV and JSON files, Postgres, BigQuery, Google Analytics 4, Notion, Convex, and JSON APIs.
+
+## Connect your agent
+
+On the welcome page, choose **Set up** beside "Connect your agent" and follow the steps for your client. Then ask for what you want to see, for example:
+
+> Look at the sample orders in DashFrame. Why did revenue drop in August? Draft a chart that shows it.
+
+The draft appears under **Drafts**, where you review, publish or discard it.
+
+---
+
+## Development
+
+DashFrame ships as **two surfaces of the same UI** (`packages/app`): an Electron **desktop** app and a browser **web** app, both backed by local Convex and the same Hono host API. [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md), and [GLOSSARY.md](GLOSSARY.md) cover the product, its UI conventions, and its vocabulary; architecture specs are maintained separately.
+
+### Stack
 
 - **Electron** desktop app + **Vite/React 19** web app — one shared UI (`packages/app`)
 - **Convex** stores artifact metadata and drafts and serves reactive queries; each project owns a local backend process
@@ -15,7 +58,7 @@ DashFrame is a local-first business intelligence tool focused on the data → ch
 - **Tailwind CSS v4**, **Vega-Lite** for declarative chart rendering
 - Connectors for CSV, Notion, Postgres, BigQuery, and REST sources
 
-## Project Layout
+### Project Layout
 
 ```text
 apps/
@@ -45,7 +88,7 @@ libs/
   stdui/            # @wystack/ui-* design system (submodule)
 ```
 
-## Naming Conventions
+### Naming Conventions
 
 - Use `DashFrame` for user-facing copy, branding, React components, and TypeScript types.
 - Use `dashframe` for package names, config identifiers, workspace scopes (e.g. `@dashframe/app`), directories, and persisted storage keys.
@@ -165,21 +208,6 @@ DashFrame supports importing data directly from Notion databases:
    - Use the "Refresh" button to sync latest data from Notion
 
 **Security Note**: The host stores your Notion API key in SecretVault. Convex stores only its opaque reference; connector requests resolve the key on the host.
-
-## Current Status
-
-- ✅ **Electron desktop app** with native DuckDB and an in-process server
-- ✅ **Web app** backed by the same local Convex and Hono host (shared `packages/app` UI)
-- ✅ **Query engine** over DuckDB — native in the host process both surfaces query through
-- ✅ Route-based shell — `/data-sources`, `/dashboards`, `/drafts`
-- ✅ Data → Vega-Lite charts
-- ✅ Connectors for CSV/JSON, Notion, Postgres, BigQuery, and REST sources
-
-## Roadmap
-
-- Richer chart customization (mark type, color palettes, formatting)
-- Cross-source joins
-- Named, revocable API access credentials for external clients
 
 ## Contributing
 
