@@ -63,6 +63,7 @@ import {
   type DraftReview,
   type DraftSummary,
 } from "./draft-review";
+import { useUnsentComment, useUnsentComments } from "./unsent-comments";
 
 const DRAFT_PANEL_ID = "draft-review-panel";
 const NO_DRAFTS: DraftSummary[] = [];
@@ -92,6 +93,8 @@ interface DiscardSnapshot extends DraftSteps {
 interface PublishSnapshot {
   draftId: string;
   logSignature: string;
+  /** Whether a comment was waiting for an answer. */
+  sentBack: boolean;
 }
 
 /**
@@ -107,7 +110,7 @@ function publishMoved(
   return (
     review?.draftId !== asked.draftId ||
     review.logSignature !== asked.logSignature ||
-    draft.openFeedbackCount === 0
+    (asked.sentBack && draft.openFeedbackCount === 0)
   );
 }
 
@@ -221,6 +224,9 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
   const lifecycleInFlight = useRef(false);
   // The draft the open Discard dialog asks about, as the reviewer saw it.
   const [discarding, setDiscarding] = useState<DiscardSnapshot | null>(null);
+  // What the reviewer typed for the open draft and has not sent.
+  const unsent = useUnsentComment(selectedDraft?.draftId ?? null);
+  const clearUnsent = useUnsentComments((state) => state.clear);
   // The sent-back draft the open Publish dialog asks about, as reviewed.
   const [confirmingPublish, setConfirmingPublish] =
     useState<PublishSnapshot | null>(null);
@@ -247,8 +253,14 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
       ? reviewError.message
       : null;
 
-  const { leftOpen, rightOpen, setRightOpen, toggleLeft, toggleRight } =
-    useWorkbenchPanes("draft");
+  const {
+    leftOpen,
+    rightOpen,
+    setLeftOpen,
+    setRightOpen,
+    toggleLeft,
+    toggleRight,
+  } = useWorkbenchPanes("draft");
 
   const selectDraft = (id: string) =>
     navigate({
@@ -333,6 +345,7 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
   const finishDraft = async (id: string): Promise<string | null> => {
     const done = new Set(finished).add(id);
     setFinished(done);
+    clearUnsent(id);
     let remaining = drafts;
     try {
       remaining = await getConvexClient().query(api.app.listDrafts, {});
@@ -380,10 +393,17 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
 
   const handlePublish = () => {
     if (!review || review.publishBlocked || lifecycleInFlight.current) return;
-    if (selectedDraft && selectedDraft.openFeedbackCount > 0) {
+    const sentBack = (selectedDraft?.openFeedbackCount ?? 0) > 0;
+    if (sentBack || unsent.trim()) {
       const { draftId: id, logSignature } = review;
-      setConfirmingPublish({ draftId: id, logSignature });
+      setConfirmingPublish({ draftId: id, logSignature, sentBack });
     } else void publishReviewed();
+  };
+
+  const keepReviewing = () => {
+    setConfirmingPublish(null);
+    // The unsent comment is in the left pane, which may be collapsed.
+    if (unsent.trim()) setLeftOpen(true);
   };
 
   const publishReviewed = async () => {
@@ -632,8 +652,10 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
       {discardDialog}
       <PublishSentBackDialog
         draftId={confirmingPublish?.draftId ?? null}
+        sentBack={selectedDraft.openFeedbackCount > 0}
+        unsent={unsent}
         moved={publishMoved(confirmingPublish, review, selectedDraft)}
-        onCancel={() => setConfirmingPublish(null)}
+        onCancel={keepReviewing}
         onConfirm={() => void publishReviewed()}
       />
       {historySheet}
