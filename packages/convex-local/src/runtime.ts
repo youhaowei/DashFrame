@@ -493,9 +493,35 @@ function ownerIsAlive(ownerPid: number) {
   }
 }
 
+const ORPHAN_MESSAGE =
+  "A database process from an earlier run is still using this project and could not be stopped. End convex-local-backend or restart the computer; existing data was preserved.";
+
 interface PreviousOwner {
   backendPid?: unknown;
   url?: unknown;
+}
+
+/** Which deployment answers at a recorded address; nothing if none does. */
+async function instanceName(
+  url: string,
+  pid: number,
+): Promise<string | undefined> {
+  // It may have been left while still starting, so give it time to listen.
+  for (let attempt = 0; attempt < 15; attempt++) {
+    if (!ownerIsAlive(pid)) break;
+    if (attempt > 0) await delay(200);
+    try {
+      const response = await fetch(`${url}/instance_name`, {
+        signal: AbortSignal.timeout(2_000),
+      });
+      return await response.text();
+    } catch (error) {
+      // Something listens there but does not answer: not safe to go on.
+      if (error instanceof Error && error.name === "TimeoutError")
+        throw new Error(ORPHAN_MESSAGE, { cause: error });
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -509,26 +535,16 @@ async function stopOrphanedBackend(
 ) {
   const { backendPid, url } = previous ?? {};
   if (typeof backendPid !== "number" || typeof url !== "string") return;
-  const answers = async () => {
-    try {
-      const response = await fetch(`${url}/instance_name`, {
-        signal: AbortSignal.timeout(1_000),
-      });
-      return (await response.text()) === config.deploymentName;
-    } catch {
-      return false;
-    }
-  };
-  if (!ownerIsAlive(backendPid) || !(await answers())) return;
+  const answer = await instanceName(url, backendPid);
+  // Nothing of ours listens there, so the PID is another program's by now.
+  if (answer !== config.deploymentName) return;
   process.kill(backendPid, "SIGTERM");
   for (let attempt = 0; attempt < 50; attempt++) {
     if (!ownerIsAlive(backendPid)) return;
     if (attempt === 25) process.kill(backendPid, "SIGKILL");
     await delay(200);
   }
-  throw new Error(
-    "A database process from an earlier run could not be stopped; existing data was preserved.",
-  );
+  throw new Error(ORPHAN_MESSAGE);
 }
 
 async function acquireRuntimeLock(lockPath: string) {
@@ -646,7 +662,22 @@ export async function startLocalConvex(
     })());
   try {
     const config = await loadOrCreateConfig(state, binary);
-    await stopOrphanedBackend(previous, config);
+    if (previous) {
+      // Until it is stopped, the lock must keep naming the earlier backend.
+      const record = { mode: 0o600 };
+      await writeFile(
+        lockPath,
+        JSON.stringify({ ...previous, ownerPid: process.pid }),
+        record,
+      );
+      try {
+        await stopOrphanedBackend(previous, config);
+      } catch (error) {
+        await writeFile(lockPath, JSON.stringify(previous), record);
+        released = true;
+        throw error;
+      }
+    }
     const cloud = await reservePort();
     let site: Awaited<ReturnType<typeof reservePort>>;
     try {

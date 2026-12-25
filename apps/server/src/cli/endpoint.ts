@@ -8,6 +8,7 @@ import path from "node:path";
 interface Endpoint {
   url: string;
   pid: number;
+  project?: string;
 }
 
 const endpointFile = (dataDir: string) => path.join(dataDir, "server.json");
@@ -22,19 +23,23 @@ export function readEndpoint(dataDir: string): Endpoint | undefined {
     // A server that was killed leaves its record; its port may now be another
     // program's, which must not receive a token.
     process.kill(value.pid, 0);
-    return { url: value.url, pid: value.pid };
+    return { url: value.url, pid: value.pid, project: value.project };
   } catch {
     return undefined;
   }
 }
 
 /** Best effort: a server still works when nothing can find it by itself. */
-export function recordEndpoint(dataDir: string, url: string): () => void {
+export function recordEndpoint(
+  dataDir: string,
+  url: string,
+  project: string,
+): () => void {
   try {
     mkdirSync(dataDir, { recursive: true });
     writeFileSync(
       endpointFile(dataDir),
-      `${JSON.stringify({ url, pid: process.pid })}\n`,
+      `${JSON.stringify({ url, pid: process.pid, project })}\n`,
       { mode: 0o600 },
     );
   } catch {

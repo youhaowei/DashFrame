@@ -638,7 +638,7 @@ export async function main(
 
   startupDone();
   closeOnSignal(project, server, engine);
-  process.on("exit", recordEndpoint(dataDir, server.url));
+  process.on("exit", recordEndpoint(dataDir, server.url, project.dir));
 
   if (installed) {
     console.log(`\nDashFrame is running at ${server.url}`);

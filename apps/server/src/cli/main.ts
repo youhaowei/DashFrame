@@ -1,4 +1,6 @@
 /** The `dashframe` command: a server, or a command for a running server. */
+import path from "node:path";
+
 import { resolveDataDir } from "../data-dir";
 import { UsageError } from "./args";
 import { readEndpoint } from "./endpoint";
@@ -58,19 +60,23 @@ async function installedMain(
   installed: InstalledApp,
 ): Promise<void> {
   const open = args.length === 0;
-  const running = readEndpoint(resolveDataDir({}))?.url;
-  // Another project may run beside this one, so only its own lock decides that.
-  if (running && !args.includes("--project") && !args.includes("--help")) {
+  const { main, parseArgs, resolveProjectDirectory } = await import("../index");
+  const options = parseArgs(args);
+  const running = readEndpoint(resolveDataDir(options));
+  // Another project may run beside this one.
+  if (
+    running?.project === path.resolve(resolveProjectDirectory(options)) &&
+    !options.help
+  ) {
     const { isDashframe } = await import("./installed");
-    if (await isDashframe(running)) {
-      const message = `DashFrame is already running at ${running}`;
+    if (await isDashframe(running.url)) {
+      const message = `DashFrame is already running at ${running.url}`;
       if (!open) throw new Error(`${message}. Stop it with Ctrl+C first.`);
       processIo.out(message);
-      processIo.openUrl(running);
+      processIo.openUrl(running.url);
       return;
     }
   }
-  const { main } = await import("../index");
   const url = await main(args, installed);
   if (open && url) processIo.openUrl(url);
 }
