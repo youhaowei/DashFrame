@@ -15,7 +15,7 @@ import {
   formatDateValue,
   formatNumeric,
 } from "@dashframe/ui";
-import { Input, Label } from "@wystack/ui-react";
+import { Button, Input, Label } from "@wystack/ui-react";
 import {
   useCallback,
   useId,
@@ -165,8 +165,11 @@ function getQueuedSensitivity(fieldId: string): FieldSensitivity | null {
 
 export interface ColumnInspectorProps {
   field: Field;
-  /** Cached profile of the column; absent until the table is analysed. */
+  /** Profile of the column over every row; absent until it is computed. */
   analysis?: ColumnAnalysis;
+  /** Why `analysis` is absent: still computing, or it could not be computed. */
+  profileStatus?: "idle" | "loading" | "error";
+  onRetryProfile?: () => void;
   /** Distinct values from the preview rows, in the grid's order. */
   sampleValues: string[];
   /** Resolves false when the rename was not saved. */
@@ -185,6 +188,8 @@ export interface ColumnInspectorProps {
 export function ColumnInspector({
   field,
   analysis,
+  profileStatus = "idle",
+  onRetryProfile,
   sampleValues,
   onRename,
   onSetSensitivity,
@@ -340,6 +345,27 @@ export function ColumnInspector({
               </span>
             </Row>
 
+            {!analysis && profileStatus === "loading" && (
+              <Row label="Statistics">
+                <span role="status" className="text-neutral-fg-subtle">
+                  Calculating…
+                </span>
+              </Row>
+            )}
+            {!analysis && profileStatus === "error" && (
+              <Row label="Statistics">
+                <span role="alert" className="block">
+                  Couldn't calculate statistics.
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="mt-1.5"
+                  label="Try again"
+                  onClick={onRetryProfile}
+                />
+              </Row>
+            )}
             {analysis && (
               <Row label="Empty values">
                 {formatNumeric(analysis.nullCount)}
