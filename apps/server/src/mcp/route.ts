@@ -386,7 +386,6 @@ export function createMcpRoute(opts: McpRouteOptions) {
           principal,
           appOrigin: opts.appOrigin?.(c.req.raw),
           draftId: requestDraftId(parsedBody),
-          draftReviewUrl: opts.draftReviewUrl,
         },
         "stateless",
       ),

@@ -322,6 +322,29 @@ describe("MCP route", () => {
     expect(checks).toBe(2);
   });
 
+  it("keeps the session's draft when checking it fails", async () => {
+    const draftId = crypto.randomUUID();
+    const context = {
+      principal: { kind: "service" as const, credentialId: "test" },
+      draftId,
+    };
+    const app: ApplicationOperations = {
+      forPrincipal() {
+        return this;
+      },
+      async execute() {
+        throw new Error("Backend unreachable");
+      },
+    };
+    const propose = createMcpTools(app, context, "stateful").find(
+      ({ name }) => name === "propose_dashboard",
+    );
+    await expect(
+      propose!.execute({ name: "Sales", items: [{ note: "Revenue" }] }),
+    ).rejects.toThrow("Backend unreachable");
+    expect(context.draftId).toBe(draftId);
+  });
+
   it("renders only a bounded, authorized frame preview without leaking frame internals", async () => {
     const dataFrameId = crypto.randomUUID();
     const dateFieldId = crypto.randomUUID();
@@ -546,6 +569,7 @@ describe("MCP route", () => {
         "list_data_sources",
         "describe_table",
         "query_data",
+        "request_column_review",
         "propose_insight",
         "propose_chart",
         "add_to_dashboard",
@@ -563,7 +587,6 @@ describe("MCP route", () => {
         "list_drafts",
         "read_draft",
         "revise_draft",
-        "request_column_review",
         "draft_batch",
       ]);
       const renderTool = listed.tools.find(

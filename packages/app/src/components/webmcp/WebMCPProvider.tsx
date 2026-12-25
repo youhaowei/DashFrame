@@ -65,6 +65,7 @@ export function WebMCPProvider({ children }: { children: ReactNode }) {
     useQuery({ query: api.app.listDrafts, args: {} }),
   ).data;
   const draftBatch = useMutation(api.app.draftBatch);
+  const requestColumnReview = useMutation(api.columnReviews.request);
 
   const tools = useMemo(
     () =>
@@ -85,6 +86,7 @@ export function WebMCPProvider({ children }: { children: ReactNode }) {
             }),
           },
           mutations: {
+            requestColumnReview,
             stageDraft: async (commands: readonly Command[], draftId, intent) =>
               draftBatch({
                 commands: [...commands],
@@ -120,6 +122,7 @@ export function WebMCPProvider({ children }: { children: ReactNode }) {
       highlight,
       insights,
       navigate,
+      requestColumnReview,
       route,
       router,
       visualizations,
