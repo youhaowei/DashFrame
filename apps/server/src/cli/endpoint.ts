@@ -30,6 +30,8 @@ export function readEndpoint(dataDir: string): Endpoint | undefined {
 
 /** Best effort: a server still works when nothing can find it by itself. */
 export function recordEndpoint(dataDir: string, url: string): () => void {
+  // Another project's server may be running; it is found again after this one.
+  const previous = readEndpoint(dataDir);
   try {
     mkdirSync(dataDir, { recursive: true });
     writeFileSync(
@@ -43,7 +45,9 @@ export function recordEndpoint(dataDir: string, url: string): () => void {
     );
   }
   return () => {
-    if (readEndpoint(dataDir)?.pid === process.pid)
-      rmSync(endpointFile(dataDir), { force: true });
+    if (readEndpoint(dataDir)?.pid !== process.pid) return;
+    if (previous)
+      writeFileSync(endpointFile(dataDir), `${JSON.stringify(previous)}\n`);
+    else rmSync(endpointFile(dataDir), { force: true });
   };
 }

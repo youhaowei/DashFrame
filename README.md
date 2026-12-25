@@ -190,6 +190,10 @@ dashframe propose-insight --help
 dashframe review                      # open the waiting draft in the browser
 ```
 
+`review` needs a server that has a web address: start the web app as in
+[Running the app](#running-the-app), and give `serve` the same
+`--public-origin http://127.0.0.1:3000`.
+
 Every command except `serve`, `import` and `review` is one of the server's MCP
 tools, so the two always offer the same abilities. Shared tools are defined once
 in `packages/assistant/src/shared-tools`. Changes go into a draft, and only a
