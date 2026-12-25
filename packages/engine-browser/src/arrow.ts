@@ -142,10 +142,12 @@ const ARROW_VECTOR_FACTORIES: Record<
 export function createArrowIPCBufferFromColumns(
   columns: (ArrowColumn & { values: readonly unknown[] })[],
 ): Uint8Array {
-  const arrowColumns: Record<string, Vector<DataType>> = {};
-  for (const { name, type, values } of columns)
-    arrowColumns[name] =
-      ARROW_VECTOR_FACTORIES[ARROW_ENCODING_BY_COLUMN_TYPE[type]](values);
+  const arrowColumns = Object.fromEntries(
+    columns.map(({ name, type, values }) => [
+      name,
+      ARROW_VECTOR_FACTORIES[ARROW_ENCODING_BY_COLUMN_TYPE[type]](values),
+    ]),
+  );
   return tableToIPC(new Table(arrowColumns));
 }
 
