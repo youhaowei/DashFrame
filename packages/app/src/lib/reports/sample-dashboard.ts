@@ -223,7 +223,10 @@ export async function createSampleDashboard(
   const client = getConvexClient();
   await client.mutation(api.app.commitBatch, { commands: plan.publish });
   try {
-    await client.mutation(api.app.draftBatch, { commands: plan.draft });
+    await client.mutation(api.app.draftBatch, {
+      intent: "Find out why August revenue fell",
+      commands: plan.draft,
+    });
   } catch (error) {
     // The dashboard's note points at the draft, so neither stands alone.
     await client.mutation(api.app.commitBatch, { commands: plan.undo });
