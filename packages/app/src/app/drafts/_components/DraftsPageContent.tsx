@@ -114,6 +114,16 @@ function publishMoved(
   );
 }
 
+/** Whether the draft the Publish dialog asks about has an unanswered comment. */
+function publishSentBack(
+  asked: PublishSnapshot | null,
+  draft: DraftSummary,
+): boolean {
+  // The asked draft closed elsewhere and another one took its place.
+  if (asked && asked.draftId !== draft.draftId) return asked.sentBack;
+  return draft.openFeedbackCount > 0;
+}
+
 /**
  * The guards that make the server refuse a discard of steps not yet seen:
  * the count catches appended steps, the signature a step replaced by another.
@@ -224,12 +234,15 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
   const lifecycleInFlight = useRef(false);
   // The draft the open Discard dialog asks about, as the reviewer saw it.
   const [discarding, setDiscarding] = useState<DiscardSnapshot | null>(null);
-  // What the reviewer typed for the open draft and has not sent.
-  const unsent = useUnsentComment(selectedDraft?.draftId ?? null);
-  const clearUnsent = useUnsentComments((state) => state.clear);
   // The sent-back draft the open Publish dialog asks about, as reviewed.
   const [confirmingPublish, setConfirmingPublish] =
     useState<PublishSnapshot | null>(null);
+  // What the reviewer typed and has not sent: for the draft the dialog asks
+  // about, even if that draft closed elsewhere, otherwise for the open one.
+  const unsent = useUnsentComment(
+    confirmingPublish?.draftId ?? selectedDraft?.draftId ?? null,
+  );
+  const clearUnsent = useUnsentComments((state) => state.clear);
   // Set once this page is on its way to the published dashboard. Until it
   // unmounts, pinning the next draft into the URL would take that back.
   const leaving = useRef(false);
@@ -652,7 +665,7 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
       {discardDialog}
       <PublishSentBackDialog
         draftId={confirmingPublish?.draftId ?? null}
-        sentBack={selectedDraft.openFeedbackCount > 0}
+        sentBack={publishSentBack(confirmingPublish, selectedDraft)}
         unsent={unsent}
         moved={publishMoved(confirmingPublish, review, selectedDraft)}
         onCancel={keepReviewing}

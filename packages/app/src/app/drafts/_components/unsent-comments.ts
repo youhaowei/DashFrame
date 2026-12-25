@@ -8,16 +8,20 @@ import { create } from "zustand";
  */
 interface UnsentComments {
   byDraft: ReadonlyMap<string, string>;
+  /** Drafts whose comment is on its way, so reopening one can't send it twice. */
+  sending: ReadonlySet<string>;
   write: (draftId: string, message: string) => void;
   /**
    * Empties the box. With `sent`, only while it still holds that text, so a
    * send that finishes late never takes newer words with it.
    */
   clear: (draftId: string, sent?: string) => void;
+  setSending: (draftId: string, sending: boolean) => void;
 }
 
 export const useUnsentComments = create<UnsentComments>()((set) => ({
   byDraft: new Map(),
+  sending: new Set(),
   write: (draftId, message) =>
     set((state) => ({
       byDraft: new Map(state.byDraft).set(draftId, message),
@@ -29,6 +33,13 @@ export const useUnsentComments = create<UnsentComments>()((set) => ({
       const byDraft = new Map(state.byDraft);
       byDraft.delete(draftId);
       return { byDraft };
+    }),
+  setSending: (draftId, isSending) =>
+    set((state) => {
+      const sending = new Set(state.sending);
+      if (isSending) sending.add(draftId);
+      else sending.delete(draftId);
+      return { sending };
     }),
 }));
 

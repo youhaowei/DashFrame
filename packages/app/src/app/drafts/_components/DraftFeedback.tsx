@@ -24,14 +24,15 @@ export function DraftFeedback({ draftId }: { draftId: string }) {
   const message = useUnsentComment(draftId);
   const write = useUnsentComments((state) => state.write);
   const clear = useUnsentComments((state) => state.clear);
-  const [sending, setSending] = useState(false);
+  const sending = useUnsentComments((state) => state.sending.has(draftId));
+  const setSending = useUnsentComments((state) => state.setSending);
   const [failed, setFailed] = useState(false);
   const waiting = feedback?.some((entry) => entry.reply === null) ?? false;
   const full = (feedback?.length ?? 0) >= COMMENT_LIMIT;
 
   const send = async () => {
     if (!message.trim() || sending) return;
-    setSending(true);
+    setSending(draftId, true);
     setFailed(false);
     try {
       await sendBack({ draftId, message });
@@ -40,7 +41,7 @@ export function DraftFeedback({ draftId }: { draftId: string }) {
       // The comment stays in the box, so nothing has to be retyped.
       setFailed(true);
     } finally {
-      setSending(false);
+      setSending(draftId, false);
     }
   };
 

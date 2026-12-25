@@ -287,7 +287,7 @@ beforeEach(() => {
   useConfirmDialogStore.getState().close();
   useShellStore.setState({ workbenchPanes: {} });
   useClosedDraftTabs.setState({ closed: new Set() });
-  useUnsentComments.setState({ byDraft: new Map() });
+  useUnsentComments.setState({ byDraft: new Map(), sending: new Set() });
   mockRevise.mockResolvedValue(null);
   mockListFeedback.mockReturnValue({ data: [] });
   mockPublish.mockResolvedValue(null);
@@ -881,7 +881,7 @@ describe("DraftsPageContent — sending a draft back", () => {
   it("keeps an unsent comment with its draft and asks before a publish deletes it", async () => {
     const user = userEvent.setup();
     givenDrafts([OLDER, NEWER]);
-    render(<Page initialDraftId={OLDER.draftId} />);
+    const { rerender } = render(<Page initialDraftId={OLDER.draftId} />);
     const box = () =>
       screen.getByLabelText<HTMLTextAreaElement>("What should change?");
     await user.type(box(), "Use euros");
@@ -890,6 +890,20 @@ describe("DraftsPageContent — sending a draft back", () => {
     await user.click(tabs().getByRole("tab", { name: NEWER.title }));
     expect(box().value).toBe("");
     await user.click(tabs().getByRole("tab", { name: OLDER.title }));
+
+    // Nor does it offer to send a comment that is already on its way.
+    let failSend = (_: Error) => {};
+    mockSendBack.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        failSend = reject;
+      }),
+    );
+    const send = () => screen.getByRole("button", { name: "Send back" });
+    await user.click(send());
+    await user.click(tabs().getByRole("tab", { name: NEWER.title }));
+    await user.click(tabs().getByRole("tab", { name: OLDER.title }));
+    expect(send()).toHaveProperty("disabled", true);
+    await act(async () => failSend(new Error("offline")));
 
     await user.click(screen.getByRole("button", { name: "Publish" }));
     const dialog = within(screen.getByRole("dialog"));
@@ -904,5 +918,14 @@ describe("DraftsPageContent — sending a draft back", () => {
     await user.click(screen.getByRole("button", { name: "Publish anyway" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(box().value).toBe("Use euros");
+
+    // If the draft closes elsewhere, the dialog never shows another's comment.
+    useUnsentComments.getState().write(NEWER.draftId, "Another draft's note");
+    await user.click(screen.getByRole("button", { name: "Publish" }));
+    givenDrafts([NEWER]);
+    rerender(<Page initialDraftId={OLDER.draftId} />);
+    const open = within(screen.getByRole("dialog"));
+    open.getByText("Use euros");
+    expect(open.queryByText("Another draft's note")).toBeNull();
   });
 });
