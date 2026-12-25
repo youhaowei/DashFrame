@@ -17,7 +17,7 @@ It suits you if you look at the same numbers every week, keep them in spreadshee
 
 ## Try it
 
-You need [Bun](https://bun.sh) 1.4.2 and Node.js 20.19 or newer.
+You need [Bun](https://bun.sh) 1.4.2 and Node.js 20.19+, 22.18+ or 24.11+.
 
 ```bash
 git clone https://github.com/youhaowei/DashFrame.git
@@ -31,7 +31,7 @@ The desktop app opens on a welcome page. Choose **Explore sample data** for a fi
 
 ## Bring your data
 
-CSV and JSON files, Postgres, BigQuery, Google Analytics 4, Notion, Convex, and JSON APIs.
+CSV, Excel and JSON files, Postgres, BigQuery, Google Analytics 4, Notion, Convex, and JSON APIs.
 
 ## Connect your agent
 

@@ -730,10 +730,18 @@ export function createDataFetchFunctions(execute: LiveFetchExecutor) {
         insightId: z.string().uuid(),
         runtime: z.unknown().optional(),
         presentation: z.unknown().optional(),
+        /**
+         * Keep only this many rows, and count the rest. An insight that groups
+         * nothing returns its whole table, which can be millions of rows.
+         */
+        sampleRows: z.number().int().min(1).max(500).optional(),
         omit: heldColumnsSchema,
       })
       .strict(),
-    run: async (ctx, { insightId, runtime, presentation, omit }) => {
+    run: async (
+      ctx,
+      { insightId, runtime, presentation, sampleRows, omit },
+    ) => {
       const parsedRuntime = runtimeSchema.optional().safeParse(runtime);
       const parsedPresentation = insightPresentationSchema
         .optional()
@@ -755,11 +763,12 @@ export function createDataFetchFunctions(execute: LiveFetchExecutor) {
         // all change the fingerprint. Only the saved definition itself may
         // become the insight's current result.
         const isSavedDefinition =
+          sampleRows === undefined &&
           fingerprintEffectiveInsight(effective) ===
-          fingerprintEffectiveInsight(savedInsightDefinition(saved));
+            fingerprintEffectiveInsight(savedInsightDefinition(saved));
         const result = await materialize(
           ctx,
-          effective,
+          sampleRows === undefined ? effective : { ...effective, sampleRows },
           isSavedDefinition
             ? { kind: "saved", insightId: insightId as UUID }
             : { kind: "ephemeral" },

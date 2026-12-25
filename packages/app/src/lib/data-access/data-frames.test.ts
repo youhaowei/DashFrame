@@ -32,7 +32,7 @@ describe("server-owned DataFrame access", () => {
     expect(mockMutate).toHaveBeenCalledWith("ingestLocalDataFrame", {
       dataTableId: DATA_TABLE_ID,
       operationId: expect.any(String),
-      arrowBase64: "AQID",
+      arrow: new Uint8Array([1, 2, 3]),
       primaryKey: "id",
     });
   });
@@ -58,13 +58,13 @@ describe("server-owned DataFrame access", () => {
     expect(mockMutate).toHaveBeenCalledWith("ingestLocalDataFrame", {
       dataTableId: DATA_TABLE_ID,
       operationId: expect.any(String),
-      arrowBase64: "AQID",
+      arrow: new Uint8Array([1, 2, 3]),
       primaryKey: undefined,
       replacement,
     });
   });
 
-  it("rejects oversized encoded Arrow before base64 allocation or transport", async () => {
+  it("rejects oversized encoded Arrow before transport", async () => {
     const oversized = {
       byteLength: MAX_LOCAL_ARROW_BYTES + 1,
     } as Uint8Array;

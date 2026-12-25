@@ -101,6 +101,7 @@ const KEY_LABELS: Record<string, string> = {
   dataSourceId: "Data source",
   runtimeControls: "Viewer controls",
   items: "Tiles",
+  aboutItemIds: "Charts the note is about",
   sorts: "Sort",
 };
 
@@ -192,6 +193,11 @@ function changeNote(row: DetailRow, names?: ChangeNames): string {
   const valueKey = row.key.split(" · ").at(-1)!;
   // A note's text is shown whole, before and after, under the change.
   if (valueKey === "content") return "Text changed";
+  // Tile ids mean nothing to a reviewer, and their charts' names are not here.
+  if (valueKey === "aboutItemIds") {
+    if (!Array.isArray(row.after)) return "Every chart";
+    return `${row.after.length} chosen`;
+  }
   const read = (value: unknown) =>
     readableValue(valueKey, redactSecretRefs(value), names);
   return `${read(row.before)} → ${read(row.after)}`;

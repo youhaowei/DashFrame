@@ -146,6 +146,12 @@ export function draftStatus(
   const unbound = review.lateBound.length;
   if (review.commandCount === 0)
     return { tone: "blocked", label: "No changes yet" };
+  const conflicts = review.conflicts.length;
+  if (conflicts > 0)
+    return {
+      tone: "blocked",
+      label: `${conflicts} conflict${conflicts === 1 ? "" : "s"} to resolve`,
+    };
   if ((review.diff as PreviewDiff).error)
     return { tone: "blocked", label: "A change can't be applied" };
   if (unbound > 0)

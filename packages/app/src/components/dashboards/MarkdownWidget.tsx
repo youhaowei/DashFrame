@@ -1,6 +1,6 @@
 import { Button, Textarea, cn } from "@wystack/ui-react";
 import { CheckIcon, CloseIcon } from "@wystack/ui-react/icons";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 
 interface MarkdownWidgetProps {
@@ -13,6 +13,8 @@ interface MarkdownWidgetProps {
   isSaving?: boolean;
   /** Offered on an empty note while the report is being edited. */
   onStartEditing?: () => void;
+  /** Settings of the note, beside Cancel and Save while it is edited. */
+  editorSettings?: ReactNode;
   className?: string;
 }
 
@@ -23,6 +25,7 @@ export function MarkdownWidget({
   onCancel,
   isSaving = false,
   onStartEditing,
+  editorSettings,
   className,
 }: MarkdownWidgetProps) {
   // Edit buffer — initialized from `content` and synced with external changes
@@ -53,7 +56,8 @@ export function MarkdownWidget({
           placeholder="Write a note… Markdown works: **bold**, - lists, > quotes"
           autoFocus
         />
-        <div className="flex justify-end gap-2">
+        <div className="flex items-center gap-2">
+          <div className="mr-auto flex min-w-0">{editorSettings}</div>
           <Button
             label="Cancel"
             variant="ghost"

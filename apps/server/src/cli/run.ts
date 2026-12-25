@@ -18,7 +18,7 @@ import type { CliTool, Connection } from "./connection";
 export const BUILT_IN_HELP = `Usage: dashframe <command> [options]
 
   serve                 Start a DashFrame server (dashframe serve --help)
-  import <file>         Import a CSV or JSON file as a table
+  import <file>         Import a CSV, TSV, Excel (first sheet) or JSON file
                           --name <name>        Table name (default: file name)
                           --replace <tableId>  Put the file's rows in this table
   review [draftId]      Open a draft's review page in the browser
