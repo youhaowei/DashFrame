@@ -30,6 +30,7 @@
     "setup": "git submodule update --init --recursive && bun install && bun run build:wystack",
     "build:wystack": "bun run --cwd libs/wystack build",
     "dashframe": "bun run apps/server/src/cli.ts",
+    "build:npm": "bun run build:wystack && NEXT_PUBLIC_POSTHOG_KEY= turbo build --filter=@dashframe/web && bun apps/server/scripts/build-npm.ts",
     "dev": "sh -c 'exec node apps/desktop/scripts/dev.mjs'",
     "dev:info": "node scripts/dev-worktree.mjs identity",
     "dev:status": "node scripts/dev-worktree.mjs status-all",

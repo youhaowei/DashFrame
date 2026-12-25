@@ -275,11 +275,10 @@ function ownedProcess(
   };
 }
 
-async function deployFunctions(
-  options: LocalConvexOptions,
-  state: string,
+async function setEnvironment(
   url: string,
   config: Config,
+  changes: { name: string; value: string | null }[],
 ) {
   await retryDeployment(async () => {
     const response = await fetch(`${url}/api/update_environment_variables`, {
@@ -288,23 +287,93 @@ async function deployFunctions(
         "Content-Type": "application/json",
         Authorization: `Convex ${config.adminKey}`,
       },
-      body: JSON.stringify({
-        changes: [
-          { name: "DASHFRAME_DEPLOYMENT_MODE", value: "local" },
-          { name: "DASHFRAME_AUTH_ISSUER", value: options.auth.issuer },
-          { name: "DASHFRAME_AUTH_JWKS", value: options.auth.jwksDataUri },
-        ],
-      }),
+      body: JSON.stringify({ changes }),
       signal: AbortSignal.timeout(10_000),
     });
     await response.body?.cancel();
     if (!response.ok)
       throw new DeploymentFailure(
-        "Could not configure local Convex authentication.",
+        "Could not configure the local Convex deployment.",
         response.status === 429,
       );
   });
+}
 
+/** Written beside functions that were bundled ahead of time. */
+export const FUNCTIONS_DIGEST_FILE = "bundle.sha256";
+const DEPLOYED_DIGEST = "DASHFRAME_FUNCTIONS_DIGEST";
+
+/** Source functions have no digest: what they import can change unnoticed. */
+async function bundledDigest(directory: string): Promise<string | undefined> {
+  try {
+    const digest = await readFile(
+      path.join(directory, FUNCTIONS_DIGEST_FILE),
+      "utf8",
+    );
+    return `${CONVEX_VERSION}:${digest.trim()}`;
+  } catch (error) {
+    if (hasErrorCode(error, "ENOENT")) return undefined;
+    throw error;
+  }
+}
+
+/** Kept in the deployment itself, so it always describes that database. */
+async function deployedDigest(
+  url: string,
+  config: Config,
+): Promise<string | undefined> {
+  try {
+    const response = await fetch(`${url}/api/query`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Convex ${config.adminKey}`,
+      },
+      body: JSON.stringify({
+        path: "_system/cli/queryEnvironmentVariables:get",
+        args: { name: DEPLOYED_DIGEST },
+        format: "json",
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    const body = (await response.json()) as {
+      value?: { value?: string } | null;
+    };
+    return body.value?.value;
+  } catch {
+    // Unknown only costs a deployment that may not have been needed.
+    return undefined;
+  }
+}
+
+async function prepareDeployment(
+  options: LocalConvexOptions,
+  state: string,
+  url: string,
+  config: Config,
+) {
+  await setEnvironment(url, config, [
+    { name: "DASHFRAME_DEPLOYMENT_MODE", value: "local" },
+    { name: "DASHFRAME_AUTH_ISSUER", value: options.auth.issuer },
+    { name: "DASHFRAME_AUTH_JWKS", value: options.auth.jwksDataUri },
+  ]);
+  const digest = await bundledDigest(options.functionsDirectory);
+  if (digest && digest === (await deployedDigest(url, config))) return;
+  // Cleared first: a deployment that stops halfway must not look complete.
+  await setEnvironment(url, config, [{ name: DEPLOYED_DIGEST, value: null }]);
+  await deployFunctions(options, state, url, config);
+  if (digest)
+    await setEnvironment(url, config, [
+      { name: DEPLOYED_DIGEST, value: digest },
+    ]);
+}
+
+async function deployFunctions(
+  options: LocalConvexOptions,
+  state: string,
+  url: string,
+  config: Config,
+) {
   const require = createRequire(import.meta.url);
   const convexPackagePath = require.resolve("convex/package.json");
   const convexPackage = JSON.parse(
@@ -424,6 +493,44 @@ function ownerIsAlive(ownerPid: number) {
   }
 }
 
+interface PreviousOwner {
+  backendPid?: unknown;
+  url?: unknown;
+}
+
+/**
+ * A host that was killed leaves its backend running, and a second backend on
+ * the same database could corrupt it. The PID may belong to another program by
+ * now, so stop it only while this project's own deployment answers there.
+ */
+async function stopOrphanedBackend(
+  previous: PreviousOwner | undefined,
+  config: Config,
+) {
+  const { backendPid, url } = previous ?? {};
+  if (typeof backendPid !== "number" || typeof url !== "string") return;
+  const answers = async () => {
+    try {
+      const response = await fetch(`${url}/instance_name`, {
+        signal: AbortSignal.timeout(1_000),
+      });
+      return (await response.text()) === config.deploymentName;
+    } catch {
+      return false;
+    }
+  };
+  if (!ownerIsAlive(backendPid) || !(await answers())) return;
+  process.kill(backendPid, "SIGTERM");
+  for (let attempt = 0; attempt < 50; attempt++) {
+    if (!ownerIsAlive(backendPid)) return;
+    if (attempt === 25) process.kill(backendPid, "SIGKILL");
+    await delay(200);
+  }
+  throw new Error(
+    "A database process from an earlier run could not be stopped; existing data was preserved.",
+  );
+}
+
 async function acquireRuntimeLock(lockPath: string) {
   const reclaimPath = `${lockPath}.reclaim`;
   let reclaim: Awaited<ReturnType<typeof open>>;
@@ -463,15 +570,17 @@ async function acquireRuntimeLockWithGuard(lockPath: string) {
         if (!hasErrorCode(error, "ENOENT")) throw error;
         await rename(candidatePath, lockPath);
         acquired = true;
-        return candidate;
+        return { lock: candidate, previous: undefined };
       }
 
       snapshot = await open(snapshotPath, "r");
       let ownerPid: number | undefined;
+      let previous: PreviousOwner | undefined;
       try {
-        const value = JSON.parse(await snapshot.readFile("utf8")) as {
-          ownerPid?: unknown;
-        };
+        const value = JSON.parse(
+          await snapshot.readFile("utf8"),
+        ) as PreviousOwner & { ownerPid?: unknown };
+        previous = value;
         if (
           typeof value.ownerPid === "number" &&
           Number.isSafeInteger(value.ownerPid) &&
@@ -487,7 +596,7 @@ async function acquireRuntimeLockWithGuard(lockPath: string) {
 
       await rename(candidatePath, lockPath);
       acquired = true;
-      return candidate;
+      return { lock: candidate, previous };
     } finally {
       await snapshot?.close();
       await rm(snapshotPath, { force: true });
@@ -522,7 +631,7 @@ export async function startLocalConvex(
   await mkdir(state, { recursive: true, mode: 0o700 });
   await chmod(state, 0o700);
   const lockPath = path.join(state, "runtime.lock");
-  const lock = await acquireRuntimeLock(lockPath);
+  const { lock, previous } = await acquireRuntimeLock(lockPath);
   await lock.close();
   let backend: ReturnType<typeof ownedProcess> | undefined;
   let released = false;
@@ -537,6 +646,7 @@ export async function startLocalConvex(
     })());
   try {
     const config = await loadOrCreateConfig(state, binary);
+    await stopOrphanedBackend(previous, config);
     const cloud = await reservePort();
     let site: Awaited<ReturnType<typeof reservePort>>;
     try {
@@ -571,7 +681,11 @@ export async function startLocalConvex(
     );
     await writeFile(
       lockPath,
-      JSON.stringify({ ownerPid: process.pid, backendPid: backend.pid }),
+      JSON.stringify({
+        ownerPid: process.pid,
+        backendPid: backend.pid,
+        url,
+      }),
       { mode: 0o600 },
     );
     await waitUntil(
@@ -588,7 +702,7 @@ export async function startLocalConvex(
     await delay(200);
     if (backend.exited)
       throw new Error("Local Convex could not own its loopback ports.");
-    await deployFunctions(options, state, url, config);
+    await prepareDeployment(options, state, url, config);
     const client = createAdminInternalClient({
       url,
       adminKey: config.adminKey,

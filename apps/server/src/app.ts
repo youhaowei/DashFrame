@@ -64,6 +64,8 @@ export interface DashframeServerOptions {
   web?: { root: string; origins: readonly string[] };
   hostname?: string;
   port?: number;
+  /** Listen on any free port when another program has `port`. */
+  portFallback?: boolean;
   authToken?: string;
   authRef?: SecretRef;
   /**
@@ -488,7 +490,11 @@ export async function createDashframeServer(
         { fetch: app.fetch, hostname, port: options.port ?? 0 },
         (info) => resolve({ server, port: info.port }),
       );
-      server.on("error", reject);
+      server.on("error", (error: NodeJS.ErrnoException) => {
+        if (options.portFallback && options.port && error.code === "EADDRINUSE")
+          server.listen({ port: 0, host: hostname });
+        else reject(error);
+      });
       server.on("connection", (socket) => {
         sockets.add(socket);
         socket.on("close", () => sockets.delete(socket));
@@ -532,7 +538,7 @@ async function loadStandaloneWeb(web: DashframeServerOptions["web"]) {
 
 function mountStandaloneRoutes(
   app: Hono,
-  { standalone, web, publicOrigin }: DashframeServerOptions,
+  { standalone, web, publicOrigin, hostname }: DashframeServerOptions,
   serveWeb: Awaited<ReturnType<typeof createStaticWebSurface>> | undefined,
   authenticate: ReturnType<typeof createHostAuthenticator>,
   createContext: (principal: HostContext["principal"]) => HostContext,
@@ -573,6 +579,15 @@ function mountStandaloneRoutes(
         web.origins,
         publicOrigin,
       );
+      // Safari also upgrades loopback addresses, where nothing answers HTTPS.
+      // Decided by the bind, never by the request's own Host.
+      if (isLoopbackHost(hostname) && !publicOrigin) {
+        const csp = response.headers.get("Content-Security-Policy") ?? "";
+        response.headers.set(
+          "Content-Security-Policy",
+          csp.replace("upgrade-insecure-requests", ""),
+        );
+      }
       return response;
     });
 }

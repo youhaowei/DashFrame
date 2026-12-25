@@ -155,6 +155,22 @@ For a server that needs a token, or one started elsewhere (such as the desktop
 app), set `DASHFRAME_URL` and `DASHFRAME_TOKEN`. Importing a file needs the
 server's own token; a named access credential cannot import.
 
+### The npm package
+
+`npx dashframe` runs the published package: the same server and web app, bundled
+for Node, with the setup a checkout does by hand (backend download, encryption
+key, fixed port 3274). Its version is `apps/web`'s.
+
+```sh
+bun run build:npm        # writes apps/server/dist/npm
+node apps/server/scripts/smoke-npm.mjs  # packs, installs and starts it
+```
+
+What a user reads on npm is `apps/server/npm/README.md`. Publishing is manual:
+`npm publish` in `apps/server/dist/npm`. The package has no license file or
+`license` field yet. Raising `BACKEND_VERSION` after a release needs an upgrade
+path first, because existing projects refuse to start on another version.
+
 ### Packages
 
 Each package is a TypeScript-first workspace member that exposes its source through

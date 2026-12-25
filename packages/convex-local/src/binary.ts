@@ -1,18 +1,10 @@
-import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import {
-  access,
-  chmod,
-  mkdir,
-  readFile,
-  rename,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { access, chmod, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { inflateRaw } from "node:zlib";
 
 export const BACKEND_VERSION = "precompiled-2026-08-25-7cce8fb";
 export const CONVEX_VERSION = "1.37.0";
@@ -72,7 +64,6 @@ export function backendTarget(
     archive: `convex-local-backend-${release.triple}.zip`,
   };
 }
-type BackendTarget = ReturnType<typeof backendTarget>;
 
 export function backendExecutableName(): string {
   return backendTarget().executable;
@@ -120,86 +111,114 @@ export async function verifyBackendBinary(
   return path.resolve(binaryPath);
 }
 
-async function extractBinary(
-  archive: string,
-  destination: string,
-  target: BackendTarget,
+const inflate = promisify(inflateRaw);
+
+/**
+ * Reads one file out of a zip archive. Done here because a computer that only
+ * has Node may have no unzip program. The caller checks the result's digest.
+ */
+export async function extractZipEntry(
+  archive: Uint8Array,
+  name: string,
 ): Promise<Buffer> {
-  if (process.platform !== "win32") {
-    const { stdout } = await promisify(execFile)(
-      "/usr/bin/unzip",
-      ["-p", archive, target.executable],
-      { encoding: "buffer", maxBuffer: 256 * 1024 * 1024 },
-    );
-    return stdout;
+  const zip = Buffer.from(
+    archive.buffer,
+    archive.byteOffset,
+    archive.byteLength,
+  );
+  const end = zip.lastIndexOf(Buffer.from("PK\x05\x06", "latin1"));
+  if (end === -1) throw new Error("Convex release archive is not a zip file.");
+  const entries = zip.readUInt16LE(end + 10);
+  let offset = zip.readUInt32LE(end + 16);
+  for (let index = 0; index < entries; index += 1) {
+    const method = zip.readUInt16LE(offset + 10);
+    const compressedSize = zip.readUInt32LE(offset + 20);
+    const nameLength = zip.readUInt16LE(offset + 28);
+    const nameStart = offset + 46;
+    if (zip.toString("utf8", nameStart, nameStart + nameLength) === name) {
+      const local = zip.readUInt32LE(offset + 42);
+      const start =
+        local +
+        30 +
+        zip.readUInt16LE(local + 26) +
+        zip.readUInt16LE(local + 28);
+      const data = zip.subarray(start, start + compressedSize);
+      if (method === 0) return data;
+      if (method === 8) return inflate(data);
+      throw new Error("Convex release archive uses unsupported compression.");
+    }
+    offset =
+      nameStart +
+      nameLength +
+      zip.readUInt16LE(offset + 30) +
+      zip.readUInt16LE(offset + 32);
   }
-  const folder = `${destination}.extract`;
-  await mkdir(folder, { mode: 0o700 });
+  throw new Error(`Convex release archive has no ${name}.`);
+}
+
+export interface DownloadOptions {
+  /** Replaces the global fetch, for a host that must go through a proxy. */
+  fetch?: typeof fetch;
+  onProgress?: (receivedBytes: number, totalBytes: number | undefined) => void;
+}
+
+const STALL_MS = 60_000;
+
+/** Fails when the connection stalls, not when a slow one takes long. */
+async function download(
+  file: string,
+  { fetch: fetchImpl = fetch, onProgress }: DownloadOptions = {},
+): Promise<Buffer> {
+  const stalled = new AbortController();
+  const timer = setTimeout(
+    () => stalled.abort(new Error(`Downloading ${file} stalled.`)),
+    STALL_MS,
+  );
   try {
-    // EncodedCommand carries a quoted literal path, never a caller-supplied program.
-    const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'";
-    const command = `$ErrorActionPreference='Stop'; Expand-Archive -LiteralPath ${quote(archive)} -DestinationPath ${quote(folder)}`;
-    await promisify(execFile)(
-      path.win32.join(
-        process.env.SystemRoot ?? "C:\\Windows",
-        "System32",
-        "WindowsPowerShell",
-        "v1.0",
-        "powershell.exe",
-      ),
-      [
-        "-NoProfile",
-        "-NonInteractive",
-        "-EncodedCommand",
-        Buffer.from(command, "utf16le").toString("base64"),
-      ],
-      { timeout: 60_000, windowsHide: true },
+    const response = await fetchImpl(
+      `https://github.com/get-convex/convex-backend/releases/download/${BACKEND_VERSION}/${file}`,
+      { signal: stalled.signal },
     );
-    return await readFile(path.join(folder, target.executable));
+    if (!response.ok || !response.body)
+      throw new Error(`Could not download ${file} (${response.status}).`);
+    const total = Number(response.headers.get("content-length")) || undefined;
+    const chunks: Uint8Array[] = [];
+    let received = 0;
+    for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+      timer.refresh();
+      chunks.push(chunk);
+      received += chunk.byteLength;
+      onProgress?.(received, total);
+    }
+    return Buffer.concat(chunks);
   } finally {
-    await rm(folder, { recursive: true, force: true });
+    clearTimeout(timer);
   }
 }
 
-/** Explicit development/build provisioning, separate from the offline runtime. */
+/** Explicit provisioning, separate from the offline runtime. */
 export async function provisionBackendBinary(
   outputPath?: string,
   target = backendTarget(),
+  options: DownloadOptions = {},
 ): Promise<string> {
   const destination = outputPath ?? defaultBinaryPath(target);
-  const response = await fetch(
-    `https://github.com/get-convex/convex-backend/releases/download/${BACKEND_VERSION}/${target.archive}`,
-    {
-      signal: AbortSignal.timeout(120_000),
-    },
-  );
-  if (!response.ok)
-    throw new Error(
-      `Could not download pinned Convex backend (${response.status}).`,
-    );
-  const archive = new Uint8Array(await response.arrayBuffer());
+  const archive = await download(target.archive, options);
   if (sha256(archive) !== target.archiveSha256)
     throw new Error("Convex release archive checksum mismatch.");
-  const licenseResponse = await fetch(
-    `https://github.com/get-convex/convex-backend/releases/download/${BACKEND_VERSION}/LICENSE.md`,
-    { signal: AbortSignal.timeout(30_000) },
-  );
-  if (!licenseResponse.ok)
-    throw new Error("Could not download the Convex backend license.");
-  const license = new Uint8Array(await licenseResponse.arrayBuffer());
+  const license = await download("LICENSE.md", { fetch: options.fetch });
   if (
     sha256(license) !==
     "cee614f23a461cb4aba2910e7127ae0969bcf42a0a91a38d3e3449d843383086"
   )
     throw new Error("Convex license checksum mismatch.");
+  const executable = await extractZipEntry(archive, target.executable);
+  if (sha256(executable) !== target.binarySha256)
+    throw new Error("Convex executable checksum mismatch.");
   await mkdir(path.dirname(destination), { recursive: true, mode: 0o700 });
   const temporary = `${destination}.${randomUUID()}`;
   try {
-    await writeFile(`${temporary}.zip`, archive, { mode: 0o600, flag: "wx" });
-    const stdout = await extractBinary(`${temporary}.zip`, temporary, target);
-    if (sha256(stdout) !== target.binarySha256)
-      throw new Error("Convex executable checksum mismatch.");
-    await writeFile(temporary, stdout, { mode: 0o700, flag: "wx" });
+    await writeFile(temporary, executable, { mode: 0o700, flag: "wx" });
     await chmod(temporary, 0o700);
     await writeFile(
       path.join(path.dirname(destination), "LICENSE.md"),
@@ -209,7 +228,6 @@ export async function provisionBackendBinary(
     await rename(temporary, destination);
     return destination;
   } finally {
-    await rm(`${temporary}.zip`, { force: true });
     await rm(temporary, { force: true });
   }
 }

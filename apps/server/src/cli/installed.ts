@@ -1,0 +1,107 @@
+/**
+ * What the published `dashframe` package does before it starts the server, so
+ * that one command is enough: the checkout's build and setup steps are done by
+ * hand there and by this file here.
+ */
+import {
+  backendTarget,
+  provisionBackendBinary,
+  verifyBackendBinary,
+} from "@dashframe/convex-local";
+import { randomBytes } from "node:crypto";
+import { access, mkdir, readdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { EnvHttpProxyAgent, fetch as proxiedFetch } from "undici";
+
+/** Files the published package carries beside its code. */
+export interface InstalledApp {
+  version: string;
+  /** Fixed, so that bookmarks and connected AI clients survive a restart. */
+  port: number;
+  webRoot: string;
+  functionsDirectory: string;
+}
+
+function showProgress(received: number, total: number | undefined): void {
+  if (!process.stderr.isTTY || !total) return;
+  const percent = Math.floor((received / total) * 100);
+  process.stderr.write(
+    `\r  ${percent}% of ${Math.round(total / 1_000_000)} MB${percent === 100 ? "\n" : ""}`,
+  );
+}
+
+/** Downloads the pinned database engine the first time, and after a bad copy. */
+export async function ensureBackend(
+  environment: NodeJS.ProcessEnv,
+): Promise<void> {
+  if (environment.DASHFRAME_CONVEX_BINARY) return;
+  const target = backendTarget();
+  if (await verifyBackendBinary().catch(() => undefined)) return;
+  console.error("Downloading the local database (first run only)…");
+  // Node's own fetch ignores HTTPS_PROXY on the versions we support.
+  const dispatcher = new EnvHttpProxyAgent();
+  try {
+    await provisionBackendBinary(undefined, target, {
+      fetch: ((url: string, init: { signal: AbortSignal }) =>
+        proxiedFetch(url, { ...init, dispatcher })) as unknown as typeof fetch,
+      onProgress: showProgress,
+    });
+  } catch (error) {
+    const { message, cause } = error as Error;
+    const detail = cause instanceof Error ? cause.message : message;
+    throw new Error(
+      `Could not download the local database from github.com: ${detail}. ` +
+        "Check the connection (HTTPS_PROXY is respected) and run the command again.",
+      { cause: error },
+    );
+  } finally {
+    await dispatcher.close();
+  }
+}
+
+async function exists(file: string): Promise<boolean> {
+  return access(file).then(
+    () => true,
+    () => false,
+  );
+}
+
+/**
+ * Connector passwords are only stored encrypted, so give this computer its own
+ * owner-only key. Never makes a second key for secrets that already exist: they
+ * were written under one the person holds, and need that one.
+ */
+export async function withSecretKey(
+  dataDir: string,
+  environment: NodeJS.ProcessEnv,
+): Promise<NodeJS.ProcessEnv> {
+  if (
+    environment.DASHFRAME_SECRET_KEY !== undefined ||
+    environment.DASHFRAME_SECRET_KEY_FILE !== undefined
+  )
+    return environment;
+  const file = path.join(dataDir, "secret.key");
+  if (!(await exists(file))) {
+    const blobs = path.join(dataDir, "access-credentials", "blobs");
+    if ((await readdir(blobs).catch(() => [])).length > 0) return environment;
+    await mkdir(dataDir, { recursive: true, mode: 0o700 });
+    await writeFile(file, `${randomBytes(32).toString("base64")}\n`, {
+      mode: 0o600,
+      flag: "wx",
+    });
+  }
+  return { ...environment, DASHFRAME_SECRET_KEY_FILE: file };
+}
+
+/** Whether a DashFrame server answers at an address an earlier run recorded. */
+export async function isDashframe(url: string): Promise<boolean> {
+  try {
+    const response = await fetch(new URL("/api/runtime", url), {
+      signal: AbortSignal.timeout(3_000),
+    });
+    const body = (await response.json()) as { convexUrl?: unknown };
+    return response.ok && typeof body.convexUrl === "string";
+  } catch {
+    return false;
+  }
+}

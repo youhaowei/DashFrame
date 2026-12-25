@@ -31,6 +31,7 @@ import { isLoopbackHost } from "./bind-host";
 import { readOptionalGoogleOAuthConfig } from "./connector-setup/oauth-provider";
 import type { McpMode } from "./mcp/route";
 import { recordEndpoint } from "./cli/endpoint";
+import type { InstalledApp } from "./cli/installed";
 import { resolveDataDir } from "./data-dir";
 import {
   ENCRYPTED_FILE_BACKEND_NAME,
@@ -461,21 +462,27 @@ export function createStandaloneServerOptions(
   project: LocalProjectHandle,
   secretServices: StandaloneSecretServices,
   arrowEngine: QueryEngine,
+  installed?: InstalledApp,
 ): DashframeServerOptions {
+  const webRoot = process.env.DASHFRAME_WEB_ROOT || installed?.webRoot;
   return {
     project,
     dataFrameStorage: new FileDataFrameStorage(
       path.join(project.dir, "dataframes"),
     ),
     standalone: standaloneEmbed(process.env),
-    web: process.env.DASHFRAME_WEB_ROOT
+    convexRuntime: installed && {
+      functionsDirectory: installed.functionsDirectory,
+    },
+    web: webRoot
       ? {
-          root: process.env.DASHFRAME_WEB_ROOT,
+          root: webRoot,
           origins: embedOrigins(process.env.DASHFRAME_EMBED_ORIGINS),
         }
       : undefined,
     hostname: opts.hostname,
-    port: opts.port,
+    port: opts.port ?? installed?.port,
+    portFallback: opts.port === undefined,
     mcpMode: opts.mcpMode,
     corsOrigin: opts.corsOrigin,
     publicOrigin: opts.publicOrigin,
@@ -483,6 +490,20 @@ export function createStandaloneServerOptions(
     arrowEngine,
     ...secretServices,
     googleOAuth: readOptionalGoogleOAuthConfig(),
+  };
+}
+
+const STOP_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+
+/**
+ * A signal's default action skips "exit" handlers, and with them the one that
+ * stops Convex. Covers startup, before there is a server to close.
+ */
+function exitOnSignal(): () => void {
+  const exit = () => process.exit(1);
+  for (const signal of STOP_SIGNALS) process.on(signal, exit);
+  return () => {
+    for (const signal of STOP_SIGNALS) process.off(signal, exit);
   };
 }
 
@@ -497,8 +518,8 @@ function closeOnSignal(
     closing = true;
     await shutdownStandaloneResources({ project, server, engine });
   };
-  process.on("SIGINT", () => void close());
-  process.on("SIGTERM", () => void close());
+  // SIGHUP is the terminal window closing.
+  for (const signal of STOP_SIGNALS) process.on(signal, () => void close());
 }
 
 export interface StandaloneShutdownResources {
@@ -551,11 +572,15 @@ async function closeProjectAfterStartupFailure(
   }
 }
 
-export async function main(args = process.argv.slice(2)): Promise<void> {
+/** Starts the server and returns its address, or nothing after `--help`. */
+export async function main(
+  args = process.argv.slice(2),
+  installed?: InstalledApp,
+): Promise<string | undefined> {
   const parsedOptions = parseArgs(args);
   if (parsedOptions.help) {
     printHelp();
-    return;
+    return undefined;
   }
   const opts = {
     ...parsedOptions,
@@ -566,7 +591,17 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
 
   const projectDir = resolveProjectDirectory(opts);
   const dataDir = resolveDataDir(opts);
-  const secretServices = await createStandaloneSecretServices(dataDir);
+  let environment = process.env;
+  if (installed) {
+    const setup = await import("./cli/installed");
+    await setup.ensureBackend(environment);
+    environment = await setup.withSecretKey(dataDir, environment);
+    console.log("Starting DashFrame…");
+  }
+  const secretServices = await createStandaloneSecretServices(
+    dataDir,
+    environment,
+  );
   // Only meaningful once a vault exists: the check guards where host-local
   // access-credential blobs land, and a keyless serve never writes any. Running
   // it unconditionally would hard-fail an unusual --project/--data-dir layout
@@ -575,6 +610,7 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
     assertAccessRootOutsideProject(projectDir, dataDir);
   }
 
+  const startupDone = exitOnSignal();
   const project = await openLocalProject({
     dir: projectDir,
     name: opts.name,
@@ -584,9 +620,15 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
   let server: DashframeServer;
   try {
     engine = await createStandaloneArrowEngine();
-    console.log("[dashframe] native DuckDB engine ready");
+    if (!installed) console.log("[dashframe] native DuckDB engine ready");
     server = await createDashframeServer(
-      createStandaloneServerOptions(opts, project, secretServices, engine),
+      createStandaloneServerOptions(
+        opts,
+        project,
+        secretServices,
+        engine,
+        installed,
+      ),
     );
   } catch (error) {
     await disposeEngineAfterStartupFailure(engine);
@@ -594,8 +636,21 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
     throw error;
   }
 
+  startupDone();
   closeOnSignal(project, server, engine);
   process.on("exit", recordEndpoint(dataDir, server.url));
+
+  if (installed) {
+    console.log(`\nDashFrame is running at ${server.url}`);
+    if (opts.port === undefined && server.port !== installed.port)
+      console.log(
+        `Another program is using port ${installed.port}, so this address will change next time. ` +
+          "Pass --port <port> to choose a fixed one.",
+      );
+    console.log(`Your data stays on this computer, in ${project.dir}`);
+    console.log("Press Ctrl+C to stop.\n");
+    return server.url;
+  }
 
   console.log(`[dashframe] project: ${project.dir}`);
   // Enabled/disabled only — never key material, and never a key ID derived
@@ -624,6 +679,7 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
   }
   console.log(`[dashframe] listening: ${server.url}`);
   console.log("[dashframe] ready");
+  return server.url;
 }
 
 if (import.meta.main) {

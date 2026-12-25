@@ -17,6 +17,8 @@ import type { CliTool, Connection } from "./connection";
 
 export const BUILT_IN_HELP = `Usage: dashframe <command> [options]
 
+  (no command)          Start DashFrame and open it in the browser
+                        (npm package only; a checkout prints this help)
   serve                 Start a DashFrame server (dashframe serve --help)
   import <file>         Import a CSV or JSON file as a table
                           --name <name>        Table name (default: file name)

@@ -31,16 +31,16 @@
     "start": "bun run src/index.ts",
     "test": "vp test run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "vp lint src",
+    "lint": "vp lint src scripts",
     "check": "bun run typecheck && bun run lint"
   },
   "dependencies": {
     "@dashframe/assistant": "workspace:*",
+    "@dashframe/connector-convex": "workspace:*",
     "@dashframe/connector-ga4": "workspace:*",
     "@dashframe/connector-local": "workspace:*",
     "@dashframe/connector-notion": "workspace:*",
     "@dashframe/connector-postgres": "workspace:*",
-    "@dashframe/connector-convex": "workspace:*",
     "@dashframe/connector-rest": "workspace:*",
     "@dashframe/convex-backend": "workspace:*",
     "@dashframe/convex-local": "workspace:*",
@@ -62,6 +62,7 @@
     "ipaddr.js": "2.4.0",
     "iron-session": "9.0.1",
     "jose": "6.2.3",
+    "undici": "7.30.5",
     "ws": "^8.18.0",
     "zod": "^4.1.12"
   },
