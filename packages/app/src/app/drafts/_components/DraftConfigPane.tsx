@@ -44,7 +44,7 @@ function Setting({ label, children }: { label: string; children: ReactNode }) {
 const ORIGIN_COPY: Record<DraftSummary["createdBy"], string> = {
   user: "In your browser",
   host: "Through an app connected to DashFrame",
-  service: "Through an app you gave access to",
+  service: "Through an app that was given access",
 };
 
 export interface DraftConfigPaneProps {
