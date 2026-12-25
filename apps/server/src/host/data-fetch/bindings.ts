@@ -10,6 +10,7 @@ import { Table, tableFromIPC, tableToIPC } from "apache-arrow";
 
 import type { HostContext } from "../context";
 import {
+  bigQueryConnectorFor,
   ga4ConnectorFor,
   notionConnectorFor,
   postgresConnectorFor,
@@ -215,13 +216,13 @@ async function fetchPagedRemoteBinding(
 
 /**
  * Notion exhausts its source inside one connector query. Hosted PostgreSQL
- * reads one bounded window and rejects results above its row ceiling instead
+ * and BigQuery read one bounded window and reject results above its row ceiling instead
  * of paginating. Keep provider-specific continuation ownership below this seam.
  */
 async function fetchExhaustiveRemoteBinding(
   ctx: HostContext,
   binding: SourceBinding,
-  kind: "notion" | "postgres",
+  kind: "bigquery" | "notion" | "postgres",
   connectorFor: (ctx: HostContext, sourceId: UUID) => Promise<QueryConnector>,
 ): Promise<LiveSourceResult> {
   if (
@@ -322,6 +323,18 @@ export async function fetchPostgresBinding(
     binding,
     "postgres",
     postgresConnectorFor,
+  );
+}
+
+export async function fetchBigQueryBinding(
+  ctx: HostContext,
+  binding: SourceBinding,
+): Promise<LiveSourceResult> {
+  return fetchExhaustiveRemoteBinding(
+    ctx,
+    binding,
+    "bigquery",
+    bigQueryConnectorFor,
   );
 }
 
@@ -594,6 +607,10 @@ sourceBindingRegistry.set(
   fetchPostgresBinding,
 );
 sourceBindingRegistry.set(
+  bindingKey("bigquery", SOURCE_BINDING_VERSION),
+  fetchBigQueryBinding,
+);
+sourceBindingRegistry.set(
   bindingKey("local", SOURCE_BINDING_VERSION),
   fetchLocalBinding,
 );
@@ -611,19 +628,16 @@ export async function fetchSourceBinding(
   return adapter(ctx, binding);
 }
 
-/** PostgreSQL's live path pulls one cursor batch; preview query() stays bounded. */
-export async function* streamPostgresBinding(
-  ctx: HostContext,
+/**
+ * Relays a connector's batches after checking each one against the table's
+ * persisted columns and the run's batch limit.
+ */
+async function* relayBatches(
   binding: SourceBinding,
-  signal?: AbortSignal,
-  batchBytes = DEFAULT_TRANSFER_LIMITS.batchBytes,
+  batches: AsyncIterable<Omit<LiveSourceResult, "provenance">>,
+  signal: AbortSignal | undefined,
+  batchBytes: number,
 ): AsyncGenerator<Uint8Array> {
-  if (
-    binding.connectorKind !== "postgres" ||
-    binding.sourceBindingVersion !== "v1"
-  )
-    throw new Error("TARGET_NOT_READY");
-  const connector = await postgresConnectorFor(ctx, binding.dataSourceId);
   let structure: string | undefined;
   let physical: string | undefined;
   const persisted = JSON.stringify({
@@ -633,11 +647,7 @@ export async function* streamPostgresBinding(
     })),
   });
   try {
-    for await (const batch of connector.queryBatches(
-      binding.table.table,
-      binding.table.id,
-      { signal, batchRows: 2048 },
-    )) {
+    for await (const batch of batches) {
       signal?.throwIfAborted();
       // Measure decoded size without allocating it, using this run's batch limit.
       if (Buffer.byteLength(batch.arrowBuffer, "base64") > batchBytes)
@@ -658,6 +668,7 @@ export async function* streamPostgresBinding(
       [
         "SOURCE_SCHEMA_CHANGED",
         "SOURCE_VALUE_UNSUPPORTED",
+        "SOURCE_RESULT_TOO_LARGE",
         "FETCH_BATCH_BYTES_EXCEEDED",
       ].includes(code)
         ? code
@@ -665,6 +676,54 @@ export async function* streamPostgresBinding(
       { cause: error },
     );
   }
+}
+
+/** PostgreSQL's live path pulls one cursor batch; preview query() stays bounded. */
+export async function* streamPostgresBinding(
+  ctx: HostContext,
+  binding: SourceBinding,
+  signal?: AbortSignal,
+  batchBytes = DEFAULT_TRANSFER_LIMITS.batchBytes,
+): AsyncGenerator<Uint8Array> {
+  if (
+    binding.connectorKind !== "postgres" ||
+    binding.sourceBindingVersion !== SOURCE_BINDING_VERSION
+  )
+    throw new Error("TARGET_NOT_READY");
+  const connector = await postgresConnectorFor(ctx, binding.dataSourceId);
+  yield* relayBatches(
+    binding,
+    connector.queryBatches(binding.table.table, binding.table.id, {
+      signal,
+      batchRows: 2048,
+    }),
+    signal,
+    batchBytes,
+  );
+}
+
+/** BigQuery's live path lists one page of rows at a time. */
+export async function* streamBigQueryBinding(
+  ctx: HostContext,
+  binding: SourceBinding,
+  signal?: AbortSignal,
+  batchBytes = DEFAULT_TRANSFER_LIMITS.batchBytes,
+): AsyncGenerator<Uint8Array> {
+  if (
+    binding.connectorKind !== "bigquery" ||
+    binding.sourceBindingVersion !== SOURCE_BINDING_VERSION
+  )
+    throw new Error("TARGET_NOT_READY");
+  const connector = await bigQueryConnectorFor(ctx, binding.dataSourceId);
+  yield* relayBatches(
+    binding,
+    connector.queryBatches(binding.table.table, binding.table.id, {
+      signal,
+      maxBatchBytes: batchBytes,
+    }),
+    signal,
+    batchBytes,
+  );
 }
 
 /** Pull one bounded GA4 page only after the consumer accepts the previous one. */

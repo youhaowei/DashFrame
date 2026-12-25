@@ -1,8 +1,8 @@
 "use client";
 
 import {
+  chartExpression,
   measureChartDensity,
-  quoteIdentifier,
   type ChartDensity,
 } from "@dashframe/engine";
 import {
@@ -12,17 +12,13 @@ import {
 } from "@dashframe/types";
 import { useEffect, useState } from "react";
 
-import {
-  isDateExpression,
-  isExpressionBoundColor,
-} from "./renderers/vgplot-renderer";
 import { useVisualization } from "./VisualizationProvider";
 
 /** A quoted column or a date transform; other expressions aren't countable. */
 function axisSql(value: string | undefined): string | undefined {
   if (!value) return undefined;
-  if (isDateExpression(value)) return value;
-  return isExpressionBoundColor(value) ? undefined : quoteIdentifier(value);
+  const { sql, kind } = chartExpression(value);
+  return kind === "aggregate" ? undefined : sql;
 }
 
 /**

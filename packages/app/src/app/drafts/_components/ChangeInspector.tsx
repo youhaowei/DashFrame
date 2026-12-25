@@ -3,7 +3,6 @@ import {
   CHANGE_LABELS,
   FLAG_LABELS,
   KIND_LABELS,
-  formatValue,
   getChangeDetails,
   type ChangeNames,
 } from "@/components/preview-diff/change-details";
@@ -109,10 +108,7 @@ export function ChangeInspector({
                     <span className="block text-[11px] font-medium text-neutral-fg-subtle">
                       {detail.label}
                     </span>
-                    <span className="block">
-                      {detail.note ??
-                        `${formatValue(detail.before)} → ${formatValue(detail.after)}`}
-                    </span>
+                    <span className="block">{detail.note}</span>
                     {detail.meta && (
                       <span className="block text-[11px] tabular-nums text-neutral-fg-subtle">
                         {detail.meta}

@@ -20,6 +20,7 @@ export type HostOperationName =
   | "prepareRemoteDataTable"
   | "listNotionDatabases"
   | "listPostgresTables"
+  | "listBigQueryTables"
   | "listGa4Properties"
   | "getConnectorSetupSession"
   | "startConnectorSetup"

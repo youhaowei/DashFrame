@@ -42,6 +42,14 @@ export {
   pivotColor,
 } from "./chart-presentation";
 
+export {
+  buildChartQuery,
+  buildThinnedChartQuery,
+  chartExpression,
+  type ChartChannel,
+  type ChartQueryInput,
+} from "./chart-query";
+
 export { frameTableName } from "./frame-table-name";
 
 export { quoteIdentifier, quoteLiteral } from "./quoting";

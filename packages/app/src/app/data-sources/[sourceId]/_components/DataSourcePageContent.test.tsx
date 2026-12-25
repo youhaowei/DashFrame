@@ -87,6 +87,7 @@ vi.mock("@/data/host", () => ({
     const mutations: Record<string, unknown> = {
       refreshDataTable: mockRefreshTable,
       listGa4Properties: mockListGa4Properties,
+      listBigQueryTables: vi.fn(),
       listPostgresTables: mockListPostgresTables,
       listNotionDatabases: vi.fn(),
       prepareRemoteDataTable: mockPrepareRemoteDataTable,

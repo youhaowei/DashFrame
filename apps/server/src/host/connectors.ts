@@ -1,4 +1,8 @@
 import {
+  makeBigQueryConnector,
+  type BigQueryConnectorConfig,
+} from "@dashframe/connector-bigquery";
+import {
   GoogleAuthorizationError,
   makeGa4Connector,
   type Ga4ReportVersion,
@@ -453,6 +457,46 @@ export const queryPostgresTable = hostOperation({
   },
 });
 
+export async function bigQueryConnectorFor(
+  ctx: HostContext,
+  dataSourceId: UUID,
+): Promise<ReturnType<typeof makeBigQueryConnector>> {
+  const row = (await ctx.metadata.getDataSource(dataSourceId)) as
+    | DataSourceRow
+    | undefined;
+  if (!row) throw new Error(`DataSource ${dataSourceId} not found`);
+  if (row.kind !== "bigquery") {
+    throw new Error(`DataSource ${dataSourceId} is not a BigQuery source`);
+  }
+  const config = (row.config ?? {}) as DataSourceConfig &
+    BigQueryConnectorConfig;
+  const auth = mintBoundResolver(
+    ctx.vault,
+    config.apiKey,
+    `DataSource(${dataSourceId})`,
+  );
+  // The stored config is untyped JSON; only strings reach the connector.
+  const setting = (key: keyof BigQueryConnectorConfig) =>
+    typeof config[key] === "string" ? config[key] : undefined;
+  return makeBigQueryConnector(auth, {
+    projectId: setting("projectId"),
+    dataset: setting("dataset"),
+    dailyTables: setting("dailyTables"),
+  });
+}
+
+export const listBigQueryTables = hostOperation({
+  input: z.object({ dataSourceId: z.string().uuid() }).strict(),
+  run: async (
+    ctx,
+    { dataSourceId },
+  ): Promise<{ id: string; title: string }[]> => {
+    const connector = await bigQueryConnectorFor(ctx, dataSourceId);
+    const tables = await connector.connect();
+    return tables.map((table) => ({ id: table.id, title: table.name }));
+  },
+});
+
 export async function ga4ConnectorFor(
   ctx: HostContext,
   dataSourceId: UUID,
@@ -737,6 +781,10 @@ export const prepareRemoteDataTable = hostOperation({
     } else if (source.kind === "postgres") {
       result = await (
         await postgresConnectorFor(ctx, source.id)
+      ).query(table.table, table.id, pagination);
+    } else if (source.kind === "bigquery") {
+      result = await (
+        await bigQueryConnectorFor(ctx, source.id)
       ).query(table.table, table.id, pagination);
     } else if (source.kind === "googleAnalytics") {
       const connector = await ga4ConnectorFor(ctx, source.id);
