@@ -38,13 +38,20 @@ import {
   type DraftRevision,
 } from "./draft-tools";
 import type { McpMode, McpRequestContext } from "./route";
-import type { SharedToolPort } from "@dashframe/assistant/shared-tools";
+import {
+  DATE_GROUP_HELP,
+  DATE_GROUP_NAMES,
+  dateGroup,
+  isoDate,
+  type SharedToolPort,
+} from "@dashframe/assistant/shared-tools";
 import {
   createSharedMcpTools,
   confirmed,
   unconfirmedProposal,
 } from "./shared-tools";
 import { createViewTools } from "./view-tools";
+import { createWaitTool } from "./wait-tool";
 
 type AssistantTool = {
   name: string;
@@ -485,13 +492,13 @@ function dataTool(
       if (!checked.ok) throw new Error(checked.error.message);
       const response = await app.execute(
         path,
-        { ...(checked.value as object), audience: "agent" },
+        { ...queryInput(checked.value as object), audience: "agent" },
         { principal: context.principal },
       );
       const rawResult = response as Record<string, unknown>;
       const result =
         path === "queryDataFrame"
-          ? rawResult
+          ? withReadableDates(rawResult)
           : publicMaterializationResult(rawResult);
       const failed = result.status === "failed";
       return {
@@ -501,17 +508,71 @@ function dataTool(
             // Clients that read only text still get the host-authored code
             // and message, which are the same safe fields structuredContent
             // carries.
-            text: failed
-              ? failureText(name, result)
-              : [`${name} completed.`, result.withheld]
-                  .filter((part) => typeof part === "string")
-                  .join(" "),
+            text: failed ? failureText(name, result) : JSON.stringify(result),
           },
         ],
         ...(failed ? { isError: true } : {}),
         structuredContent: result,
       };
     },
+  };
+}
+
+/** Turns the period names an agent gives into the host's chart grouping. */
+function queryInput(input: {
+  groupDates?: Array<{ fieldId: string; by: string }>;
+  insight?: {
+    selectedFields: string[];
+    metrics: unknown[];
+    sorts?: Array<{ field: string }>;
+  };
+}): object {
+  const { groupDates, insight, ...rest } = input;
+  if (!insight) return rest;
+  if (!groupDates?.length) return { ...rest, insight };
+  if (!insight.metrics.length)
+    throw new Error("groupDates needs at least one metric to add up.");
+  // The host orders the raw dates before it groups them, so a metric's order
+  // would be the best single date's, not the best period's.
+  if (insight.sorts?.some(({ field }) => field.startsWith("metric_")))
+    throw new Error(
+      "With groupDates, leave the metric out of sorts and sort the result with query_data_frame's sort instead.",
+    );
+  return {
+    ...rest,
+    insight,
+    presentation: {
+      dimensions: insight.selectedFields,
+      transforms: Object.fromEntries(
+        groupDates.map(({ fieldId, by }) => [fieldId, dateGroup(by)]),
+      ),
+    },
+  };
+}
+
+/** Rows keep dates as numbers; an agent reads and filters them as text. */
+function withReadableDates(
+  result: Record<string, unknown>,
+): Record<string, unknown> {
+  if (!Array.isArray(result.schema) || !Array.isArray(result.rows))
+    return result;
+  const dates = new Set(
+    result.schema
+      .filter(isFrameField)
+      .filter(({ type }) => type === "date")
+      .map(({ id }) => id),
+  );
+  if (!dates.size) return result;
+  return {
+    ...result,
+    rows: result.rows.map((row: Record<string, unknown>) =>
+      Object.fromEntries(
+        Object.entries(row).map(([key, value]) => [
+          key,
+          dates.has(key) ? isoDate(value) : value,
+        ]),
+      ),
+    ),
   };
 }
 
@@ -790,7 +851,7 @@ function renderDataFrameTool(
         ),
       ]);
       const rawPage = frameEntry(pageResponse) ?? {};
-      const page = readyFramePage(rawPage);
+      const page = readyFramePage(withReadableDates(rawPage));
       if (page === null) return frameFailure(rawPage);
       const entry = frameEntry(entryResponse);
       if (entry === null) {
@@ -1006,7 +1067,31 @@ function createDataTools(
       context,
       "fetch_data",
       "Materialize an ephemeral Insight result from an already configured DashFrame source. Selected or sorting columns not marked Safe are left out, and `withheld` names them. Returns reusable frame metadata only, never rows or credentials.",
-      Type.Object({ insight }, closed),
+      Type.Object(
+        {
+          insight,
+          groupDates: Type.Optional(
+            Type.Array(
+              Type.Object(
+                {
+                  fieldId: Type.String({
+                    description: "A date field in selectedFields.",
+                  }),
+                  by: Type.Union(
+                    DATE_GROUP_NAMES.map((value) => Type.Literal(value)),
+                  ),
+                },
+                closed,
+              ),
+              {
+                maxItems: 5,
+                description: `Adds the metrics up per period of a date field. ${DATE_GROUP_HELP} Every selected column must be marked Safe.`,
+              },
+            ),
+          ),
+        },
+        closed,
+      ),
       materializationOutputSchema,
       "fetchData",
     ),
@@ -1962,6 +2047,7 @@ export function createMcpTools(
     ...readTools.map((tool) => toMcpTool(tool, true, mode, app, context)),
     ...dataTools,
     ...createViewTools(app, context, queryDataFrame.execute),
+    createWaitTool(app, context),
     ...createDraftReviewTools({
       app,
       context,

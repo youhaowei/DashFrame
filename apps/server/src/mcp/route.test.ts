@@ -590,6 +590,7 @@ describe("MCP route", () => {
         "render_data_frame",
         "show_chart",
         "show_draft",
+        "wait_for_person",
         "list_drafts",
         "read_draft",
         "revise_draft",

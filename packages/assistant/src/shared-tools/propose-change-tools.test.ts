@@ -94,13 +94,13 @@ const JOINED = {
   },
 };
 
-function setup(insight: object = {}) {
+function setup(insight: object = {}, table = TABLE) {
   const stageDraft = vi.fn<SharedToolPort["stageDraft"]>(async () => ({
     draftId: "draft-1",
   }));
   const lists = {
     dataSources: [],
-    dataTables: [TABLE, JOINED.table],
+    dataTables: [table, JOINED.table],
     insights: [{ ...INSIGHT, ...insight }],
     visualizations: [CHART],
     dashboards: [],
@@ -284,6 +284,46 @@ describe("propose_chart_change", () => {
         chartType: "barX",
       }),
     ).rejects.toThrow("needs a metric on x");
+    expect(stageDraft).not.toHaveBeenCalled();
+  });
+
+  it("groups a date axis, and warns when a chart leaves it ungrouped", async () => {
+    const DAY = "55555555-5555-4555-8555-555555555555";
+    const table = {
+      ...TABLE,
+      fields: [
+        ...TABLE.fields,
+        { ...TABLE.fields[0]!, id: DAY, name: "Day", type: "date" },
+      ],
+    } as unknown as DataTable;
+    const { run, staged, stageDraft } = setup({ selectedFields: [DAY] }, table);
+    const encoding = { x: `field:${DAY}`, color: "" };
+    await run("propose_chart_change", {
+      visualizationId: "chart-1",
+      encoding,
+      groupDates: "month",
+    });
+    expect(staged()[0]!.args).toMatchObject({
+      encoding: {
+        x: encoding.x,
+        xTransform: {
+          type: "date",
+          transform: { kind: "temporal", aggregation: "yearMonth" },
+        },
+      },
+    });
+    const ungrouped = { visualizationId: "chart-1", encoding };
+    expect(await run("propose_chart_change", ungrouped)).toMatchObject({
+      warnings: [expect.stringContaining("groupDates")],
+    });
+    stageDraft.mockClear();
+    await expect(
+      run("propose_chart_change", {
+        ...ungrouped,
+        encoding: { ...encoding, color: encoding.x },
+        groupDates: "month",
+      }),
+    ).rejects.toThrow("a color other than the date itself");
     expect(stageDraft).not.toHaveBeenCalled();
   });
 });

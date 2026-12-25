@@ -8,7 +8,7 @@ export const requestColumnReview: SharedTool = {
   name: "request_column_review",
   title: "Ask a person to review columns",
   description:
-    "Ask a person to decide whether agents may read columns that nobody has classified yet. Ask only for columns the task needs, all in one call. It changes no access and does not wait: the person answers in DashFrame by marking each column Safe or Sensitive. Tell them the request is waiting, go on with what does not need these columns, and read the table's column sensitivity later to see the answer. Columns already marked are returned in notRequested; do not ask again for a Sensitive one. Repeating a waiting request returns the same one.",
+    "Ask a person to decide whether agents may read columns that nobody has classified yet. Ask only for columns the task needs, all in one call. It changes no access and does not wait: the person answers in DashFrame by marking each column Safe or Sensitive. Tell them the request is waiting, go on with what does not need these columns, then call wait_for_person if you have it, or read the table's column sensitivity later to see the answer. Columns already marked are returned in notRequested; do not ask again for a Sensitive one. Repeating a waiting request returns the same one.",
   inputSchema: {
     type: "object",
     properties: {

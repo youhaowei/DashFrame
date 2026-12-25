@@ -282,7 +282,13 @@ const CHART_SCRIPT = String.raw`
           if (page.status !== "ready" || !Array.isArray(page.rows) || !page.rows.length) throw new Error("The rest of this chart's data could not be loaded. Ask for the chart again.");
           rows = rows.concat(page.rows);
         }
-        return rows;
+        var dates = [side.chart.x, side.chart.y, side.chart.color, side.chart.size].filter(function (channel) { return channel && channel.kind === "date"; });
+        if (!dates.length) return rows;
+        return rows.map(function (row) {
+          var copy = Object.assign({}, row);
+          dates.forEach(function (channel) { copy[channel.column] = epoch(row[channel.column]); });
+          return copy;
+        });
       }
       /** Fills root with the chart; returns its data table's toggle, if any. */
       function showChart(root, side, height) {

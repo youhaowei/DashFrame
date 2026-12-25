@@ -2,6 +2,7 @@ import {
   useColumnReviewDialog,
   useWaitingColumnReviews,
 } from "@/components/column-reviews/column-reviews";
+import { ConnectAgentButton } from "@/components/connect-agent/ConnectAgentDialog";
 import { ConvexReview } from "@/components/data-sources/ConvexSource";
 import { DataPickerModal } from "@/components/data-sources/DataPickerModal";
 import { Ga4PropertyPicker } from "@/components/data-sources/Ga4PropertyPicker";
@@ -368,7 +369,7 @@ export default function DataSourcePageContent({
 
   const centre = showTable ? (
     <>
-      <ColumnReviewNotice tableId={selectedTable.id} />
+      <ColumnReviewNotice table={selectedTable} />
       <TableToolbar
         columnQuery={columnQuery}
         onColumnQueryChange={(query) =>
@@ -784,12 +785,22 @@ function NoTableCentre({
 }
 
 /** Tells the person looking at a table that an agent waits on its columns. */
-function ColumnReviewNotice({ tableId }: { tableId: string }) {
+/**
+ * What agents may read here, while that still needs a word: a request to
+ * answer, or a table nobody has decided anything about yet.
+ */
+function ColumnReviewNotice({ table }: { table: DataTable }) {
+  const tableId = table.id;
   const waiting = useWaitingColumnReviews()?.find(
     (entry) => entry.tableId === tableId,
   );
   const review = useColumnReviewDialog((state) => state.review);
-  if (!waiting) return null;
+  const undecided =
+    table.fields.length > 0 &&
+    table.fields.every(
+      (field) => getFieldSensitivity(field) === "unclassified",
+    );
+  if (!waiting && !undecided) return null;
   return (
     <div
       role="status"
@@ -800,10 +811,15 @@ function ColumnReviewNotice({ tableId }: { tableId: string }) {
         className="size-4 shrink-0 text-neutral-fg-subtle"
       />
       <span className="min-w-0 flex-1">
-        An agent asks to read {countColumns(waiting.fields.length)} of this
-        table.
+        {waiting
+          ? `An agent asks to read ${countColumns(waiting.fields.length)} of this table.`
+          : "Agents see this table's column names, not its values. They ask you here before they read a column."}
       </span>
-      <Button size="sm" label="Review" onClick={() => review(tableId)} />
+      {waiting ? (
+        <Button size="sm" label="Review" onClick={() => review(tableId)} />
+      ) : (
+        <ConnectAgentButton size="sm" />
+      )}
     </div>
   );
 }

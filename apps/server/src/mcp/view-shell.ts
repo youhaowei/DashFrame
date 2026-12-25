@@ -104,6 +104,8 @@ export const VIEW_BRIDGE_SCRIPT = String.raw`
 
       function finite(value) { return typeof value === "number" && Number.isFinite(value); }
       function record(value) { return value && typeof value === "object" && !Array.isArray(value); }
+      // Tools give dates as text for the agent; scales and formats need numbers.
+      function epoch(value) { return typeof value === "string" ? Date.parse(value) : value; }
       function owns(value, key) { return Object.prototype.hasOwnProperty.call(value, key); }
       function text(value, fallback) { return typeof value === "string" ? value : fallback; }
       function setText(id, value) { document.getElementById(id).textContent = value; }
