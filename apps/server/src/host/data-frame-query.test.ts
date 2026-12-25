@@ -8,7 +8,7 @@ import { queryDataFrame } from "./data-frame-query";
 import { stubQueryEngine } from "./query-engine.fixture";
 
 describe("queryDataFrame", () => {
-  it("registers from storage with a streaming-only runtime", async () => {
+  it("streams a frame from storage once, and again after eviction", async () => {
     const id = "11111111-1111-4111-8111-111111111111" as UUID;
     const row = {
       id,
@@ -30,89 +30,52 @@ describe("queryDataFrame", () => {
         yield new Uint8Array([1, 2, 3]);
       },
     };
+    let loaded = false;
+    let evictBeforeRead = false;
     const runtime = {
       ...stubQueryEngine(),
-      queryArrow: vi.fn(async (sql: string) =>
-        sql.includes("COUNT(*)")
+      hasTable: () => loaded,
+      queryArrow: vi.fn(async (sql: string) => {
+        if (evictBeforeRead) loaded = evictBeforeRead = false;
+        if (!loaded) throw new Error("table does not exist");
+        return sql.includes("COUNT(*)")
           ? tableToIPC(tableFromArrays({ count: [1] }))
-          : tableToIPC(tableFromArrays({ value: [42] })),
-      ),
+          : tableToIPC(tableFromArrays({ value: [42] }));
+      }),
       registerArrowStream: vi.fn(async (_name, stream) => {
         for await (const _chunk of stream) {
           // Consume the storage stream like the native runtime.
         }
+        loaded = true;
       }),
       // The native binding is what streams; the hosted one buffers.
       nativeTransfer: true,
     } satisfies HostDataPlaneRuntime;
+    const getDataFrame = vi.fn<() => Promise<unknown>>(async () => row);
     const ctx = {
-      metadata: { getDataFrame: vi.fn(async () => row) },
+      metadata: { getDataFrame },
       dataFrameStorage: storage,
       dataPlaneRuntime: runtime,
     } as unknown as HostContext;
 
-    const result = await queryDataFrame(ctx, { dataFrameId: id });
-
-    expect(result).toMatchObject({
-      status: "ready",
-      rows: [{ value: 42 }],
-      totalCount: 1,
-    });
-    expect(runtime.registerArrowStream).toHaveBeenCalledOnce();
-  });
-
-  it("loads a frame once for later pages, and again after eviction", async () => {
-    const id = "33333333-3333-4333-8333-333333333333" as UUID;
-    const row = {
-      id,
-      storage: { type: "file", key: id },
-      fieldIds: ["value-field"],
-      analysis: {
-        schema: [{ id: "value-field", name: "value", type: "number" }],
-      },
-      rowCount: 1,
-    };
-    let loaded = false;
-    let evictBeforeRead = false;
-    const registerArrowStream = vi.fn(async () => {
-      loaded = true;
-    });
-    const ctx = {
-      metadata: { getDataFrame: async () => row },
-      dataFrameStorage: {
-        exists: async () => true,
-        async *stream() {
-          yield new Uint8Array([1]);
-        },
-      },
-      dataPlaneRuntime: {
-        ...stubQueryEngine(),
-        nativeTransfer: true,
-        hasTable: () => loaded,
-        registerArrowStream,
-        queryArrow: async (sql: string) => {
-          if (evictBeforeRead) loaded = evictBeforeRead = false;
-          if (!loaded) throw new Error("table does not exist");
-          return tableToIPC(
-            tableFromArrays(
-              sql.includes("COUNT(*)") ? { count: [1] } : { value: [42] },
-            ),
-          );
-        },
-      } satisfies HostDataPlaneRuntime,
-    } as unknown as HostContext;
+    const ready = { status: "ready", rows: [{ value: 42 }], totalCount: 1 };
     const page = () => queryDataFrame(ctx, { dataFrameId: id });
 
-    expect(await page()).toMatchObject({ status: "ready" });
-    expect(await page()).toMatchObject({ status: "ready" });
-    expect(registerArrowStream).toHaveBeenCalledTimes(1);
+    expect(await page()).toMatchObject(ready);
+    expect(await page()).toMatchObject(ready);
+    expect(runtime.registerArrowStream).toHaveBeenCalledOnce();
 
     evictBeforeRead = true;
-    expect(await page()).toMatchObject({
-      status: "ready",
-      rows: [{ value: 42 }],
-    });
-    expect(registerArrowStream).toHaveBeenCalledTimes(2);
+    expect(await page()).toMatchObject(ready);
+    expect(runtime.registerArrowStream).toHaveBeenCalledTimes(2);
+
+    // The frame is deleted while its evicted table is being loaded again.
+    evictBeforeRead = true;
+    getDataFrame
+      .mockResolvedValueOnce(row)
+      .mockResolvedValueOnce(row)
+      .mockResolvedValue(undefined);
+    expect(await page()).toMatchObject({ code: "FRAME_NOT_FOUND" });
   });
 
   describe("when registration fails", () => {
