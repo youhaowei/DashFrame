@@ -67,6 +67,8 @@ type Found = {
   /** The part that conflicts, or null for the whole artifact. */
   part: string | null;
   place: ConflictPlace;
+  /** The live artifact, when `place` stands for all of it without showing it. */
+  live?: Json[];
 };
 
 // Bookkeeping that every write replaces, never a choice someone made.
@@ -184,6 +186,11 @@ async function trace(
   return failed;
 }
 
+/** Whether a command names an artifact, even if running it changes nothing. */
+export function mentions(command: Command, id: string): boolean {
+  return stable(command.args).includes(id);
+}
+
 function shown(property: string, value: Json | undefined): Json | undefined {
   // A source's settings can hold credentials; say they changed, not to what.
   if (value === undefined || property === "config") return undefined;
@@ -251,7 +258,8 @@ export async function draftConflicts(
 ): Promise<DraftConflict[]> {
   const found: Found[] = [];
   const moved: Moved[] = [];
-  // Deleted by both sides: only a conflict if the draft's delete then fails.
+  // Gone live, and the draft deletes it too or sets what it already held: only
+  // a conflict if a draft step then fails.
   const deletedTwice = new Map<string, Doc<"draftChanges">>();
   const baseline = conflictBaseline(historicalGraph(ctx, who, changes));
   for (const change of changes) {
@@ -272,7 +280,8 @@ export async function draftConflicts(
       continue;
     }
     if (!doc || !live) {
-      if (!change.value) deletedTwice.set(row, change);
+      if (!change.value || sameValue(change.base, change.value))
+        deletedTwice.set(row, change);
       else
         found.push({
           reason: "liveDeleted",
@@ -292,6 +301,7 @@ export async function draftConflicts(
         row,
         part: null,
         place: wholePlace(change, live),
+        live: [...liveParts].map(([part, { value }]) => [part, value]),
       });
       continue;
     }
@@ -348,7 +358,15 @@ export async function draftConflicts(
         });
     }
   }
-  for (const [row, change] of deletedTwice)
+  for (const [row, change] of deletedTwice) {
+    // A step that set what the row already held changed nothing to trace.
+    if (change.value)
+      for (const index of failed)
+        if (mentions(commands[index]!, change.id))
+          touches.set(
+            `${row}|`,
+            (touches.get(`${row}|`) ?? new Set<number>()).add(index),
+          );
     if ([...(touches.get(`${row}|`) ?? [])].some((step) => failed.has(step)))
       found.push({
         reason: "liveDeleted",
@@ -356,6 +374,7 @@ export async function draftConflicts(
         part: null,
         place: wholePlace(change, null),
       });
+  }
   return group(found, touches, failed);
 }
 
@@ -404,6 +423,7 @@ function group(
       key: fingerprint({
         rows: entries.map(({ row, part }) => [row, part]),
         places,
+        live: entries.map((entry) => entry.live ?? null),
         commandIndexes,
       }),
       reason,
