@@ -27,6 +27,8 @@ const CHECKS = [
   "check:apply-commands-boundary",
   "check:dev-scripts",
   "check:disable-directive-policy",
+  "check:docs",
+  "check:code-patterns",
   "check:root-lint",
   "check:packages",
 ];
@@ -41,6 +43,7 @@ const results = [];
 
 for (const script of CHECKS) {
   console.log(`\n=== ${script} ===`);
+  const start = performance.now();
   const run = spawnSync("bun", ["run", script], { stdio: "inherit" });
 
   // A child killed by a signal reports status === null. Treat anything that is
@@ -63,15 +66,16 @@ for (const script of CHECKS) {
     outcome = run.status === 0 ? "passed" : "failed";
   }
 
-  results.push({ script, outcome });
+  const seconds = ((performance.now() - start) / 1000).toFixed(1);
+  results.push({ script, outcome, seconds });
 }
 
 const LABELS = { passed: "PASS", failed: "FAIL", skipped: "SKIP" };
 const notPassed = results.filter((r) => r.outcome !== "passed");
 
 console.log("\n=== summary ===");
-for (const { script, outcome } of results) {
-  console.log(`${LABELS[outcome]}  ${script}`);
+for (const { script, outcome, seconds } of results) {
+  console.log(`${LABELS[outcome]}  ${script}  ${seconds}s`);
 }
 
 if (notPassed.length > 0) {

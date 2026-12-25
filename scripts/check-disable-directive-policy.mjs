@@ -22,13 +22,13 @@ const LINT_IGNORED_SOURCE_FILES = new Set([
   "apps/web/src/routeTree.gen.ts",
 ]);
 
-function commentBody(content, range) {
+export function commentBody(content, range) {
   return range.kind === ts.SyntaxKind.SingleLineCommentTrivia
     ? content.slice(range.pos + 2, range.end)
     : content.slice(range.pos + 2, range.end - 2);
 }
 
-function commentRanges(content, fileName) {
+export function commentRanges(content, fileName) {
   const sourceFile = ts.createSourceFile(
     fileName,
     content,
