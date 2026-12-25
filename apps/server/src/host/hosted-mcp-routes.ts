@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { ConvexError } from "convex/values";
+import { RecentProposals } from "../mcp/recent-proposals";
 import { createMcpRoute } from "../mcp/route";
 import type {
   HostedCredentialTokenSource,
@@ -58,6 +59,9 @@ export function mountHostedMcpRoutes(
     withPrincipalContext,
     oauth,
   } = options;
+  // Each request builds its own route. Credentials belong to one workspace, so
+  // what one of them saved is never offered to another.
+  const recentProposals = new RecentProposals();
 
   /** Bind a host-verified service source to its owner, then run stateless MCP. */
   async function serveAsService(
@@ -94,6 +98,7 @@ export function mountHostedMcpRoutes(
             createMcpRoute({
               app: hosted.application,
               mode: "stateless",
+              recentProposals,
               draftReviewUrl: (draftId) => `${publicOrigin}/drafts/${draftId}`,
               appOrigin: () => publicOrigin,
               resolveContext: async () => ({

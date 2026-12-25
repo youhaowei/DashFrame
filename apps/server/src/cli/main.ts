@@ -3,24 +3,32 @@ import path from "node:path";
 
 import { resolveDataDir } from "../data-dir";
 import { isServe, UsageError } from "./args";
-import { readEndpoint, readEndpoints } from "./endpoint";
+import { chooseEndpoint, readEndpoints } from "./endpoint";
 import type { InstalledApp } from "./installed";
 import { BUILT_IN_HELP, processIo, runCommand, takeGlobalOptions } from "./run";
 
 async function clientMain(args: string[]): Promise<number> {
   const { options, rest } = takeGlobalOptions(args);
   const [command = "help", ...commandArgs] = rest;
-  const url =
-    options.url ||
-    process.env.DASHFRAME_URL ||
-    readEndpoint(resolveDataDir({}))?.url;
   const isBuiltIn = ["help", "import", "review"].includes(command);
-  if (isBuiltIn && (options.help || (command === "help" && !url))) {
+  if (isBuiltIn && options.help) {
     processIo.out(BUILT_IN_HELP);
-    if (!url)
-      processIo.out(
-        "Start a server to see the commands for reading data and drafting.",
-      );
+    return 0;
+  }
+  if (options.url && options.project)
+    throw new UsageError("Use --url or --project, not both.");
+  const named = options.url || (!options.project && process.env.DASHFRAME_URL);
+  const url =
+    named ||
+    chooseEndpoint(
+      readEndpoints(resolveDataDir({})),
+      options.project && path.resolve(options.project),
+    )?.url;
+  if (command === "help" && !url) {
+    processIo.out(BUILT_IN_HELP);
+    processIo.out(
+      "Start a server to see the commands for reading data and drafting.",
+    );
     return 0;
   }
   if (!url)

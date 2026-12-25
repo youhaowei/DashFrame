@@ -4,8 +4,9 @@
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { UsageError } from "./args";
 
-interface Endpoint {
+export interface Endpoint {
   url: string;
   pid: number;
   project?: string;
@@ -48,8 +49,35 @@ function writeEndpoints(dataDir: string, endpoints: Endpoint[]) {
   });
 }
 
-export const readEndpoint = (dataDir: string): Endpoint | undefined =>
-  readEndpoints(dataDir)[0];
+/**
+ * The server a command should use. With several projects open, only the person
+ * knows which one they mean: a wrong guess would import into the other project.
+ */
+export function chooseEndpoint(
+  running: Endpoint[],
+  project?: string,
+): Endpoint | undefined {
+  const matching =
+    project === undefined
+      ? running
+      : running.filter((endpoint) => endpoint.project === project);
+  if (matching.length < 2 && (matching.length || !running.length))
+    return matching[0];
+  let reason = `No running server has the project ${project}. Open now:`;
+  if (project === undefined)
+    reason = "More than one project is open. Name one with --project <folder>:";
+  // A killed server's record can outlive it when its process id is reused.
+  else if (matching.length)
+    reason = `More than one server is recorded for ${project}. Name one with --url <address>:`;
+  throw new UsageError(
+    [
+      reason,
+      ...(matching.length ? matching : running).map(
+        ({ url, project: dir }) => `  ${dir ?? "unknown"}  ${url}`,
+      ),
+    ].join("\n"),
+  );
+}
 
 /** Best effort: a server still works when nothing can find it by itself. */
 export function recordEndpoint(

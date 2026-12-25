@@ -106,6 +106,19 @@ function backendError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
+/** What a draft would do, step by step, without how the review words it. */
+export async function draftSteps(
+  app: ApplicationOperations,
+  principal: unknown,
+  draftId: string,
+): Promise<readonly unknown[]> {
+  const detail = await app.execute("getDraft", { draftId }, { principal });
+  if (typeof detail !== "object" || !detail || !("steps" in detail)) return [];
+  return Array.isArray(detail.steps)
+    ? detail.steps.map(({ path, args }) => ({ path, args }))
+    : [];
+}
+
 function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
