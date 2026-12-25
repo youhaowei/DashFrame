@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { it, expect, vi, afterEach } from "vite-plus/test";
 import { fetchStandaloneTable, parseAllowedHosts } from "./standalone";
-import { makeRestConnector, noopResolver } from "./connector";
+import { requestPublic } from "./public-request";
 
 vi.mock("node:dns/promises", { spy: true });
 afterEach(() => {
@@ -67,10 +67,27 @@ it("permits only an operator-selected private socket and validates each redirect
     await expect(
       fetchStandaloneTable(base, id, parseAllowedHosts()),
     ).rejects.toThrow(/not allowed/);
+    // What a person types never inherits the operator's exceptions.
     vi.stubEnv("DASHFRAME_REST_ALLOWED_HOSTS", host);
-    await expect(
-      makeRestConnector(noopResolver, { endpoint: base }).query("", id),
-    ).rejects.toThrow(/private/);
+    const options = { signal: AbortSignal.timeout(5000), maxBytes: 1000 };
+    await expect(requestPublic(new URL(base), options)).rejects.toThrow(
+      "REST_ADDRESS_PRIVATE",
+    );
+    // A public name that resolves to a private address, alone or among others.
+    for (const addresses of [
+      ["127.0.0.1"],
+      // oxlint-disable-next-line sonarjs/no-hardcoded-ip -- fixtures, never dialed
+      ["93.184.215.14", "10.0.0.1"],
+    ]) {
+      vi.mocked(lookup).mockImplementationOnce((async () =>
+        addresses.map((address) => ({ address, family: 4 }))) as never);
+      await expect(
+        requestPublic(
+          new URL(`http://rebind.example.com:${address.port}/`),
+          options,
+        ),
+      ).rejects.toThrow("REST_ADDRESS_PRIVATE");
+    }
   } finally {
     server.close();
   }

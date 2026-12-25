@@ -70,6 +70,16 @@ interface RemoteResourceState {
   resources: RemoteResource[];
 }
 
+/** Several REST sources are normal, so each one goes by its host. */
+function sourceName(
+  connector: RemoteApiConnector,
+  credentials: Record<string, unknown>,
+): string {
+  return connector.id === "rest"
+    ? new URL(String(credentials.endpoint).trim()).hostname
+    : connector.name;
+}
+
 /**
  * Reusable data picker content for selecting a table.
  *
@@ -103,6 +113,8 @@ export function DataPickerContent({
     useHostMutation("listPostgresTables");
   const { mutateAsync: listBigQueryTablesMutation } =
     useHostMutation("listBigQueryTables");
+  const { mutateAsync: listRestTablesMutation } =
+    useHostMutation("listRestTables");
   const { mutateAsync: listGa4PropertiesMutation } =
     useHostMutation("listGa4Properties");
   // Local state
@@ -245,6 +257,7 @@ export function DataPickerContent({
         bigquery: listBigQueryTablesMutation,
         notion: listNotionDatabasesMutation,
         postgres: listPostgresTablesMutation,
+        rest: listRestTablesMutation,
       };
       const connectorId = connector.id as keyof typeof listResources;
       const list = listResources[connectorId];
@@ -256,7 +269,7 @@ export function DataPickerContent({
       setRemoteResourceState(
         await connectRemoteSource({
           connectorId,
-          connectorName: connector.name,
+          connectorName: sourceName(connector, credentials),
           credentials,
           addSource: async (input: CreateDataSourceInput) => {
             const id = crypto.randomUUID() as UUID;
@@ -302,6 +315,7 @@ export function DataPickerContent({
       listBigQueryTablesMutation,
       listNotionDatabasesMutation,
       listPostgresTablesMutation,
+      listRestTablesMutation,
     ],
   );
 
