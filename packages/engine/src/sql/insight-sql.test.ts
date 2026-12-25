@@ -1070,6 +1070,17 @@ describe("buildInsightSQL — filter on a joined or missing column", () => {
       [{ selectedFields: [], filters: [ghost] }, "filter"],
       [{ metrics: [{ ...count, filters: [ghost] }] }, "filter"],
       [{ metrics: [{ ...count, columnName: "ghost_column" }] }, "metric"],
+      [
+        {
+          reporting: {
+            dateRange: {
+              fieldId: "ghost_column" as UUID,
+              range: { type: "this_month" },
+            },
+          },
+        },
+        "period",
+      ],
     ] satisfies [Partial<Insight>, string][])
       expect(compile(change)).toThrow(
         expect.objectContaining({ usedBy, references: ["ghost_column"] }),

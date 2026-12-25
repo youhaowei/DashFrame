@@ -103,7 +103,9 @@ export function filterFieldDisplayName(
   value: string,
 ): string {
   // The id of a column the data lost says nothing; a column name still does.
-  const lost = /^(field_|[\da-f]{8}-)/i.test(value) ? "Missing column" : value;
+  const lost = /^(field_[\da-f]{8}_|[\da-f]{8}-)/i.test(value)
+    ? "Missing column"
+    : value;
   return findField(fields, value)?.displayName ?? lost;
 }
 

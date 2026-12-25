@@ -621,7 +621,9 @@ function missingColumns({ usedBy, references }: MissingColumnError): string {
   const names = [...new Set(references)]
     .filter(
       (reference) =>
-        !/^((field|metric)_|[\da-f]{8}-[\da-f]{4}-)/i.test(reference),
+        !/^((field|metric)_[\da-f]{8}_[\da-f]{4}_|[\da-f]{8}-[\da-f]{4}-)/i.test(
+          reference,
+        ),
     )
     .map((name) => JSON.stringify(name.slice(0, 80)));
   const column = names.length

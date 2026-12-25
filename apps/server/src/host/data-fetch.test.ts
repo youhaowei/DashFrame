@@ -990,14 +990,20 @@ describe("runInsight", () => {
     // As thrown by an insight two levels below this one.
     const result = await failWith(
       wrapped(
-        wrapped(new MissingColumnError("filter", ["Channel", countryFieldId])),
+        wrapped(
+          new MissingColumnError("filter", [
+            "field_type",
+            countryFieldId,
+            fieldIdToColumnAlias(countryFieldId),
+          ]),
+        ),
       ),
     );
     expect(result).toMatchObject({
       status: "failed",
       code: "FETCH_COLUMN_MISSING",
       message:
-        'A filter uses "Channel", which the data no longer has. Change or remove the filter to see numbers again.',
+        'A filter uses "field_type", which the data no longer has. Change or remove the filter to see numbers again.',
       retryable: false,
     });
     expect(result).not.toHaveProperty("lastSuccessful");

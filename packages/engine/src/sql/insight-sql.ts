@@ -300,7 +300,8 @@ function reportDateFilters(
   filters: InsightFilter[] | undefined,
 ): InsightFilter[] {
   const field = fields.find((candidate) => candidate.id === dateRange.fieldId);
-  if (!field || field.type !== "date")
+  if (!field) throw new MissingColumnError("period", [dateRange.fieldId]);
+  if (field.type !== "date")
     throw new Error("Report date range references an unavailable date field");
   const range =
     dateRange.range.type === "absolute"
@@ -990,12 +991,12 @@ function buildFilterPredicate(
 type FilterColumnRefMode = "alias" | "raw";
 
 /**
- * A filter or a metric names a column that is not in the query: the data lost
+ * A filter, a metric or the period names a column that is not in the query: the data lost
  * it, or it is a joined table's right key, which `processSingleJoin` drops.
  */
 export class MissingColumnError extends Error {
   constructor(
-    readonly usedBy: "filter" | "metric",
+    readonly usedBy: "filter" | "metric" | "period",
     /** The definition's own references: column names or `field_<uuid>` aliases. */
     readonly references: readonly string[],
   ) {
