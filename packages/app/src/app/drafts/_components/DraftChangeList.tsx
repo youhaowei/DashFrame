@@ -32,6 +32,8 @@ export interface DraftChangeListProps {
   reviewError: string | null;
   onRetry: () => void;
   busy: boolean;
+  /** Shown above the changes: what must be settled before publishing. */
+  notice?: ReactNode;
   /** What a change looks like once published, under the change itself. */
   renderResult?: (change: DraftChange) => ReactNode;
   /** Resolves true only when the value was bound. */
@@ -56,6 +58,7 @@ export function DraftChangeList({
   reviewError,
   onRetry,
   busy,
+  notice,
   renderResult,
   onBindValue,
 }: DraftChangeListProps) {
@@ -63,7 +66,11 @@ export function DraftChangeList({
   const affected = affectedArtifacts(diff);
   const unbound = review.lateBound.length;
   let alert: string | null = reviewError;
-  if (!alert && diff.error)
+  // A step that fails because its target conflicts is explained there.
+  const failsInConflict = review.conflicts.some(({ commandIndexes }) =>
+    commandIndexes.includes(diff.error?.commandIndex ?? -1),
+  );
+  if (!alert && diff.error && !failsInConflict)
     alert = previewFailureSummary(diff.error.commandIndex);
   if (!alert && unbound > 0)
     alert = `${unbound} ${
@@ -102,6 +109,8 @@ export function DraftChangeList({
             </AlertDescription>
           </Alert>
         )}
+
+        {notice}
 
         <ul aria-label="Changes" className="flex flex-col gap-1.5">
           {changes.map((change) => (

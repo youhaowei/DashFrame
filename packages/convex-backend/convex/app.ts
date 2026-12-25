@@ -1,10 +1,9 @@
 import {
   guardDraftMeasures,
   stageMeasures,
-  conflictBaseline,
   historicalGraph,
-  editKeys,
 } from "./ga4Contracts";
+import { draftConflicts, mentions, resolvedCommands } from "./conflicts";
 import { assertResourcesWritable, enqueueCleanup, resources } from "./cleanup";
 import {
   stable,
@@ -65,7 +64,7 @@ import {
   replyToFeedback,
 } from "./draftFeedback";
 import { execute } from "./engine";
-import { type Graph, type Where, capMessage, graphKey, canRead } from "./graph";
+import { type Graph, type Where, capMessage, canRead, graphKey } from "./graph";
 import {
   describeCommand,
   publicRow,
@@ -426,9 +425,11 @@ export async function replaceDraft(
     replayPrior?: Doc<"draftChanges">[];
     /** Replaces the stated intent; absent keeps it. */
     intent?: string;
+    /** Take the live version as the one the draft was made from. */
+    rebase?: boolean;
   } = {},
 ) {
-  const { replayPrior } = options;
+  const { replayPrior, rebase = false } = options;
   const intent =
     options.intent === undefined ? undefined : draftIntent(options.intent);
   if (commands.length > DRAFT_COMMAND_LIMIT)
@@ -437,7 +438,23 @@ export async function replaceDraft(
     );
   const prior =
     replayPrior ?? (await draftChanges(ctx, row.workspaceId, row.draftId));
-  const diff = await stageMeasures(graph, prior, replayPrior !== undefined);
+  const diff = await stageMeasures(
+    graph,
+    rebase ? [] : prior,
+    replayPrior !== undefined,
+  );
+  // A step can set what the live version already holds. Keep the version it was
+  // compared with, or a later live edit would be overwritten without a conflict.
+  const staged = new Set(diff.map((c) => graphKey(c.table, c.id)));
+  for (const { table: name, id, base, value } of prior) {
+    const table = name as ArtifactTable;
+    if (!base || !value || table === "dataFrames") continue;
+    if (staged.has(graphKey(table, id))) continue;
+    if (!commands.some((command) => mentions(command, id))) continue;
+    const live = await find(ctx, row.workspaceId, table, id);
+    if (live)
+      diff.push({ table, id, base: rowValue(live), value: rowValue(live) });
+  }
   await enqueueCleanup(
     ctx,
     row.workspaceId,
@@ -641,6 +658,13 @@ async function review(
 ) {
   const row = await draft(ctx, who, draftId),
     commands = (await log(ctx, who.workspaceId, draftId)).map((e) => e.command),
+    conflicts = await draftConflicts(
+      ctx,
+      who,
+      await draftChanges(ctx, who.workspaceId, draftId),
+      commands,
+      row.createdAt,
+    ),
     unbound = lateBound(commands),
     diff = await preview(
       openGraph(ctx, who),
@@ -664,7 +688,12 @@ async function review(
     revision: row.revision,
     diff,
     lateBound: unbound,
-    publishBlocked: commands.length === 0 || unbound.length > 0 || !!diff.error,
+    conflicts,
+    publishBlocked:
+      commands.length === 0 ||
+      unbound.length > 0 ||
+      conflicts.length > 0 ||
+      !!diff.error,
     draftExists: true,
   };
 }
@@ -737,36 +766,24 @@ export const publishDraft = mutation({
       throw new ConvexError("Draft changed since review");
     if (!commands.length || lateBound(commands).length)
       throw new ConvexError("Draft publication blocked");
-    const changes = await draftChanges(ctx, who.workspaceId, args.draftId);
-    const concurrent = new Map<string, string[]>();
-    const baseline = conflictBaseline(historicalGraph(ctx, who, changes));
-    for (const change of changes) {
-      const current = await find(
-        ctx,
-        who.workspaceId,
-        change.table as ArtifactTable,
-        change.id,
+    const conflicts = await draftConflicts(
+      ctx,
+      who,
+      await draftChanges(ctx, who.workspaceId, args.draftId),
+      commands,
+      row.createdAt,
+    );
+    if (conflicts.length)
+      throw new ConvexError(
+        conflicts.some((conflict) => conflict.reason === "liveDeleted")
+          ? "Draft conflicts with canonical deletion"
+          : "Draft conflicts with canonical changes",
       );
-      if (!change.base) {
-        if (current)
-          throw new ConvexError("Draft conflicts with canonical changes");
-        continue;
-      }
-      if (!current)
-        throw new ConvexError("Draft conflicts with canonical deletion");
-      const expected = await baseline(change, current);
-      const changed = editKeys(expected, rowValue(current));
-      if (change.table === "insights" || change.table === "dataTables")
-        concurrent.set(graphKey(change.table, change.id), changed);
-      const edited = change.editedKeys ?? editKeys(change.base, change.value);
-      if (changed.some((key) => !change.value || edited.includes(key)))
-        throw new ConvexError("Draft conflicts with canonical changes");
-    }
     const graph = openGraph(ctx, who),
       results = await execute(graph, commands, who.workspaceId, Date.now(), {
         host: true,
       });
-    await guardDraftMeasures(graph, concurrent);
+    await guardDraftMeasures(graph);
     const tablesWritten = await persist(ctx, who.workspaceId, graph);
     await eraseDraft(ctx, row);
     return {
@@ -933,6 +950,64 @@ export const getDraft = query({
         args: record(redact(c.args)),
       })),
       feedback: await draftFeedback(ctx, row),
+    };
+  },
+});
+/**
+ * Settle every conflict the reviewer was shown. Keeping the live version drops
+ * the draft steps behind the conflict; keeping the draft's leaves them in. The
+ * draft then starts from the live version, so its review shows exactly what
+ * publishing it will do.
+ */
+export const resolveDraftConflicts = mutation({
+  args: {
+    draftId: v.string(),
+    expectedLogSignature: v.string(),
+    choices: v.array(
+      v.object({
+        key: v.string(),
+        keep: v.union(v.literal("live"), v.literal("draft")),
+      }),
+    ),
+  },
+  returns: v.object({
+    draftId: v.string(),
+    commandCount: v.number(),
+    logSignature: v.string(),
+  }),
+  handler: async (ctx, args) => {
+    const who = await principal(ctx);
+    user(who);
+    const row = await draft(ctx, who, args.draftId),
+      commands = (await log(ctx, who.workspaceId, args.draftId)).map(
+        (e) => e.command,
+      );
+    if (signature(row.revision, commands) !== args.expectedLogSignature)
+      throw new ConvexError("Draft changed since review");
+    const prior = await draftChanges(ctx, who.workspaceId, args.draftId);
+    const next = resolvedCommands(
+      commands,
+      await draftConflicts(ctx, who, prior, commands, row.createdAt),
+      args.choices,
+    );
+    if (!next) throw new ConvexError("Live version changed since review");
+    const graph = openGraph(ctx, who);
+    try {
+      await execute(graph, next, who.workspaceId, row.createdAt, {
+        host: true,
+      });
+    } catch (error) {
+      if (error instanceof ConvexError) throw error;
+      throw new ConvexError("A remaining draft step no longer applies");
+    }
+    await replaceDraft(ctx, row, next, graph, {
+      replayPrior: prior,
+      rebase: true,
+    });
+    return {
+      draftId: row.draftId,
+      commandCount: next.length,
+      logSignature: signature(row.revision + 1, next),
     };
   },
 });

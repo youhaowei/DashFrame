@@ -30,6 +30,10 @@ import {
   useReportChartTabs,
   type ChartTab,
 } from "@/lib/reports/chart-tabs";
+import {
+  pendingDraftLabel,
+  usePendingReportDrafts,
+} from "@/lib/reports/use-pending-report-drafts";
 import { useWebMCPPageStore } from "@/lib/stores/webmcp-page-store";
 import { api } from "@dashframe/convex-backend/api";
 import {
@@ -138,6 +142,10 @@ export default function DashboardDetailContent({
     () => dashboards.find((d) => d.id === dashboardId),
     [dashboards, dashboardId],
   );
+  const pendingDraft = usePendingReportDrafts(
+    dashboards,
+    visualizations,
+  ).pendingDrafts.get(dashboardId);
   const questionMetadataAvailable = !insightsLoading && !insightsLoadError;
   // The report's own tab, first in the top-bar strip, stands in for its name:
   // the trail stops at the section so the name is not shown twice.
@@ -555,6 +563,21 @@ export default function DashboardDetailContent({
         }
         actions={
           <>
+            {pendingDraft && (
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={FileIcon}
+                label={pendingDraftLabel(pendingDraft)}
+                className="text-palette-warning"
+                onClick={() =>
+                  void navigate({
+                    to: "/drafts/$draftId",
+                    params: { draftId: pendingDraft.draftId },
+                  })
+                }
+              />
+            )}
             {unfinished.length > 0 && (
               <DropdownMenu>
                 <DropdownMenuTrigger
