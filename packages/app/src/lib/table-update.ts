@@ -2,12 +2,18 @@ import {
   fieldColumnName,
   sampleColumnValues,
 } from "@/app/data-sources/[sourceId]/_components/TablePreview";
-import type { FileParseResult, FileTable } from "@dashframe/engine";
+import {
+  fieldIdToColumnAlias,
+  type FileParseResult,
+  type FileTable,
+} from "@dashframe/engine";
 import {
   getFieldSensitivity,
   suggestSensitivityFromValues,
   type DataTable,
   type Field,
+  type Insight,
+  type Visualization,
 } from "@dashframe/types";
 
 /** Enough to compare a column with its past, however many values it has. */
@@ -27,8 +33,8 @@ export interface TableUpdatePlan {
   table: DataTable;
   rowsBefore?: number;
   rowsAfter: number;
-  /** Names of columns the table has and the file does not. */
-  missing: string[];
+  /** Columns the table has and the file does not. */
+  missing: Field[];
   /** Names of columns only the file has. */
   added: string[];
   readable: ReadableColumn[];
@@ -128,14 +134,76 @@ export function planTableUpdate(
     table,
     rowsBefore: stored.rowCount,
     rowsAfter: file.rowCount,
-    missing: table.fields
-      .filter((field) => !inFile.has(fieldColumnName(field)))
-      .map((field) => field.name),
+    missing: table.fields.filter(
+      (field) => !inFile.has(fieldColumnName(field)),
+    ),
     added: file.fields
       .filter((field) => !inTable.has(fieldColumnName(field)))
       .map((field) => field.name),
     readable,
   };
+}
+
+/** Whether an insight asks for one of these columns of `table` itself. */
+function usesColumns(
+  insight: Insight,
+  table: DataTable,
+  columns: readonly Field[],
+): boolean {
+  const joins = insight.joins ?? [];
+  const isBase = insight.source.sourceId === table.id;
+  if (!isBase && !joins.some((join) => join.rightTableId === table.id))
+    return false;
+  const names = new Set(columns.map(fieldColumnName));
+  // A joined table's fields carry a suffix after the id: `<id>_j1`.
+  const isColumn = (reference: string) =>
+    names.has(reference) ||
+    columns.some(
+      ({ id }) =>
+        reference.startsWith(id) ||
+        reference.startsWith(fieldIdToColumnAlias(id)),
+    );
+  const dateField = insight.reporting?.dateRange?.fieldId;
+  return (
+    insight.selectedFields.some(isColumn) ||
+    (dateField !== undefined && isColumn(dateField)) ||
+    insight.metrics.some(
+      ({ sourceTable, columnName, filters }) =>
+        (sourceTable === table.id &&
+          columnName !== undefined &&
+          isColumn(columnName)) ||
+        filters?.some(({ field }) => isColumn(field)),
+    ) ||
+    (insight.filters ?? []).some(({ field }) => isColumn(field)) ||
+    joins.some(
+      ({ rightTableId, leftKey, rightKey }) =>
+        (rightTableId === table.id && names.has(rightKey)) ||
+        (isBase && names.has(leftKey)),
+    )
+  );
+}
+
+/** Names of the charts that stop working once `table` loses these columns. */
+export function chartsUsingColumns(
+  table: DataTable,
+  columns: readonly Field[],
+  insights: readonly Insight[],
+  charts: readonly Visualization[],
+): string[] {
+  const broken = new Set(
+    insights
+      .filter((insight) => usesColumns(insight, table, columns))
+      .map(({ id }) => id),
+  );
+  // An insight built on a broken one has nothing to read either.
+  for (let known = -1; known !== broken.size;) {
+    known = broken.size;
+    for (const { id, source } of insights)
+      if (broken.has(source.sourceId)) broken.add(id);
+  }
+  return charts
+    .filter(({ insightId }) => broken.has(insightId))
+    .map(({ name }) => name);
 }
 
 /** The table most recently loaded with exactly the file's columns. */

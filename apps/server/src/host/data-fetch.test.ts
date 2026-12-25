@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   applyInsightRuntime,
   createDataFetchFunctions,
+  fingerprintEffectiveInsight,
   toFetchFailure,
 } from "./data-fetch";
 import type { HostContext } from "./context";
@@ -13,7 +14,7 @@ import {
   InvalidInsightReferenceError,
 } from "./data-fetch/references";
 import { productionMaterializerDependencies } from "./data-fetch/production";
-import { fieldIdToColumnAlias } from "@dashframe/engine";
+import { fieldIdToColumnAlias, MissingColumnError } from "@dashframe/engine";
 
 const insight: Insight = {
   id: "insight-1",
@@ -942,6 +943,58 @@ describe("runInsight", () => {
     expect(execute.mock.calls.map(([args]) => args.target)).toEqual([
       kind === "saved" ? { kind, insightId } : { kind },
     ]);
+  });
+
+  it("names a lost column and offers no earlier rows in its place", async () => {
+    const insightId = crypto.randomUUID();
+    let fingerprint = "";
+    const context = fetchContext();
+    context.metadata.getInsight = async () =>
+      ({
+        id: insightId,
+        name: "Saved",
+        createdAt: 0,
+        definition: {
+          source: { sourceType: "dataTable", sourceId: "table-1" },
+          selectedFields: [countryFieldId],
+          metrics: [],
+          filters: [{ field: "Channel", operator: "eq", value: "Online" }],
+        },
+      }) as never;
+    context.metadata.listDataFramesByInsight = async () =>
+      [
+        {
+          id: "earlier",
+          fieldIds: [],
+          rowCount: 1,
+          lastRefreshedAt: 1,
+          analysis: {
+            schema: [],
+            definitionFingerprint: fingerprint,
+            provenance: { connectorKind: "local", bindingVersion: "v1" },
+            fetchedAt: 1,
+          },
+        },
+      ] as never;
+    const failWith = (error: Error) =>
+      createDataFetchFunctions(async ({ insight: effective }) => {
+        fingerprint = fingerprintEffectiveInsight(effective);
+        throw error;
+      }).runInsight(context, { insightId });
+
+    expect(await failWith(new Error("connection lost"))).toHaveProperty(
+      "lastSuccessful",
+    );
+    const result = await failWith(
+      new MissingColumnError("filter", ["Channel"]),
+    );
+    expect(result).toMatchObject({
+      status: "failed",
+      code: "FETCH_COLUMN_MISSING",
+      message: expect.stringContaining('"Channel"'),
+      retryable: false,
+    });
+    expect(result).not.toHaveProperty("lastSuccessful");
   });
 });
 

@@ -937,7 +937,7 @@ describe("buildInsightSQL — model-mode previews are unfiltered", () => {
   });
 });
 
-describe("buildInsightSQL — filter on a dropped join key is safely skipped", () => {
+describe("buildInsightSQL — filter on a joined or missing column", () => {
   // Join fixtures: a base "orders" table joined to a "customers" table on
   // customer_id. processSingleJoin drops the right-side join key (customer_id
   // from customers) from the joined subquery to avoid duplication — so a filter
@@ -1029,27 +1029,43 @@ describe("buildInsightSQL — filter on a dropped join key is safely skipped", (
     expect(sql!).toContain(`WHERE "${nameAlias}" = 'Acme'`);
   });
 
-  it("safely skips a filter whose field is absent from the result set entirely (no broken ref, no throw)", () => {
-    // A filter on a column that exists in NEITHER table (e.g. stale saved filter
-    // after a schema change) must not emit `WHERE "ghost_col" = …` — that would
-    // crash the query. It is dropped fail-safe.
+  it("throws for a filter or metric on a column the data lost, instead of giving other numbers", () => {
     const insight: Insight = {
       id: "99990000-1111-2222-3333-444455556666" as UUID,
       name: "Orders with a stale filter",
       source: { sourceType: "dataTable", sourceId: ORDERS_ID },
       selectedFields: [O_ID_FIELD.id],
       metrics: [],
-      filters: [{ field: "ghost_column", operator: "eq", value: "x" }],
       createdAt: 0,
     };
+    const compile = (change: Partial<Insight>) => () =>
+      buildInsightSQL(
+        ordersTable,
+        new Map(),
+        { ...insight, ...change },
+        { mode: "query" },
+      );
+    const ghost = {
+      field: "ghost_column",
+      operator: "eq",
+      value: "x",
+    } as const;
+    const count = {
+      id: "77770000-1111-2222-3333-444455556666" as UUID,
+      name: "Orders",
+      sourceTable: ORDERS_ID,
+      aggregation: "count",
+    } as const;
 
-    const sql = buildInsightSQL(ordersTable, new Map(), insight, {
-      mode: "query",
-    });
-    expect(sql).not.toBeNull();
-    // No reference to the ghost column, and no dangling WHERE.
-    expect(sql!).not.toContain("ghost_column");
-    expect(sql!).not.toContain("WHERE");
+    for (const [change, usedBy] of [
+      [{ filters: [ghost] }, "filter"],
+      [{ selectedFields: [], filters: [ghost] }, "filter"],
+      [{ metrics: [{ ...count, filters: [ghost] }] }, "filter"],
+      [{ metrics: [{ ...count, columnName: "ghost_column" }] }, "metric"],
+    ] satisfies [Partial<Insight>, string][])
+      expect(compile(change)).toThrow(
+        expect.objectContaining({ usedBy, references: ["ghost_column"] }),
+      );
   });
 });
 
@@ -1395,49 +1411,6 @@ describe("buildInsightSQL — identifier quoting: embedded double-quotes in disp
     expect(sql!).toContain(`WHERE "he""llo" = 'x'`);
     // The unescaped form would terminate the identifier after `he`.
     expect(sql!).not.toContain(`WHERE "he"llo"`);
-  });
-
-  it("doubles embedded double-quotes in a metric aggregation over an unmapped column", () => {
-    // buildMetricExpressionWithUUID resolves a metric's source column to its
-    // UUID alias, and falls back to the raw source column name when the column
-    // is not in the field map. A `_`-prefixed field is filtered out of the
-    // field map upstream, so a metric over it reaches that fallback — and the
-    // raw name is CSV-header-derived, so it can carry a double-quote.
-    //
-    // This SQL does not execute either way: the same upstream filtering keeps
-    // the column out of the wrapped subquery, so DuckDB rejects it whatever
-    // the quoting. What is pinned here is the failure mode, not query validity
-    // — quoted, it is a binder error naming the missing column; unquoted, the
-    // identifier closes after `he` and it degrades to an unreadable parser
-    // error. That the fallback can reference an out-of-scope column at all is
-    // a separate, pre-existing defect.
-    const WEIRD = 'he"llo';
-    const hiddenField = field(
-      "55555555-5555-5555-5555-555555555555" as UUID,
-      "_hidden",
-      WEIRD,
-      "number",
-    );
-    const tableWithHiddenColumn: typeof BASE_TABLE = {
-      ...BASE_TABLE,
-      fields: [REGION_FIELD, hiddenField],
-    };
-    const insight: Insight = {
-      id: "44444444-4444-4444-4444-444444444444" as UUID,
-      name: "Sum of a hidden column",
-      source: { sourceType: "dataTable", sourceId: TABLE_ID },
-      selectedFields: [REGION_FIELD_ID],
-      metrics: [{ ...REVENUE_METRIC, columnName: WEIRD }],
-      createdAt: 0,
-    };
-
-    const sql = buildInsightSQL(tableWithHiddenColumn, new Map(), insight, {
-      mode: "query",
-    });
-    expect(sql).not.toBeNull();
-    expect(sql!).toContain(`SUM("he""llo")`);
-    // The unescaped form would terminate the identifier after `he`.
-    expect(sql!).not.toContain(`SUM("he"llo")`);
   });
 });
 

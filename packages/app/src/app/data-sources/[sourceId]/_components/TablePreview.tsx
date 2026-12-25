@@ -1,4 +1,9 @@
-import type { DataFrameData, Field } from "@dashframe/types";
+import {
+  getFieldSensitivity,
+  type DataFrameData,
+  type Field,
+  type FieldSensitivity,
+} from "@dashframe/types";
 import {
   OverlayScrollArea,
   VirtualTable,
@@ -41,6 +46,13 @@ export function sampleColumnValues(
   }
   return [...values];
 }
+
+/** An undecided column stays blank, so the decisions a person made stand out. */
+const ACCESS_LABEL: Record<FieldSensitivity, string> = {
+  cleared: "Agents can read",
+  sensitive: "Sensitive",
+  unclassified: "",
+};
 
 export interface TablePreviewProps {
   fields: Field[];
@@ -155,7 +167,7 @@ export function TablePreview({
   if (view === "columns") {
     return (
       <OverlayScrollArea className="h-full">
-        <ul aria-label="Columns" className="space-y-0.5 p-1.5">
+        <ul aria-label="Columns" className="@container space-y-0.5 p-1.5">
           {matchingFields.map((field) => {
             const selected = field.id === selectedFieldId;
             const sample = sampleColumnValues(rows, field, 3).join(", ");
@@ -166,7 +178,7 @@ export function TablePreview({
                   aria-pressed={selected}
                   onClick={() => onSelectField(field.id)}
                   className={cn(
-                    "grid w-full grid-cols-[minmax(0,2fr)_5rem_minmax(0,3fr)] items-center gap-3 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors duration-150 motion-reduce:transition-none",
+                    "grid w-full grid-cols-[minmax(0,1fr)_6.25rem] @md:grid-cols-[minmax(0,2fr)_3.75rem_6.25rem_minmax(0,3fr)] items-center gap-3 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors duration-150 motion-reduce:transition-none",
                     "hover:bg-neutral-bg-subtle focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:outline-none",
                     selected && "bg-neutral-bg-muted hover:bg-neutral-bg-muted",
                   )}
@@ -174,10 +186,13 @@ export function TablePreview({
                   <span className="truncate font-medium text-neutral-fg">
                     {field.name}
                   </span>
-                  <span className="truncate text-neutral-fg-subtle capitalize">
+                  <span className="hidden truncate text-neutral-fg-subtle capitalize @md:block">
                     {field.type}
                   </span>
-                  <span className="truncate font-mono text-[11px] text-neutral-fg-subtle">
+                  <span className="truncate text-neutral-fg">
+                    {ACCESS_LABEL[getFieldSensitivity(field)]}
+                  </span>
+                  <span className="hidden truncate font-mono text-[11px] text-neutral-fg-subtle @md:block">
                     {sample}
                   </span>
                 </button>

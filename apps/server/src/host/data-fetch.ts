@@ -1,6 +1,10 @@
 /** Closed server-side contract for materialized live Insight fetches. */
 import { REST_FAILURES } from "@dashframe/connector-rest/src/failures";
-import { fieldIdToColumnAlias, metricIdToColumnAlias } from "@dashframe/engine";
+import {
+  fieldIdToColumnAlias,
+  metricIdToColumnAlias,
+  MissingColumnError,
+} from "@dashframe/engine";
 import type {
   Insight,
   InsightFetchResult,
@@ -51,6 +55,8 @@ export function compatibleInsightFingerprints(
   const { source: _source, ...legacy } = insight;
   return [current, fingerprintEffectiveInsight(legacy)];
 }
+
+const COLUMN_MISSING = "FETCH_COLUMN_MISSING";
 
 const RUNTIME_FAILURE_CODES = new Set([
   "RUNTIME_SELECTION_NOT_ALLOWED",
@@ -592,12 +598,31 @@ const NAMED_FETCH_FAILURES: Record<
 };
 
 /** The branded reference failure, also when the materializer wrapped it. */
-function invalidReference(
+/** A failure whose message names what the definition got wrong. */
+function definitionFailure(
   error: unknown,
-): InvalidInsightReferenceError | undefined {
+): { code: string; message: string } | undefined {
   const cause =
     error instanceof PublishedSourceMaterializationError ? error.cause : error;
-  return cause instanceof InvalidInsightReferenceError ? cause : undefined;
+  if (cause instanceof InvalidInsightReferenceError)
+    return { code: "FETCH_INVALID_REFERENCE", message: cause.detail() };
+  if (cause instanceof MissingColumnError)
+    return {
+      code: COLUMN_MISSING,
+      message: missingColumns(cause),
+    };
+  return undefined;
+}
+
+/** Says what to fix. An alias says nothing to a person, so it stays out. */
+function missingColumns({ usedBy, references }: MissingColumnError): string {
+  const names = [...new Set(references)]
+    .filter((reference) => !/^(field|metric)_/.test(reference))
+    .map((name) => `"${name.length > 80 ? `${name.slice(0, 80)}…` : name}"`);
+  const column = names.length
+    ? `${names.join(", ")}, which the data no longer has`
+    : "a column the data no longer has";
+  return `A ${usedBy} uses ${column}. Change or remove the ${usedBy} to see numbers again.`;
 }
 
 export function toFetchFailure(
@@ -610,10 +635,10 @@ export function toFetchFailure(
     : undefined;
   const code =
     RUNTIME_FAILURE_CODES.has(sourceCode) || named ? sourceCode : fallback;
-  const reference = invalidReference(error);
+  const definition = definitionFailure(error);
   let result: InsightFetchResult;
-  if (reference) {
-    result = failed("FETCH_INVALID_REFERENCE", reference.detail());
+  if (definition) {
+    result = failed(definition.code, definition.message);
   } else if (named) {
     result = failed(code, named.message, named.retryable === true);
   } else {
@@ -774,7 +799,9 @@ export function createDataFetchFunctions(execute: LiveFetchExecutor) {
             : { kind: "ephemeral" },
         );
         if (result.status !== "failed") return result;
-        if (!isSavedDefinition) return result;
+        // Earlier rows came from data that still had the column. Shown now they
+        // would pass for the current numbers.
+        if (!isSavedDefinition || result.code === COLUMN_MISSING) return result;
         const invocationFingerprints = compatibleInsightFingerprints(effective);
         const prior = await lastSuccessfulForInsight(
           ctx,

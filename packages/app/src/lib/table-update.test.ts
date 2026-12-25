@@ -1,6 +1,15 @@
-import type { DataTable, Field } from "@dashframe/types";
+import type {
+  DataTable,
+  Field,
+  Insight,
+  Visualization,
+} from "@dashframe/types";
 import { describe, expect, it } from "vite-plus/test";
-import { planTableUpdate, tableForUpdate } from "./table-update";
+import {
+  chartsUsingColumns,
+  planTableUpdate,
+  tableForUpdate,
+} from "./table-update";
 
 const field = (name: string, type: Field["type"] = "string"): Field => ({
   id: `id-${name}`,
@@ -86,7 +95,10 @@ describe("planTableUpdate", () => {
       ["day", undefined],
       ["blank", "No earlier values to compare with."],
     ]);
-    expect(plan).toMatchObject({ missing: ["gone"], added: ["extra"] });
+    expect(plan).toMatchObject({
+      missing: [{ name: "gone" }],
+      added: ["extra"],
+    });
   });
 });
 
@@ -111,5 +123,91 @@ describe("tableForUpdate", () => {
     expect(() => tableForUpdate(sheets, { ...table, name: "Mine" })).toThrow(
       "none is named",
     );
+  });
+});
+
+describe("chartsUsingColumns", () => {
+  it("names charts that need a lost column, directly or through another insight", () => {
+    const table: DataTable = {
+      id: "table",
+      dataSourceId: "source",
+      name: "orders",
+      table: "orders.csv",
+      metrics: [],
+      createdAt: 0,
+      fields: [field("channel"), field("region")],
+    };
+    const insight = (id: string, change: Partial<Insight> = {}): Insight => ({
+      id,
+      name: id,
+      source: { sourceType: "dataTable", sourceId: "table" },
+      selectedFields: ["id-region"],
+      metrics: [],
+      createdAt: 0,
+      ...change,
+    });
+    const online = { operator: "eq", value: "Online" } as const;
+    const joined = {
+      source: { sourceType: "dataTable", sourceId: "stores" },
+      joins: [
+        {
+          type: "left",
+          rightTableId: "table",
+          leftKey: "store",
+          rightKey: "region",
+        },
+      ],
+    } satisfies Partial<Insight>;
+    const insights = [
+      insight("on built", {
+        source: { sourceType: "insight", sourceId: "built" },
+      }),
+      insight("built", {
+        source: { sourceType: "insight", sourceId: "by name" },
+      }),
+      insight("by name", { filters: [{ field: "channel", ...online }] }),
+      insight("by alias", {
+        filters: [{ field: "field_id_channel", ...online }],
+      }),
+      insight("dimension", { selectedFields: ["id-channel"] }),
+      insight("metric", {
+        metrics: [
+          {
+            id: "m",
+            name: "Channels",
+            sourceTable: "table",
+            columnName: "channel",
+            aggregation: "count_distinct",
+          },
+        ],
+      }),
+      insight("joined", { ...joined, selectedFields: ["id-channel_j1"] }),
+      insight("fine"),
+      insight("joined fine", joined),
+      insight("other table", {
+        source: { sourceType: "dataTable", sourceId: "stores" },
+        filters: [{ field: "channel", ...online }],
+      }),
+    ];
+    const charts = insights.map(({ id }): Visualization => ({
+      id: `chart ${id}`,
+      name: id,
+      insightId: id,
+      visualizationType: "barY",
+      spec: {},
+      createdAt: 0,
+    }));
+
+    expect(
+      chartsUsingColumns(table, [field("channel")], insights, charts),
+    ).toEqual([
+      "on built",
+      "built",
+      "by name",
+      "by alias",
+      "dimension",
+      "metric",
+      "joined",
+    ]);
   });
 });

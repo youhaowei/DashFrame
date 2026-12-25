@@ -851,7 +851,7 @@ function VisualizationDisplayContent({
     return (
       <div className="flex h-full w-full items-center justify-center px-6">
         <ErrorState
-          title="Failed to load visualization data"
+          title={`Couldn't load ${activeViz?.name ?? "this chart"}`}
           description={dataFailure.description}
           retryAction={dataFailure.retryAction}
           className="w-full max-w-lg"
