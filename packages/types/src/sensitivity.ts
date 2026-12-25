@@ -130,6 +130,19 @@ function looksLikeEmail(value: string): boolean {
   );
 }
 
+/** Sentences, notes and addresses: long values made of several words. */
+function looksLikeFreeText(samples: readonly string[]): boolean {
+  const length = samples.reduce((sum, value) => sum + value.length, 0);
+  const worded = samples.filter((value) => /\S\s+\S/.test(value)).length;
+  return (
+    samples.length > 0 &&
+    length / samples.length >= FREE_TEXT_MIN_AVG_LENGTH &&
+    worded >= samples.length * SAMPLE_MATCH_THRESHOLD
+  );
+}
+
+const FREE_TEXT_REASON = "Free-text values may contain personal information";
+
 /** Sensitivity signals from sample values of a text column. */
 export function suggestSensitivityFromValues(
   values: readonly string[],
@@ -141,6 +154,7 @@ export function suggestSensitivityFromValues(
   return [
     ...(mostly(looksLikeEmail) ? ["Values look like email addresses"] : []),
     ...(mostly(looksLikePhone) ? ["Values look like phone numbers"] : []),
+    ...(looksLikeFreeText(samples) ? [FREE_TEXT_REASON] : []),
   ];
 }
 
@@ -162,9 +176,10 @@ export function suggestSensitivityFromAnalysis(
 
     if (
       analysis.semantic === "text" &&
-      (analysis.avgLength ?? 0) >= FREE_TEXT_MIN_AVG_LENGTH
+      (analysis.avgLength ?? 0) >= FREE_TEXT_MIN_AVG_LENGTH &&
+      !reasons.includes(FREE_TEXT_REASON)
     ) {
-      reasons.push("Free-text values may contain personal information");
+      reasons.push(FREE_TEXT_REASON);
     }
   }
 

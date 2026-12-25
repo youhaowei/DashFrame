@@ -336,11 +336,7 @@ export default function DataSourcePageContent({
     dataSource?.name,
   );
 
-  const markColumnsSafe = useMarkColumnsSafe(
-    selectedTable,
-    preview,
-    analysisByFieldId,
-  );
+  const markColumnsSafe = useMarkColumnsSafe(selectedTable, preview);
 
   const openDataSources = () => navigate({ to: "/data-sources" } as never);
   const tablesStatus = tablesStatusOf(isLoadingDataTables, isDataTablesError);
@@ -586,7 +582,6 @@ function useMarkColumnsSafe(
   table: DataTable | null,
   /** Its rows' values are checked. */
   preview: ReturnType<typeof useDataFrameData>,
-  analysisByFieldId: Map<string, ColumnAnalysis>,
 ): (() => void) | undefined {
   const { confirm } = useConfirmDialogStore();
   const commitBatch = useMutation(api.app.commitBatch);
@@ -600,7 +595,6 @@ function useMarkColumnsSafe(
     ...columnWarnings(
       field,
       sampleColumnValues(rows, field, PREVIEW_ROW_LIMIT),
-      analysisByFieldId.get(field.id),
     ),
   }));
   const fieldsOf = (group: typeof checked) => group.map(({ field }) => field);
