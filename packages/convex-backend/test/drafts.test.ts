@@ -976,6 +976,92 @@ it("merges edits to different tiles but not a layout that overwrites a live move
   });
 });
 
+it("reports an overwritten live move even when another draft step fails", async () => {
+  const { tableId } = await seed(),
+    dashboardId = uuid();
+  const layout = (y: number, content: string) => {
+    const place = { type: "markdown" as const, x: 0, width: 4, height: 2 };
+    return cmd("SetDashboardLayout", {
+      dashboardId,
+      items: [
+        { ...place, id: "note", content: "Note", y },
+        { ...place, id: "other", content, y: 2 },
+      ],
+    });
+  };
+  await commit(
+    cmd("CreateDashboard", { id: dashboardId, name: "Board" }),
+    layout(0, "Other"),
+  );
+  const draftId = await propose(rename(tableId, "Draft"), layout(0, "Drafted"));
+  await commit(cmd("DeleteNode", { id: tableId }), layout(9, "Other"));
+  expect(await conflictsOf(draftId)).toEqual([
+    expect.objectContaining({ reason: "liveDeleted", commandIndexes: [0] }),
+    expect.objectContaining({
+      reason: "edited",
+      commandIndexes: [1],
+      canKeepDraft: true,
+      places: [expect.objectContaining({ property: "tilePlace" })],
+    }),
+  ]);
+});
+
+it("keeps the live version when a GA4 draft edited another part of the question", async () => {
+  const { source, table, question, edit, id } = ga4Commands();
+  await commit(source, table, question);
+  const draftId = await propose(rename(id, "Renamed"), edit("Drafted"));
+  await commit(
+    cmd("SetInsightFilter", {
+      id,
+      filters: [
+        { field: "date", operator: "eq", value: { kind: "value", v: "x" } },
+      ],
+    }),
+  );
+  expect((await conflictsOf(draftId))[0]?.commandIndexes).toEqual([1]);
+  await resolve(draftId, "live");
+  await user().mutation(api.app.publishDraft, await publication(draftId));
+  const saved = await user().query(api.app.getInsight, { id });
+  expect(saved?.name).toBe("Renamed");
+  expect(saved?.metrics[0]?.name).toBe("Active users");
+});
+
+it("offers draft steps that only run as one batch", async () => {
+  const { tableId } = await seed(),
+    id = uuid(),
+    base = uuid(),
+    ratio = uuid();
+  const metrics = (name: string) => {
+    const rows = { sourceTable: tableId, aggregation: "count" as const };
+    return [
+      { ...rows, id: base, name },
+      {
+        ...rows,
+        id: ratio,
+        name: "Ratio",
+        expression: { kind: "measure" as const, measureId: base },
+      },
+    ];
+  };
+  await commit(
+    cmd("CreateInsight", {
+      id,
+      name: "Insight",
+      source: { sourceType: "dataTable", sourceId: tableId },
+      metrics: metrics("Rows"),
+    }),
+  );
+  // The first removal is only valid because the second follows it.
+  const draftId = await propose(
+    cmd("RemoveMetric", { nodeId: id, metricId: base }),
+    cmd("RemoveMetric", { nodeId: id, metricId: ratio }),
+  );
+  await commit(cmd("SetInsightMetrics", { id, metrics: metrics("Live") }));
+  expect(await conflictsOf(draftId)).toEqual([
+    expect.objectContaining({ commandIndexes: [0, 1], canKeepDraft: true }),
+  ]);
+});
+
 it("separates an insight's filters from its other settings", async () => {
   const { tableId } = await seed(),
     id = uuid();
