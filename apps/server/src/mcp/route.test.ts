@@ -31,9 +31,11 @@ import type { ApplicationOperations } from "../host/application";
 import type { HostContext } from "../host/context";
 import { createDataFetchFunctions } from "../host/data-fetch";
 import { productionMaterializerDependencies } from "../host/data-fetch/production";
-import { REPORT_APP_MIME_TYPE, REPORT_APP_URI } from "./report-app";
+import { CHART_APP_URI, DRAFT_APP_URI } from "./chart-app";
+import { REPORT_APP_URI } from "./report-app";
 import { createMcpRoute, type McpMode } from "./route";
 import { createMcpTools, draftSafeCommandNames } from "./tools";
+import { VIEW_MIME_TYPE } from "./view-shell";
 
 const USER_TOKEN = "mcp-test-user-token";
 const modules = import.meta.glob(
@@ -586,6 +588,8 @@ describe("MCP route", () => {
         "run_insight",
         "query_data_frame",
         "render_data_frame",
+        "show_chart",
+        "show_draft",
         "list_drafts",
         "read_draft",
         "revise_draft",
@@ -893,9 +897,11 @@ describe("MCP route", () => {
       expect(listed.resources).toEqual([
         expect.objectContaining({
           uri: REPORT_APP_URI,
-          mimeType: REPORT_APP_MIME_TYPE,
+          mimeType: VIEW_MIME_TYPE,
           name: "DashFrame inline data report",
         }),
+        expect.objectContaining({ uri: CHART_APP_URI }),
+        expect.objectContaining({ uri: DRAFT_APP_URI }),
       ]);
       // Declaring resources makes clients list templates; none, not -32601.
       await expect(client.listResourceTemplates()).resolves.toMatchObject({
@@ -908,7 +914,7 @@ describe("MCP route", () => {
         text?: string;
         _meta?: Record<string, unknown>;
       };
-      expect(content.mimeType).toBe(REPORT_APP_MIME_TYPE);
+      expect(content.mimeType).toBe(VIEW_MIME_TYPE);
       expect(content._meta).toMatchObject({
         ui: {
           prefersBorder: true,

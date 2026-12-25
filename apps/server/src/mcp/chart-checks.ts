@@ -16,6 +16,7 @@ import {
   parseEncoding,
   type DateTransform,
   type Insight,
+  type InsightPresentation,
   type Visualization,
   type VisualizationEncoding,
 } from "@dashframe/types";
@@ -111,19 +112,7 @@ async function checkChart(
   );
   const frame = (await app.execute(
     "fetchData",
-    {
-      insight: {
-        baseTableId: insight.source.sourceId,
-        selectedFields: insight.selectedFields,
-        metrics: insight.metrics,
-        ...(insight.reporting ? { reporting: insight.reporting } : {}),
-        ...(insight.filters ? { filters: insight.filters } : {}),
-        ...(insight.sorts ? { sorts: insight.sorts } : {}),
-        ...(insight.joins ? { joins: insight.joins } : {}),
-      },
-      ...(presentation ? { presentation } : {}),
-      audience: "agent",
-    },
+    fetchInput(insight, presentation),
     { principal: scope.principal, signal: scope.signal },
   )) as { status: string; dataFrameId?: string; leftOut?: true };
   // Without a column the chart uses, the marks counted are not its marks.
@@ -161,6 +150,26 @@ async function checkChart(
   };
 }
 
+/** The `fetchData` request for an insight's own definition, saved or not. */
+export function fetchInput(
+  insight: Insight,
+  presentation: InsightPresentation | undefined,
+) {
+  return {
+    insight: {
+      baseTableId: insight.source.sourceId,
+      selectedFields: insight.selectedFields,
+      metrics: insight.metrics,
+      ...(insight.reporting ? { reporting: insight.reporting } : {}),
+      ...(insight.filters ? { filters: insight.filters } : {}),
+      ...(insight.sorts ? { sorts: insight.sorts } : {}),
+      ...(insight.joins ? { joins: insight.joins } : {}),
+    },
+    ...(presentation ? { presentation } : {}),
+    audience: "agent",
+  };
+}
+
 /** Date groupings are offered only where the chart can take one. */
 function usableDates(
   encoding: VisualizationEncoding,
@@ -172,7 +181,7 @@ function usableDates(
 }
 
 /** Dashboards split a chart without a color by a pivot, which adds marks. */
-function dashboardEncoding(
+export function dashboardEncoding(
   encoding: VisualizationEncoding,
   insight: Insight,
   { visualizationType }: Visualization,
@@ -183,7 +192,7 @@ function dashboardEncoding(
   return { ...encoding, color };
 }
 
-function axisInput(
+export function axisInput(
   encoding: VisualizationEncoding,
   axis: "x" | "y",
   presentationApplied: boolean,
