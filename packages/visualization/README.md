@@ -11,70 +11,38 @@ bun add @dashframe/visualization
 ## Quick Start
 
 ```tsx
-import {
-  VisualizationProvider,
-  Chart,
-  registerRenderer,
-  createVgplotRenderer,
-  useVisualization,
-} from "@dashframe/visualization";
+import { VisualizationProvider, Chart } from "@dashframe/visualization";
 
-// 1. Wrap your app with VisualizationProvider
 function App({ connector }) {
   return (
     <VisualizationProvider connector={connector}>
-      <VisualizationSetup>
-        <MyCharts />
-      </VisualizationSetup>
+      <Chart
+        tableName="my_table"
+        visualizationType="barY"
+        encoding={{ x: "category", y: "value" }}
+      />
     </VisualizationProvider>
-  );
-}
-
-// 2. Register renderers
-function VisualizationSetup({ children }) {
-  const { api } = useVisualization();
-
-  useEffect(() => {
-    if (api) {
-      registerRenderer(createVgplotRenderer(api));
-    }
-  }, [api]);
-
-  return children;
-}
-
-// 3. Render charts
-function MyCharts() {
-  return (
-    <Chart
-      tableName="my_table"
-      visualizationType="bar"
-      encoding={{ x: "category", y: "value" }}
-    />
   );
 }
 ```
 
 ## Architecture
 
+Fetching rows and drawing them are separate steps, so the drawing library can
+change without touching the queries.
+
 ```
-┌─────────────────────────────────────────────────────────┐
-│                    Chart                          │
-│  • Receives: tableName, visualizationType, encoding      │
-│  • Delegates to appropriate renderer via registry        │
-└─────────────────────────────────────────────────────────┘
-                           │
-                           ▼
-┌─────────────────────────────────────────────────────────┐
-│               ChartRenderer Interface                    │
-│  render(container, type, config) → cleanup()            │
-└─────────────────────────────────────────────────────────┘
-         │                    │                    │
-   ┌─────┴─────┐       ┌─────┴─────┐       ┌─────┴─────┐
-   │  Vgplot   │       │    D3     │       │  Custom   │
-   │  Renderer │       │ Renderer  │       │ Renderer  │
-   └───────────┘       └───────────┘       └───────────┘
+Chart ──► renderer ──┬─► bar, line, area, scatter
+                     │     chart-data.ts    one SQL query on the host engine
+                     │     plot-renderer.ts Observable Plot draws the rows
+                     └─► hexbin, heatmap, raster
+                           density-renderer.ts Mosaic vgplot bins in the
+                                               database and draws
 ```
+
+The SQL lives in `@dashframe/engine` (`sql/chart-query.ts`). Lines and areas
+with more points than a plot can show are thinned there, to the points that
+keep the drawn shape.
 
 ## API Reference
 
@@ -90,10 +58,10 @@ Wraps your application to provide the Mosaic coordinator on the server engine.
 
 ### useVisualization
 
-Hook to access the vgplot API context.
+Hook to access the chart renderer and engine state.
 
 ```tsx
-const { api, isReady } = useVisualization();
+const { renderer, isReady, error } = useVisualization();
 ```
 
 ### Chart
@@ -130,15 +98,6 @@ getSupportedTypes(): VisualizationType[]
 clearRenderers(): void
 ```
 
-### createVgplotRenderer
-
-Factory function to create the vgplot-based renderer for standard chart types.
-
-```tsx
-const renderer = createVgplotRenderer(api);
-// Supports: bar, line, area, scatter
-```
-
 ## Adding Custom Renderers
 
 Implement the `ChartRenderer` interface from `@dashframe/visualization`:
@@ -168,14 +127,10 @@ registerRenderer(myRenderer);
 
 ## Supported Chart Types
 
-### Built-in (VgplotRenderer)
-
-| Type      | vgplot Mark | Description        |
-| --------- | ----------- | ------------------ |
-| `bar`     | `barY()`    | Vertical bar chart |
-| `line`    | `lineY()`   | Line chart         |
-| `area`    | `areaY()`   | Area chart         |
-| `scatter` | `dot()`     | Scatter plot       |
+| Type                                   | Drawn by        |
+| -------------------------------------- | --------------- |
+| `barY`, `barX`, `line`, `areaY`, `dot` | Observable Plot |
+| `hexbin`, `heatmap`, `raster`          | Mosaic vgplot   |
 
 ### Special Handling
 
@@ -186,7 +141,8 @@ registerRenderer(myRenderer);
 ## Dependencies
 
 - `@dashframe/types` - Shared type contracts
-- `@uwdata/vgplot` - Mosaic visualization library
+- `@observablehq/plot` - Draws bars, lines, areas and points
+- `@uwdata/vgplot` - Draws density charts
 - `react` - React 18+
 
 ## Design Decisions
