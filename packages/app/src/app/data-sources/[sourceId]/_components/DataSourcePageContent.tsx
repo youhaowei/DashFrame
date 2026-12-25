@@ -1,3 +1,7 @@
+import {
+  useColumnReviewDialog,
+  useWaitingColumnReviews,
+} from "@/components/column-reviews/column-reviews";
 import { ConvexReview } from "@/components/data-sources/ConvexSource";
 import { DataPickerModal } from "@/components/data-sources/DataPickerModal";
 import { Ga4PropertyPicker } from "@/components/data-sources/Ga4PropertyPicker";
@@ -30,6 +34,11 @@ import {
   getConnectorById,
   useRegistryVersion,
 } from "@/lib/connectors/registry";
+import {
+  classifyUndecidedColumns,
+  columnWarnings,
+  countColumns,
+} from "@/lib/column-sensitivity";
 import { PerfStage, withPerfAsync } from "@/lib/perf";
 import { useConfirmDialogStore } from "@/lib/stores/confirm-dialog-store";
 import { api } from "@dashframe/convex-backend/api";
@@ -40,7 +49,11 @@ import type {
   FieldSensitivity,
   UUID,
 } from "@dashframe/types";
-import { buildSensitivityUpdate, cmd } from "@dashframe/types";
+import {
+  buildSensitivityUpdate,
+  cmd,
+  getFieldSensitivity,
+} from "@dashframe/types";
 import { useNavigate } from "@tanstack/react-router";
 import {
   Button,
@@ -64,6 +77,7 @@ import {
   MoreIcon,
   PlusIcon,
   SearchIcon,
+  ShieldIcon,
   TableIcon,
 } from "@wystack/ui-react/icons";
 import { useMutation } from "convex/react";
@@ -322,6 +336,8 @@ export default function DataSourcePageContent({
     dataSource?.name,
   );
 
+  const markColumnsSafe = useMarkColumnsSafe(selectedTable, preview);
+
   const openDataSources = () => navigate({ to: "/data-sources" } as never);
   const tablesStatus = tablesStatusOf(isLoadingDataTables, isDataTablesError);
 
@@ -348,6 +364,7 @@ export default function DataSourcePageContent({
 
   const centre = showTable ? (
     <>
+      <ColumnReviewNotice tableId={selectedTable.id} />
       <TableToolbar
         columnQuery={columnQuery}
         onColumnQueryChange={(query) =>
@@ -460,6 +477,7 @@ export default function DataSourcePageContent({
                   ? void handleStartReport({ kind: "new" })
                   : setIsReportPickerOpen(true)
               }
+              onMarkColumnsSafe={markColumnsSafe}
               onClearCache={clearCache}
               onDelete={handleDeleteTable}
             />
@@ -543,6 +561,84 @@ function useClearTableCache(
           toast.error("Failed to clear cached data");
         }
       },
+    });
+}
+
+const LISTED_COLUMN_LIMIT = 12;
+
+function listColumnNames(fields: Field[]): string {
+  const names = fields.slice(0, LISTED_COLUMN_LIMIT).map((field) => field.name);
+  const more = fields.length - names.length;
+  return more > 0 ? `${names.join(", ")} and ${more} more` : names.join(", ");
+}
+
+/**
+ * Marks a table's unclassified columns Safe after confirmation, or `undefined`
+ * when there are none to mark. Columns marked Sensitive are never touched, and
+ * likely sensitive ones, and those with no values to check, are left for a
+ * decision of their own.
+ */
+function useMarkColumnsSafe(
+  table: DataTable | null,
+  /** Its rows' values are checked. */
+  preview: ReturnType<typeof useDataFrameData>,
+): (() => void) | undefined {
+  const { confirm } = useConfirmDialogStore();
+  const commitBatch = useMutation(api.app.commitBatch);
+  if (!table) return undefined;
+  const undecided = table.fields.filter(
+    (field) => getFieldSensitivity(field) === "unclassified",
+  );
+  const rows = preview.isLoading ? [] : (preview.data?.rows ?? []);
+  const checked = undecided.map((field) => ({
+    field,
+    ...columnWarnings(
+      field,
+      sampleColumnValues(rows, field, PREVIEW_ROW_LIMIT),
+    ),
+  }));
+  const fieldsOf = (group: typeof checked) => group.map(({ field }) => field);
+  const likely = fieldsOf(checked.filter((c) => c.likelySensitive.length > 0));
+  const unsampled = fieldsOf(
+    checked.filter((c) => c.unsampled && !likely.includes(c.field)),
+  );
+  const toMark = undecided.filter(
+    (field) => !likely.includes(field) && !unsampled.includes(field),
+  );
+  if (toMark.length === 0) return undefined;
+
+  const markSafe = async () => {
+    try {
+      const marked = await classifyUndecidedColumns(
+        commitBatch,
+        table.id,
+        toMark.map((field) => ({
+          fieldId: field.id,
+          updates: buildSensitivityUpdate("cleared"),
+        })),
+      );
+      if (marked > 0) toast.success(`Marked ${countColumns(marked)} safe`);
+      else toast.info(`${table.name} changed, so no columns were marked`);
+    } catch {
+      toast.error("Failed to mark every column safe. Try again.");
+    }
+  };
+
+  return () =>
+    confirm({
+      title: `Mark ${countColumns(toMark.length)} safe`,
+      description: [
+        `Agents will be able to read the values in ${listColumnNames(toMark)}.`,
+        likely.length > 0 &&
+          `Likely sensitive, so left unclassified: ${listColumnNames(likely)}.`,
+        unsampled.length > 0 &&
+          `No values to check, so left unclassified: ${listColumnNames(unsampled)}.`,
+        "Columns marked Sensitive stay as they are.",
+      ]
+        .filter(Boolean)
+        .join(" "),
+      confirmLabel: "Mark safe",
+      onConfirm: markSafe,
     });
 }
 
@@ -682,6 +778,31 @@ function NoTableCentre({
   );
 }
 
+/** Tells the person looking at a table that an agent waits on its columns. */
+function ColumnReviewNotice({ tableId }: { tableId: string }) {
+  const waiting = useWaitingColumnReviews()?.find(
+    (entry) => entry.tableId === tableId,
+  );
+  const review = useColumnReviewDialog((state) => state.review);
+  if (!waiting) return null;
+  return (
+    <div
+      role="status"
+      className="mb-2 flex shrink-0 items-center gap-2 rounded-[var(--inner-radius)] bg-neutral-bg-subtle py-1.5 pr-1.5 pl-3 text-sm"
+    >
+      <ShieldIcon
+        aria-hidden
+        className="size-4 shrink-0 text-neutral-fg-subtle"
+      />
+      <span className="min-w-0 flex-1">
+        An agent asks to read {countColumns(waiting.fields.length)} of this
+        table.
+      </span>
+      <Button size="sm" label="Review" onClick={() => review(tableId)} />
+    </div>
+  );
+}
+
 /** Above the grid: find a column, the table's size, and grid or list. */
 function TableToolbar({
   columnQuery,
@@ -745,6 +866,7 @@ function TableActions({
   onSignInExpired,
   isStartingReport,
   onStartReport,
+  onMarkColumnsSafe,
   onClearCache,
   onDelete,
 }: {
@@ -754,6 +876,8 @@ function TableActions({
   onSignInExpired?: () => void;
   isStartingReport: boolean;
   onStartReport: () => void;
+  /** Offered only while the table has unclassified columns to mark. */
+  onMarkColumnsSafe?: () => void;
   /** Offered only for a remote table with fetched rows to clear. */
   onClearCache?: () => void;
   onDelete: () => void;
@@ -790,6 +914,12 @@ function TableActions({
           }
         />
         <DropdownMenuContent align="end">
+          {onMarkColumnsSafe && (
+            <DropdownMenuItem onClick={onMarkColumnsSafe}>
+              <ShieldIcon className="mr-2 h-4 w-4" />
+              Mark unclassified columns safe
+            </DropdownMenuItem>
+          )}
           {onClearCache && (
             <DropdownMenuItem onClick={onClearCache}>
               <ResetIcon className="mr-2 h-4 w-4" />

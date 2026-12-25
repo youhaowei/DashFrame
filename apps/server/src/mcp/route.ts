@@ -25,6 +25,8 @@ const DASHFRAME_ICON =
 export interface McpRequestContext {
   principal: unknown;
   draftId?: string;
+  /** Where people open the app, when the host knows; for links in results. */
+  appOrigin?: string;
 }
 
 export type McpMode = "stateful" | "stateless";
@@ -35,6 +37,8 @@ interface McpRouteOptions {
   maxStatefulSessions?: number;
   statefulSessionTtlMs?: number;
   now?: () => number;
+  /** The origin that serves the web app to a person, if one does. */
+  appOrigin?(request: Request): string | undefined;
   /** Told the client's own name each time one completes `initialize`. */
   onClientConnected?: (name: string) => void;
   resolveContext(request: Request): Promise<Record<string, unknown>>;
@@ -375,6 +379,7 @@ export function createMcpRoute(opts: McpRouteOptions) {
         opts.app,
         {
           principal,
+          appOrigin: opts.appOrigin?.(c.req.raw),
           draftId: requestDraftId(parsedBody),
         },
         "stateless",
@@ -442,7 +447,11 @@ export function createMcpRoute(opts: McpRouteOptions) {
           }
           await closeSession(eligible[0]);
         }
-        const opened = await openSession(principal, key);
+        const opened = await openSession(
+          principal,
+          key,
+          opts.appOrigin?.(c.req.raw),
+        );
         // Keep admission reserved through handleRequest: the transport inserts
         // into `sessions` only from onsessioninitialized during this call.
         return reportClient(
@@ -463,8 +472,9 @@ export function createMcpRoute(opts: McpRouteOptions) {
   async function openSession(
     principal: unknown,
     key: string,
+    appOrigin: string | undefined,
   ): Promise<ActiveMcpSession> {
-    const context: McpRequestContext = { principal };
+    const context: McpRequestContext = { principal, appOrigin };
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: () => crypto.randomUUID(),
       enableJsonResponse: true,

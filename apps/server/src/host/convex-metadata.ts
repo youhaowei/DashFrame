@@ -133,6 +133,11 @@ export function createHostMetadata(
       client.query(internal.host.getDataSource, { workspaceId, id }),
     getDataTable: (id) =>
       client.query(internal.host.getDataTable, { workspaceId, id }),
+    requestColumnReview: (input) =>
+      client.mutation(internal.host.requestColumnReview, {
+        workspaceId,
+        ...input,
+      }),
     getDataFrame: (id) =>
       client.query(internal.host.getDataFrame, { workspaceId, id }),
     getInsight: (id, principal) =>

@@ -430,6 +430,8 @@ export async function createDashframeServer(
       maxStatefulSessions: options.mcpMaxStatefulSessions,
       statefulSessionTtlMs: options.mcpStatefulSessionTtlMs,
       now: options.mcpSessionNow,
+      appOrigin: (request) =>
+        publicOrigin ?? (serveWeb ? new URL(request.url).origin : undefined),
       onClientConnected: (name) => {
         if (serverState.connection)
           serverState.connection.lastClient = { name, connectedAt: Date.now() };
