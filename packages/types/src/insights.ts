@@ -218,6 +218,8 @@ export interface InsightFetchReady {
   dataFrameId: UUID;
   schema: readonly { id: UUID; name: string; type: string }[];
   rowCount: number;
+  /** Rows the whole result has, when the frame holds only a sample of them. */
+  totalRowCount?: number;
   definitionFingerprint: string;
   provenance: { connectorKind: string; bindingVersion: string };
   fetchedAt: number;

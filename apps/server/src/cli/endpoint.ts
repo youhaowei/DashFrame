@@ -12,38 +12,59 @@ interface Endpoint {
 
 const endpointFile = (dataDir: string) => path.join(dataDir, "server.json");
 
-export function readEndpoint(dataDir: string): Endpoint | undefined {
+// A server that was killed leaves its record; its port may now be another
+// program's, which must not receive a token.
+function isRunning({ pid }: Endpoint) {
   try {
-    const value = JSON.parse(
-      readFileSync(endpointFile(dataDir), "utf8"),
-    ) as Partial<Endpoint>;
-    if (typeof value.url !== "string" || typeof value.pid !== "number")
-      return undefined;
-    // A server that was killed leaves its record; its port may now be another
-    // program's, which must not receive a token.
-    process.kill(value.pid, 0);
-    return { url: value.url, pid: value.pid };
+    process.kill(pid, 0);
+    return true;
   } catch {
-    return undefined;
+    return false;
   }
 }
 
+/** Running servers, newest first: each project can have its own. */
+function readEndpoints(dataDir: string): Endpoint[] {
+  try {
+    const value: unknown = JSON.parse(
+      readFileSync(endpointFile(dataDir), "utf8"),
+    );
+    if (!Array.isArray(value)) return [];
+    return (value as (Partial<Endpoint> | null)[]).filter(
+      (entry): entry is Endpoint =>
+        typeof entry?.url === "string" &&
+        typeof entry.pid === "number" &&
+        isRunning(entry as Endpoint),
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writeEndpoints(dataDir: string, endpoints: Endpoint[]) {
+  writeFileSync(endpointFile(dataDir), `${JSON.stringify(endpoints)}\n`, {
+    mode: 0o600,
+  });
+}
+
+export const readEndpoint = (dataDir: string): Endpoint | undefined =>
+  readEndpoints(dataDir)[0];
+
 /** Best effort: a server still works when nothing can find it by itself. */
 export function recordEndpoint(dataDir: string, url: string): () => void {
+  const others = () =>
+    readEndpoints(dataDir).filter(({ pid }) => pid !== process.pid);
   try {
     mkdirSync(dataDir, { recursive: true });
-    writeFileSync(
-      endpointFile(dataDir),
-      `${JSON.stringify({ url, pid: process.pid })}\n`,
-      { mode: 0o600 },
-    );
+    writeEndpoints(dataDir, [{ url, pid: process.pid }, ...others()]);
   } catch {
     console.warn(
       "[dashframe] could not record the server address; pass --url to commands",
     );
   }
   return () => {
-    if (readEndpoint(dataDir)?.pid === process.pid)
-      rmSync(endpointFile(dataDir), { force: true });
+    const running = others();
+    if (running.length > 0) writeEndpoints(dataDir, running);
+    else rmSync(endpointFile(dataDir), { force: true });
   };
 }

@@ -1,4 +1,4 @@
-/** `dashframe import`: brings a CSV or JSON file in the way the app does. */
+/** `dashframe import`: brings a CSV, TSV, Excel or JSON file in the way the app does. */
 import { LocalFileConnector } from "@dashframe/connector-local";
 import {
   cmd,
@@ -30,10 +30,11 @@ async function readTable(
   connection: Connection,
   id: string,
 ): Promise<DataTable> {
-  const { data } = await connection.call("read_artifact", {
+  const { data, isError, text } = await connection.call("read_artifact", {
     kind: "dataTable",
     id,
   });
+  if (isError) throw new Error(text);
   const table = (data as { definition?: DataTable } | undefined)?.definition;
   if (!table) throw new Error(`No table has the id ${id}.`);
   return table;
@@ -86,7 +87,7 @@ async function ingest(
   const { rowCount } = (await request(connection, "ingestLocalDataFrame", {
     operationId: crypto.randomUUID(),
     dataTableId: tableId,
-    arrowBase64: Buffer.from(parsed.arrowBuffer).toString("base64"),
+    arrow: new Uint8Array(parsed.arrowBuffer),
     ...(parsed.primaryKey ? { primaryKey: parsed.primaryKey } : {}),
     ...(replacement ? { replacement } : {}),
   })) as { rowCount: number };
@@ -162,7 +163,9 @@ export async function importFile(
   const tableId = existing?.id ?? (crypto.randomUUID() as UUID);
   const parsed = await parseFile(options.file, tableId);
   const name =
-    options.name ?? existing?.name ?? fileName.replace(/\.(csv|json)$/i, "");
+    options.name ??
+    existing?.name ??
+    fileName.replace(/\.(csv|tsv|xlsx|json)$/i, "");
   const fields = existing
     ? mergeReplacementFields(parsed.fields, existing.fields)
     : parsed.fields;
@@ -178,12 +181,15 @@ export async function importFile(
         { id: tableId, dataSourceId, name, table: fileName },
         parsed,
       );
+  // Someone may have marked a column while the file uploaded, so columns are
+  // left out when the saved table can't be read.
+  const saved = await readTable(connection, tableId).catch(() => undefined);
   return {
     dataSourceId,
     tableId,
     name,
     rowCount,
-    columns: fields.map(({ id, name: column, type, sensitivity }) => ({
+    columns: saved?.fields.map(({ id, name: column, type, sensitivity }) => ({
       id,
       name: column,
       type,

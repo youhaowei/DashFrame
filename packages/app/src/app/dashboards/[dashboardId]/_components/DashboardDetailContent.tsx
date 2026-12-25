@@ -14,6 +14,7 @@ import { useMutation } from "convex/react";
 import { DashboardControlBar } from "@/components/dashboards/DashboardControlBar";
 import { DashboardControlsManager } from "@/components/dashboards/DashboardControlsManager";
 import { DashboardGrid } from "@/components/dashboards/DashboardGrid";
+import { PublishHistorySheet } from "@/components/publish-history/PublishHistorySheet";
 import { ReportChartTab } from "@/components/dashboards/ReportChartTab";
 import { useTopBarTabs } from "@/components/shell/topbar-tabs";
 import {
@@ -30,6 +31,10 @@ import {
   useReportChartTabs,
   type ChartTab,
 } from "@/lib/reports/chart-tabs";
+import {
+  pendingDraftLabel,
+  usePendingReportDrafts,
+} from "@/lib/reports/use-pending-report-drafts";
 import { useWebMCPPageStore } from "@/lib/stores/webmcp-page-store";
 import { api } from "@dashframe/convex-backend/api";
 import {
@@ -67,7 +72,7 @@ import {
   PlusIcon,
 } from "@wystack/ui-react/icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BookmarkIcon } from "lucide-react";
+import { BookmarkIcon, HistoryIcon } from "lucide-react";
 import { toast } from "sonner";
 
 const REPORT_TRAIL = [APP_SECTIONS.reports];
@@ -138,6 +143,10 @@ export default function DashboardDetailContent({
     () => dashboards.find((d) => d.id === dashboardId),
     [dashboards, dashboardId],
   );
+  const pendingDraft = usePendingReportDrafts(
+    dashboards,
+    visualizations,
+  ).pendingDrafts.get(dashboardId);
   const questionMetadataAvailable = !insightsLoading && !insightsLoadError;
   // The report's own tab, first in the top-bar strip, stands in for its name:
   // the trail stops at the section so the name is not shown twice.
@@ -407,6 +416,7 @@ export default function DashboardDetailContent({
   // ── Local UI state ────────────────────────────────────────────────────────
   const [isEditable, setIsEditable] = useState(false);
   const [isSavedViewOpen, setIsSavedViewOpen] = useState(false);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isAddPending, setIsAddPending] = useState(false);
   const [selectedVizId, setSelectedVizId] = useState<string>("");
 
@@ -555,6 +565,21 @@ export default function DashboardDetailContent({
         }
         actions={
           <>
+            {pendingDraft && (
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={FileIcon}
+                label={pendingDraftLabel(pendingDraft)}
+                className="text-palette-warning"
+                onClick={() =>
+                  void navigate({
+                    to: "/drafts/$draftId",
+                    params: { draftId: pendingDraft.draftId },
+                  })
+                }
+              />
+            )}
             {unfinished.length > 0 && (
               <DropdownMenu>
                 <DropdownMenuTrigger
@@ -579,6 +604,14 @@ export default function DashboardDetailContent({
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
+            <Button
+              size="sm"
+              variant="ghost"
+              iconOnly
+              icon={HistoryIcon}
+              label="Publish history"
+              onClick={() => setIsHistoryOpen(true)}
+            />
             {isEditable ? (
               <Button
                 size="sm"
@@ -683,6 +716,12 @@ export default function DashboardDetailContent({
       </div>
 
       {chartPicker}
+
+      <PublishHistorySheet
+        open={isHistoryOpen}
+        onOpenChange={setIsHistoryOpen}
+        dashboardId={dashboardId}
+      />
 
       <Dialog open={isSavedViewOpen} onOpenChange={setIsSavedViewOpen}>
         <DialogContent>

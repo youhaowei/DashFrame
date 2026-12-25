@@ -9,6 +9,7 @@ import type {
   Field,
   Insight,
   InsightFilter,
+  InsightMetric,
   InsightSort,
   VisualizationType,
 } from "@dashframe/types";
@@ -79,9 +80,24 @@ export function insightOutputFields(
       name: metric.name,
       tableId: insight.id,
       columnName: metricIdToColumnAlias(metric.id),
-      type: "number",
+      type: metricType(metric, joinedFields),
     })),
   ];
+}
+
+/** `min` and `max` return a value of their column; the rest return numbers. */
+function metricType(
+  metric: InsightMetric,
+  fields: readonly Field[],
+): Field["type"] {
+  if (metric.aggregation !== "min" && metric.aggregation !== "max")
+    return "number";
+  const source = fields.find(
+    (field) =>
+      field.tableId === metric.sourceTable &&
+      (field.columnName ?? field.name) === metric.columnName,
+  );
+  return source?.type ?? "number";
 }
 
 export function assertInsightFields(

@@ -28,6 +28,10 @@ const DASHFRAME_ICON =
 export interface McpRequestContext {
   principal: unknown;
   draftId?: string;
+  /** Web address where a person reviews a draft; absent without a web app. */
+  draftReviewUrl?: (draftId: string) => string | undefined;
+  /** What the client called itself when it connected; a stateless call cannot know. */
+  agent?: string;
   /** Where people open the app, when the host knows; for links in results. */
   appOrigin?: string;
 }
@@ -69,6 +73,7 @@ interface McpRouteOptions {
   maxStatefulSessions?: number;
   statefulSessionTtlMs?: number;
   now?: () => number;
+  draftReviewUrl?: McpRequestContext["draftReviewUrl"];
   /** The origin that serves the web app to a person, if one does. */
   appOrigin?(request: Request): string | undefined;
   /** Told the client's own name each time one completes `initialize`. */
@@ -477,6 +482,7 @@ export function createMcpRoute(opts: McpRouteOptions) {
         const opened = await openSession(
           principal,
           key,
+          clientName(parsedBody),
           opts.appOrigin?.(c.req.raw),
         );
         // Keep admission reserved through handleRequest: the transport inserts
@@ -499,9 +505,15 @@ export function createMcpRoute(opts: McpRouteOptions) {
   async function openSession(
     principal: unknown,
     key: string,
+    agent: string | undefined,
     appOrigin: string | undefined,
   ): Promise<ActiveMcpSession> {
-    const context: McpRequestContext = { principal, appOrigin };
+    const context: McpRequestContext = {
+      principal,
+      draftReviewUrl: opts.draftReviewUrl,
+      appOrigin,
+      ...(agent ? { agent } : {}),
+    };
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: () => crypto.randomUUID(),
       enableJsonResponse: true,

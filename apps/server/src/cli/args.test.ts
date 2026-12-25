@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { parseToolArgs, type JsonSchemaLike } from "./args";
+import { isServe, parseToolArgs, type JsonSchemaLike } from "./args";
+import { takeGlobalOptions } from "./run";
 
 const SCHEMA: JsonSchemaLike = {
   properties: {
@@ -65,5 +66,22 @@ describe("parseToolArgs", () => {
     [["t1", "insight", "--kind", "a", "--kind", "b"], "given twice"],
   ])("refuses %j", (args, message) => {
     expect(() => parseToolArgs(SCHEMA, args)).toThrow(message);
+  });
+});
+
+it.each<[string, boolean]>([
+  ["--token t", true],
+  ["--token t --port 4000", true],
+  ["--token t list-data-sources", false],
+  ["--token=t --text list-data-sources", false],
+])("routes `dashframe %s` to the server: %s", (line, expected) => {
+  expect(isServe(line.split(" "))).toBe(expected);
+});
+
+it("leaves `-h` alone where a command's flag takes it as its value", () => {
+  const args = ["request-column-review", "--reason", "-h"];
+  expect(takeGlobalOptions(args)).toMatchObject({
+    options: { help: false },
+    rest: args,
   });
 });

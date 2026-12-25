@@ -18,7 +18,7 @@ import type { CliTool, Connection } from "./connection";
 export const BUILT_IN_HELP = `Usage: dashframe <command> [options]
 
   serve                 Start a DashFrame server (dashframe serve --help)
-  import <file>         Import a CSV or JSON file as a table
+  import <file>         Import a CSV, TSV, Excel (first sheet) or JSON file
                           --name <name>        Table name (default: file name)
                           --replace <tableId>  Put the file's rows in this table
   review [draftId]      Open a draft's review page in the browser
@@ -81,16 +81,24 @@ export function takeGlobalOptions(args: readonly string[]): {
 } {
   const options: GlobalOptions = { text: false, help: false };
   const rest: string[] = [];
+  /** Whether the argument before was a command's own flag, awaiting a value. */
+  let afterFlag = false;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]!;
+    const isValue = afterFlag;
+    afterFlag = false;
     const match = /^--(url|token|input)(?:=([\s\S]*))?$/.exec(arg);
     if (match) {
       const value = match[2] ?? args[++index];
       if (value === undefined) throw new UsageError(`${arg} needs a value.`);
       options[match[1] as "url" | "token" | "input"] = value;
     } else if (arg === "--text") options.text = true;
-    else if (arg === "--help" || arg === "-h") options.help = true;
-    else rest.push(arg);
+    else if (arg === "--help" || (arg === "-h" && !isValue))
+      options.help = true;
+    else {
+      rest.push(arg);
+      afterFlag = arg.startsWith("--") && !arg.includes("=");
+    }
   }
   return { options, rest };
 }
@@ -168,6 +176,47 @@ const REVIEW_SCHEMA: JsonSchemaLike = {
   properties: { draftId: { type: "string" }, print: { type: "boolean" } },
 };
 
+interface ReviewableDraft {
+  draftId: string;
+  title?: string | null;
+  reviewUrl?: string;
+}
+
+async function draftCall<T>(
+  connection: Connection,
+  tool: string,
+  input: Record<string, unknown>,
+): Promise<T> {
+  const { isError, text, data } = await connection.call(tool, input);
+  if (isError) throw new Error(text);
+  return data as T;
+}
+
+const namedDraft = (connection: Connection, draftId: string) =>
+  draftCall<ReviewableDraft>(connection, "read_draft", { draftId });
+
+async function onlyDraft(connection: Connection): Promise<ReviewableDraft> {
+  const { drafts } = await draftCall<{ drafts: ReviewableDraft[] }>(
+    connection,
+    "list_drafts",
+    {},
+  );
+  if (!drafts[0])
+    throw new Error(
+      "None of your drafts are waiting. To open one made with an access credential, name it: dashframe review <draftId>",
+    );
+  if (drafts.length > 1)
+    throw new UsageError(
+      [
+        "More than one draft is waiting. Name one:",
+        ...drafts.map(
+          ({ draftId, title }) => `  ${draftId}  ${title ?? "Empty draft"}`,
+        ),
+      ].join("\n"),
+    );
+  return drafts[0];
+}
+
 async function review(connection: Connection, args: string[], io: CliIo) {
   // The draft id may come bare, although it is optional.
   const [first, ...others] = args;
@@ -175,27 +224,10 @@ async function review(connection: Connection, args: string[], io: CliIo) {
     REVIEW_SCHEMA,
     first && !first.startsWith("--") ? ["--draft-id", first, ...others] : args,
   ) as { draftId?: string; print?: boolean };
-  const listed = await connection.call("list_drafts", {});
-  if (listed.isError) throw new Error(listed.text);
-  const { drafts } = listed.data as {
-    drafts: { draftId: string; title: string | null; reviewUrl?: string }[];
-  };
+  // By id, a person can also open a draft that an access credential made.
   const draft = draftId
-    ? drafts.find((candidate) => candidate.draftId === draftId)
-    : drafts[0];
-  if (draftId && !draft)
-    throw new Error("No such draft. It may have been published or discarded.");
-  if (!draft) throw new Error("No drafts are waiting.");
-  if (!draftId && drafts.length > 1)
-    throw new UsageError(
-      [
-        "More than one draft is waiting. Name one:",
-        ...drafts.map(
-          (candidate) =>
-            `  ${candidate.draftId}  ${candidate.title ?? "Empty draft"}`,
-        ),
-      ].join("\n"),
-    );
+    ? await namedDraft(connection, draftId)
+    : await onlyDraft(connection);
   if (!draft.reviewUrl)
     throw new Error(
       "This server has no web address. Open Drafts in the DashFrame app to review it.",

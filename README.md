@@ -17,7 +17,7 @@ It suits you if you look at the same numbers every week, keep them in spreadshee
 
 ## Try it
 
-You need [Bun](https://bun.sh) 1.4.2 and Node.js 20.19 or newer.
+You need [Bun](https://bun.sh) 1.4.2 and Node.js 20.19+, 22.18+ or 24.11+.
 
 ```bash
 git clone https://github.com/youhaowei/DashFrame.git
@@ -31,7 +31,7 @@ The desktop app opens on a welcome page. Choose **Explore sample data** for a fi
 
 ## Bring your data
 
-CSV and JSON files, Postgres, BigQuery, Google Analytics 4, Notion, Convex, and JSON APIs.
+CSV, Excel and JSON files, Postgres, BigQuery, Google Analytics 4, Notion, Convex, and JSON APIs.
 
 ## Connect your agent
 
@@ -189,6 +189,10 @@ dashframe help                        # every command this server offers
 dashframe propose-insight --help
 dashframe review                      # open the waiting draft in the browser
 ```
+
+`review` needs a server that has a web address: start the web app as in
+[Running the app](#running-the-app), and give `serve` the same
+`--public-origin http://127.0.0.1:3000`.
 
 Every command except `serve`, `import` and `review` is one of the server's MCP
 tools, so the two always offer the same abilities. Shared tools are defined once

@@ -64,6 +64,23 @@ export async function getAccessConnectionInfo(
   return ctx.accessConnectionInfo;
 }
 
+/**
+ * The name the owner gave the access key this request came with, if any. The
+ * name only labels a draft, so failing to read it must not fail the request.
+ */
+export async function credentialName(
+  ctx: Pick<HostContext, "principal" | "accessCredentials">,
+): Promise<string | undefined> {
+  const { principal } = ctx;
+  if (principal.kind !== "service" || !ctx.accessCredentials) return undefined;
+  try {
+    const keys = await ctx.accessCredentials.list();
+    return keys.find((key) => key.id === principal.credentialId)?.name;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function listAccessCredentials(ctx: HostContext) {
   return (await credentials(ctx).list()).map(toDto);
 }

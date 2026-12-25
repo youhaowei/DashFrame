@@ -68,10 +68,17 @@ export const hostOperations = {
   draftBatch: operation(
     batch.extend({
       draftId: z.string().uuid().optional(),
+      agent: z.string().optional(),
       intent: z.string().optional(),
     }),
     async (ctx, input) => {
-      const result = await executeHostCommandBatch(ctx, input, "draft");
+      // A key the owner named says who this is better than the client does.
+      const agent = (await access.credentialName(ctx)) ?? input.agent;
+      const result = await executeHostCommandBatch(
+        ctx,
+        { ...input, ...(agent ? { agent } : {}) },
+        "draft",
+      );
       if (!result || !("draftId" in result))
         throw new Error("Unexpected host draft result");
       return result;
@@ -93,7 +100,7 @@ export const hostOperations = {
     z
       .object({
         dataTableId: z.string().uuid(),
-        arrowBase64: z.unknown(),
+        arrow: z.custom<Uint8Array>((value) => value instanceof Uint8Array),
         primaryKey: z.unknown().optional(),
         replacement: z.unknown().optional(),
         operationId: z.string().uuid().optional(),
@@ -168,6 +175,7 @@ export const hostOperations = {
         insightId: z.string().uuid(),
         runtime: z.unknown().optional(),
         presentation: insightPresentationSchema.optional(),
+        sampleRows: z.number().int().min(1).max(500).optional(),
         audience: audienceSchema,
       })
       .strict(),

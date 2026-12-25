@@ -68,6 +68,12 @@ Model: `Dashboard`, `DashboardControl`
 
 Code still says `report` (`lib/reports/`, `Report*` components), and the MCP surface in `apps/server/src/mcp/` calls its inline chart or table a report. User-facing app copy always says dashboard.
 
+### Publish history
+
+The record of published drafts: who made each, when, why, and what it changed. **Undo** takes one publish back and is itself an entry that can be undone. Not a version history: edits made directly in the app are not listed.
+
+Model: `publications`, `publicationChanges`
+
 ### Shelf
 
 A per-device holding place, in the navigation, for items the user carries to another page or another open tab: charts and metrics. It keeps references, never data; an item whose artifact is deleted stays, marked as no longer existing, until removed.

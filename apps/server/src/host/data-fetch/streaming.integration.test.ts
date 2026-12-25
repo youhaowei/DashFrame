@@ -140,10 +140,15 @@ async function fixture(total = 25_007) {
       getOperation: async () => null,
     },
   } as unknown as HostContext;
-  const run = () =>
+  const run = (options: { sampleRows?: number } = {}) =>
     createProductionFetchExecutor()({
       context: ctx,
-      insight: { baseTableId: tableId, selectedFields: [], metrics: [] },
+      insight: {
+        baseTableId: tableId,
+        selectedFields: [],
+        metrics: [],
+        ...options,
+      },
       target: { kind: "ephemeral" },
     });
   return {
@@ -192,6 +197,16 @@ describe("streaming production materialization", () => {
     f.ctx.dataPlaneRuntime.nativeTransfer = false;
     expect(supportsStreaming(f.ctx)).toBe(false);
     f.ctx.dataPlaneRuntime.nativeTransfer = true;
+  });
+
+  it("keeps only a sample when asked, and counts every row", async () => {
+    const f = await fixture();
+    const result = await f.run({ sampleRows: 100 });
+    expect(result).toMatchObject({
+      status: "ready",
+      rowCount: 100,
+      totalRowCount: 25_007,
+    });
   });
 
   it("publishes more than 10000 rows and rehydrates without whole-result APIs", async () => {
