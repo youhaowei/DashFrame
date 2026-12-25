@@ -3,7 +3,7 @@ import type { MeasureFormat } from "@dashframe/types";
 import * as Plot from "@observablehq/plot";
 import type { ChartData } from "../chart-data";
 import type { ChartConfig } from "../chart-renderers";
-import type { MeasureText } from "./category-axis-layout";
+import { maxOf, type MeasureText } from "./category-axis-layout";
 import type { PlotAttribute } from "./plot-attributes";
 import { compactValueText } from "./value-text";
 
@@ -76,7 +76,7 @@ function writeLabels(
         text: isDrawn ? compactValueText(value, format, decimals) : "",
       }),
     );
-    const widest = Math.max(...labels.map(({ text }) => measure(text)));
+    const widest = maxOf(labels.map(({ text }) => measure(text)));
     const needed = isHorizontal ? LABEL_HEIGHT : widest + LABEL_GAP;
     return { labels, widest, every: Math.ceil(needed / Math.max(step, 1)) };
   };
