@@ -69,6 +69,20 @@ function bindingKey(kind: string, version: string): string {
   return `${kind}:${version}`;
 }
 
+/** Bindings whose source is a frame this host already stores: nothing to fetch. */
+const storedFrameBindings = new Set([
+  bindingKey("local", SOURCE_BINDING_VERSION),
+  bindingKey("convex", "convex-v1"),
+]);
+
+export function isStoredFrameBinding(
+  binding: Pick<SourceBinding, "connectorKind" | "sourceBindingVersion">,
+): boolean {
+  return storedFrameBindings.has(
+    bindingKey(binding.connectorKind, binding.sourceBindingVersion),
+  );
+}
+
 /** Resolves only persisted IDs; caller-provided provider identity never enters. */
 export async function resolveSourceBinding(
   ctx: HostContext,
@@ -90,7 +104,8 @@ export async function resolveSourceBinding(
   )?.sourceBindingVersion;
   const version = configuredVersion ?? SOURCE_BINDING_VERSION;
   if (typeof version !== "string") throw new Error("TARGET_NOT_READY");
-  if (!sourceBindingRegistry.has(bindingKey(source.kind, version)))
+  const key = bindingKey(source.kind, version);
+  if (!sourceBindingRegistry.has(key) && !storedFrameBindings.has(key))
     throw new Error("TARGET_NOT_READY");
   return {
     connectorKind: source.kind,
@@ -362,49 +377,12 @@ export async function verifyLocalBinding(
   return withLocalBindingErrors(() => verifiedLocalFrame(ctx, binding));
 }
 
-/** Reads only the table's prepared, server-owned current source generation. */
-export async function fetchLocalBinding(
-  ctx: HostContext,
-  binding: SourceBinding,
-): Promise<LiveSourceResult> {
-  return withLocalBindingErrors(async () => {
-    const { id, fieldIds, fields, rowCount } = await verifiedLocalFrame(
-      ctx,
-      binding,
-    );
-    const arrow = await ctx.dataFrameStorage!.load(id);
-    if (!arrow) throw new Error("TARGET_NOT_READY");
-    const encoded = Buffer.from(arrow).toString("base64");
-    pageSignature({
-      arrowBuffer: encoded,
-      fieldIds,
-      fields,
-      rowCount,
-    });
-    return {
-      arrowBuffer: encoded,
-      fieldIds,
-      fields,
-      rowCount,
-      provenance: {
-        connectorKind: binding.connectorKind,
-        sourceBindingVersion: binding.sourceBindingVersion,
-      },
-    };
-  });
-}
-
 async function verifiedLocalFrame(
   ctx: HostContext,
   binding: SourceBinding,
 ): Promise<LocalFrame> {
   if (
-    !(
-      (binding.connectorKind === "convex" &&
-        binding.sourceBindingVersion === "convex-v1") ||
-      (binding.connectorKind === "local" &&
-        binding.sourceBindingVersion === SOURCE_BINDING_VERSION)
-    ) ||
+    !isStoredFrameBinding(binding) ||
     !binding.table.dataFrameId ||
     !ctx.dataFrameStorage
   )
@@ -425,8 +403,6 @@ async function verifiedLocalFrame(
   const fieldIds = frame.fieldIds;
   const fields = binding.table.fields;
   const rowCount = frame.rowCount;
-  // Same metadata rules `pageSignature` applies on a cold load, so a warm reuse
-  // accepts exactly the generations a cold read of the same bytes would.
   assertFrameFields(fieldIds, fields);
   if (
     typeof rowCount !== "number" ||
@@ -620,12 +596,7 @@ sourceBindingRegistry.set(
   bindingKey("rest", SOURCE_BINDING_VERSION),
   fetchRestBinding,
 );
-sourceBindingRegistry.set(
-  bindingKey("local", SOURCE_BINDING_VERSION),
-  fetchLocalBinding,
-);
 
-sourceBindingRegistry.set(bindingKey("convex", "convex-v1"), fetchLocalBinding);
 /** Dispatches a resolved persisted binding; callers never select an adapter. */
 export async function fetchSourceBinding(
   ctx: HostContext,

@@ -47,6 +47,29 @@ describe("host resource transport", () => {
     );
   });
 
+  it("sends imported bytes unencoded beside the JSON arguments", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+      Response.json({ dataFrameId: "frame-1" }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const arrow = new Uint8Array([0, 200, 255]);
+    await requestHost("ingestLocalDataFrame", {
+      dataTableId: "table-1",
+      arrow,
+    });
+    const init = fetch.mock.calls[0]![1]!;
+    // An explicit content type would lack the multipart boundary.
+    expect(init.headers).toEqual({ Authorization: "Bearer host-token" });
+    const form = init.body as FormData;
+    expect(JSON.parse(String(form.get("input")))).toEqual({
+      dataTableId: "table-1",
+    });
+    const reader = new FileReader();
+    reader.readAsArrayBuffer(form.get("arrow") as Blob);
+    await vi.waitFor(() => expect(reader.readyState).toBe(FileReader.DONE));
+    expect(new Uint8Array(reader.result as ArrayBuffer)).toEqual(arrow);
+  });
+
   it("interrupts a scheduled Insight even if only the response body stalls", async () => {
     const deadline = new AbortController();
     vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(deadline.signal);
