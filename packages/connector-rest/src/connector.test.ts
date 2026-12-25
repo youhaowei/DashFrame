@@ -1,781 +1,353 @@
-/**
- * RestConnector tests
- *
- * Pattern: makeRestConnector(auth, config) — the connector is auth-blind.
- * For tests that need real vault resolution, we build a TestBackend vault and
- * mint a bound resolver. For tests without auth, we use noopResolver.
- *
- * WARNING: TestBackend / InMemoryMappingStore / SecretRegistry / SecretVault
- * are CI/dev-only doubles — NEVER import these in production or renderer code.
- */
+import { randomUUID } from "node:crypto";
+import { tableFromIPC } from "apache-arrow";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { makeRestConnector } from "./connector";
+import type { RestRequest } from "./types";
 
-import type { SecretResolver } from "@dashframe/engine";
-import {
-  InMemoryMappingStore,
-  SecretRegistry,
-  SecretVault,
-  TestBackend,
-} from "@wystack/secret-vault";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import {
-  applyFieldMap,
-  extractRows,
-  makeRestConnector,
-  noopResolver,
-} from "./connector.js";
+const ENDPOINT = "https://api.example.com/v1/orders";
+const TABLE = randomUUID();
 
-// ---------------------------------------------------------------------------
-// Vault factory
-// ---------------------------------------------------------------------------
+type Answer = {
+  json?: unknown;
+  text?: string;
+  status?: number;
+  link?: string;
+  location?: string;
+};
 
-async function makeTestVaultWithSecret(plaintext: string) {
-  const backend = new TestBackend();
-  const registry = new SecretRegistry();
-  registry.register("test", backend, { fallback: true });
-  registry.setClassDefault("connector-key", "test");
-  const vault = new SecretVault(registry, new InMemoryMappingStore());
-  const ref = await vault.store(plaintext, {
-    class: "connector-key",
-  });
-  return { vault, ref };
+/** A source whose addresses answer as given, and the addresses it asked for. */
+function source(answers: Record<string, Answer>, endpoint = ENDPOINT) {
+  const asked: string[] = [];
+  const request: RestRequest = async (url) => {
+    asked.push(url.href);
+    const answer = answers[url.href];
+    if (!answer) throw new Error(`Unexpected request: ${url.href}`);
+    return {
+      status: answer.status ?? 200,
+      link: answer.link,
+      location: answer.location,
+      body: new TextEncoder().encode(
+        answer.text ?? JSON.stringify(answer.json ?? null),
+      ),
+    };
+  };
+  return { asked, connector: makeRestConnector(request, { endpoint }) };
 }
 
-/**
- * Mint a bound SecretResolver from a vault + ref, matching how the
- * server-layer connector factory works.
- */
-function makeBoundResolver(
-  vault: SecretVault,
-  ref: Awaited<ReturnType<SecretVault["store"]>>,
-): SecretResolver {
-  return (use) => vault.withSecret(ref, use);
-}
-
-// ---------------------------------------------------------------------------
-// Mock fetch helper
-// ---------------------------------------------------------------------------
-
-/** Build a minimal Response-like object for vi.stubGlobal('fetch', ...) */
-function makeResponse(
-  body: unknown,
-  opts: {
-    ok?: boolean;
-    status?: number;
-    linkHeader?: string;
-    location?: string;
-  } = {},
-): Response {
-  const ok = opts.ok ?? true;
-  const status = opts.status ?? 200;
-  const headers = new Map<string, string>();
-  if (opts.linkHeader) {
-    headers.set("link", opts.linkHeader);
-  }
-  if (opts.location) {
-    headers.set("location", opts.location);
-  }
-  return {
-    ok,
-    status,
-    statusText: ok ? "OK" : "Error",
-    json: async () => body,
-    headers: {
-      get: (key: string) => headers.get(key.toLowerCase()) ?? null,
-    },
-  } as unknown as Response;
-}
-
-/** Stub global fetch to answer each call with the next response, in order. */
-function stubFetch(...responses: Response[]) {
-  const mockFetch = vi.fn();
-  for (const response of responses) mockFetch.mockResolvedValueOnce(response);
-  vi.stubGlobal("fetch", mockFetch);
-  return mockFetch;
-}
-
-const API_ENDPOINT = "https://api.example.com/data";
-
-/** A connector for the test API endpoint with no credentials. */
-function publicRest(
-  config: Partial<Parameters<typeof makeRestConnector>[1]> = {},
+async function read(
+  answers: Record<string, Answer>,
+  resource = "$",
+  options?: Parameters<ReturnType<typeof makeRestConnector>["query"]>[2],
 ) {
-  return makeRestConnector(noopResolver, { endpoint: API_ENDPOINT, ...config });
+  const { asked, connector } = source(answers);
+  const result = await connector.query(resource, TABLE, options);
+  const arrow = tableFromIPC(Buffer.from(result.arrowBuffer, "base64"));
+  return {
+    asked,
+    result,
+    columns: result.fields.map((field) => [field.name, field.type]),
+    names: arrow.schema.fields.map((field) => field.name),
+    rows: arrow.toArray().map((row) => row.toJSON()),
+  };
 }
 
-// ---------------------------------------------------------------------------
-// Unit: extractRows
-// ---------------------------------------------------------------------------
-
-describe("extractRows", () => {
-  it("returns [] for non-array root with no rowPath", () => {
-    expect(extractRows({ items: [1] })).toEqual([]);
+describe("validate", () => {
+  const { connector } = source({});
+  it.each([
+    ["", /required/],
+    ["api.example.com/orders", /https:\/\//],
+    ["ftp://api.example.com/orders", /https:\/\//],
+    ["https://169.254.169.254/latest/meta-data", /private network/],
+    ["https://user:pass@api.example.com/", /plain text/],
+    ["https://api.example.com/?api_key=abc", /plain text/],
+    ["https://api.example.com/?access_token=abc", /plain text/],
+  ])("refuses %s", (endpoint, message) => {
+    expect(connector.validate({ endpoint }).errors?.endpoint).toMatch(message);
   });
 
-  it("returns [] when dot-path resolves to a non-array", () => {
-    expect(extractRows({ data: "not-array" }, "data")).toEqual([]);
-  });
-
-  it("returns [] when dot-path is missing", () => {
-    expect(extractRows({ a: 1 }, "a.b.c")).toEqual([]);
+  it("accepts a public address with ordinary parameters", () => {
+    expect(
+      connector.validate({ endpoint: `${ENDPOINT}?limit=10&keyword=a` }).valid,
+    ).toBe(true);
   });
 });
 
-// ---------------------------------------------------------------------------
-// Integration: RestConnector
-// ---------------------------------------------------------------------------
-
-describe("RestConnector", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
+describe("connect", () => {
+  it("offers each list of records, wherever it sits", async () => {
+    const { connector } = source({
+      [ENDPOINT]: {
+        json: {
+          count: 2,
+          tags: ["a", "b"],
+          data: {
+            "a/b": [{ id: 1, at: { city: "Oslo" }, x: 1, y: 2, z: 3 }],
+            users: [{ name: "Ada" }],
+          },
+        },
+      },
+    });
+    expect(await connector.connect()).toEqual([
+      {
+        id: "$/data/a~1b",
+        name: "data.a/b",
+        description: "id, at.city, x, y, and 1 more",
+      },
+      { id: "$/data/users", name: "data.users", description: "name" },
+    ]);
   });
 
-  // -------------------------------------------------------------------------
-  // validate()
-  // -------------------------------------------------------------------------
-
-  describe("validate()", () => {
-    const c = publicRest();
-
-    it("fails when endpoint is missing", () => {
-      const result = c.validate({});
-      expect(result.valid).toBe(false);
-      expect(result.errors?.["endpoint"]).toBeTruthy();
+  it("names a lone list after the address", async () => {
+    const { connector } = source({
+      [ENDPOINT]: { json: { results: [{ id: 1 }] } },
     });
-
-    it("fails when endpoint is not a valid URL", () => {
-      const result = c.validate({ endpoint: "not-a-url" });
-      expect(result.valid).toBe(false);
-    });
-
-    it("passes for a valid URL", () => {
-      const result = c.validate({ endpoint: "https://api.example.com/data" });
-      expect(result.valid).toBe(true);
-    });
-
-    // SSRF sink-guard: the endpoint URL is the attack vector. validate() must
-    // reject a private/loopback/link-local host regardless of who authored it.
-    // http:// (not https://) is deliberate — an internal/metadata target is
-    // typically plain-http; these are rejected-by-design fixtures, not real
-    // connection targets.
-    /* oxlint-disable sonarjs/no-clear-text-protocols -- SSRF fixtures: internal http targets that validate() must reject. */
-    // IPv4-mapped IPv6: URL.hostname normalizes this to ::ffff:a9fe:a9fe (hex),
-    // which a dotted-form-only classifier would let through to cloud metadata.
-    // This fixture goes through the real validate() → URL → isPrivateHost path.
-    it("rejects a private/internal endpoint: http://[::ffff:169.254.169.254]/latest/meta-data/ (IPv4-mapped metadata)", () => {
-      const result = c.validate({
-        endpoint: "http://[::ffff:169.254.169.254]/latest/meta-data/",
-      });
-      expect(result.valid).toBe(false);
-      expect(result.errors?.["endpoint"]).toBeTruthy();
-    });
-    /* oxlint-enable sonarjs/no-clear-text-protocols */
+    expect((await connector.connect())[0]?.name).toBe("orders");
   });
 
-  // -------------------------------------------------------------------------
-  // SSRF guard at the FETCH SINK (the authoritative guard — validate() is
-  // form-side UX; this is what every authoring path inherits)
-  // -------------------------------------------------------------------------
-
-  /* oxlint-disable sonarjs/no-clear-text-protocols -- SSRF fixtures: internal http targets the fetch sink must refuse. */
-  describe("fetch-sink SSRF guard", () => {
-    it("query() refuses a private endpoint BEFORE any fetch", async () => {
-      const mockFetch = stubFetch();
-      const c = makeRestConnector(noopResolver, {
-        // IPv4-mapped form URL.hostname normalizes to ::ffff:a9fe:a9fe — the
-        // cloud-metadata SSRF target. The fetch sink must reject it.
-        endpoint: "http://[::ffff:169.254.169.254]/latest/meta-data/",
-      });
-      await expect(c.query("db", crypto.randomUUID())).rejects.toThrow(
-        /private\/internal|SSRF/i,
-      );
-      // The guard fires before the network call — fetch is never invoked.
-      expect(mockFetch).not.toHaveBeenCalled();
-    });
-
-    it("refuses a redirect from a public endpoint to a private host", async () => {
-      // A public endpoint 30x-redirects to cloud metadata. We follow redirects
-      // manually (redirect:"manual") and re-validate each Location — the private
-      // hop must be refused. The mock returns the 302; the connector resolves
-      // and re-checks the target itself.
-      const mockFetch = stubFetch(
-        makeResponse(null, {
-          status: 302,
-          location: "http://169.254.169.254/latest/meta-data/",
-        }),
-      );
-      const c = publicRest();
-      await expect(c.query("db", crypto.randomUUID())).rejects.toThrow(
-        /private\/internal|SSRF/i,
-      );
-      // The public first hop was fetched; the private redirect target was NOT.
-      expect(mockFetch).toHaveBeenCalledTimes(1);
-      expect(mockFetch.mock.calls[0]?.[0]).toBe("https://api.example.com/data");
-    });
-
-    it("drops the Authorization header on a cross-host redirect (no credential leak)", async () => {
-      // The first (configured) host carries the vault Bearer token; a redirect
-      // to a DIFFERENT public host must NOT forward it. Uses a real vault +
-      // bound resolver so an actual token is present — noopResolver would make
-      // this test blind (no token to leak).
-      const { vault, ref } =
-        await makeTestVaultWithSecret("super-secret-token");
-      const mockFetch = stubFetch(
-        makeResponse(null, {
-          status: 302,
-          location: "https://other.example.net/data",
-        }),
-        makeResponse([{ id: 1 }]),
-      );
-      const c = makeRestConnector(makeBoundResolver(vault, ref), {
-        endpoint: "https://api.example.com/data",
-        authRef: ref,
-      });
-      await c.query("db", crypto.randomUUID());
-
-      const firstHeaders = mockFetch.mock.calls[0]?.[1]?.headers as Record<
-        string,
-        string
-      >;
-      const secondHeaders = mockFetch.mock.calls[1]?.[1]?.headers as Record<
-        string,
-        string
-      >;
-      // The configured host got the credential…
-      expect(firstHeaders?.["Authorization"]).toBe("Bearer super-secret-token");
-      // …the cross-host redirect target did NOT.
-      expect(secondHeaders?.["Authorization"]).toBeUndefined();
-    });
-
-    it("keeps the Authorization header on a same-host scheme upgrade", async () => {
-      const { vault, ref } =
-        await makeTestVaultWithSecret("super-secret-token");
-      const mockFetch = stubFetch(
-        // http→https on the SAME host: a credential-preserving upgrade.
-        makeResponse(null, {
-          status: 302,
-          location: "https://api.example.com/data",
-        }),
-        makeResponse([{ id: 1 }]),
-      );
-      const c = makeRestConnector(makeBoundResolver(vault, ref), {
-        // http→https same-host upgrade keeps auth (covered by the block-level
-        // no-clear-text-protocols disable above).
-        endpoint: "http://api.example.com/data",
-        authRef: ref,
-      });
-      await c.query("db", crypto.randomUUID());
-
-      const secondHeaders = mockFetch.mock.calls[1]?.[1]?.headers as Record<
-        string,
-        string
-      >;
-      expect(secondHeaders?.["Authorization"]).toBe(
-        "Bearer super-secret-token",
-      );
-    });
-
-    it("drops the Authorization header on a same-host scheme DOWNGRADE (https→http)", async () => {
-      // https→http on the same host re-sends the Bearer over cleartext — drop it.
-      const { vault, ref } =
-        await makeTestVaultWithSecret("super-secret-token");
-      const mockFetch = stubFetch(
-        makeResponse(null, {
-          status: 302,
-          location: "http://api.example.com/data",
-        }),
-        makeResponse([{ id: 1 }]),
-      );
-      const c = makeRestConnector(makeBoundResolver(vault, ref), {
-        endpoint: "https://api.example.com/data",
-        authRef: ref,
-      });
-      await c.query("db", crypto.randomUUID());
-
-      const secondHeaders = mockFetch.mock.calls[1]?.[1]?.headers as Record<
-        string,
-        string
-      >;
-      expect(secondHeaders?.["Authorization"]).toBeUndefined();
-    });
+  it.each<[string, Answer, string]>([
+    ["no list", { json: { ok: true } }, "REST_NO_RECORDS"],
+    ["only plain values", { json: [1, 2] }, "REST_NO_RECORDS"],
+    ["a web page", { text: "<html>" }, "REST_NOT_JSON"],
+    ["a locked address", { status: 401 }, "REST_SIGN_IN_REQUIRED"],
+    ["a server error", { status: 500 }, "REST_ERROR_RESPONSE"],
+    [
+      "a redirect to plain http",
+      { status: 302, location: "http://api.example.com/v1/orders" },
+      "REST_ERROR_RESPONSE",
+    ],
+  ])("reports %s", async (_, answer, code) => {
+    const { connector } = source({ [ENDPOINT]: answer });
+    await expect(connector.connect()).rejects.toThrow(code);
   });
-  /* oxlint-enable sonarjs/no-clear-text-protocols */
+});
 
-  // -------------------------------------------------------------------------
-  // 2. Cursor pagination
-  // -------------------------------------------------------------------------
-
-  describe("cursor pagination", () => {
-    it("follows next_cursor until absent", async () => {
-      const page1 = { data: [{ id: 1 }], next_cursor: "cursor-abc" };
-      const page2 = { data: [{ id: 2 }] };
-      const mockFetch = stubFetch(makeResponse(page1), makeResponse(page2));
-
-      const tableId = crypto.randomUUID();
-      const c = publicRest({
-        pagination: "cursor",
-        rowPath: "data",
-      });
-      const result = await c.query("db", tableId);
-
-      expect(result.fields.length).toBeGreaterThan(0);
-      expect(mockFetch).toHaveBeenCalledTimes(2);
-      // Second call should include cursor=cursor-abc
-      expect(mockFetch.mock.calls[1]?.[0]).toContain("cursor=cursor-abc");
+describe("query", () => {
+  it("types columns from every record and keeps values that disagree", async () => {
+    const { columns, names, rows } = await read({
+      [ENDPOINT]: {
+        json: [
+          { id: 1, zip: "02139", code: 7, closed: "", at: null, tags: [1, 2] },
+          {
+            id: 2,
+            zip: "10001",
+            code: "A7",
+            closed: "2026-01-05",
+            at: { city: "Oslo" },
+            tags: [],
+            constructor: "x",
+            stats: { 2026: 5 },
+          },
+          { id: 3, 2027: true },
+        ],
+      },
+    });
+    expect(columns).toEqual([
+      ["id", "number"],
+      ["zip", "string"],
+      ["code", "string"],
+      ["closed", "date"],
+      ["tags", "string"],
+      ["at.city", "string"],
+      ["constructor", "string"],
+      ["stats.2026", "number"],
+      ["2027", "boolean"],
+    ]);
+    // Arrow must list them in the same order, or the import is refused.
+    expect(names).toEqual(columns.map(([name]) => name));
+    expect(rows[0]).toMatchObject({
+      id: 1,
+      zip: "02139",
+      code: "7",
+      closed: null,
+      tags: "[1,2]",
+      "at.city": null,
+      constructor: null,
     });
   });
 
-  // -------------------------------------------------------------------------
-  // 3. Page-number pagination
-  // -------------------------------------------------------------------------
-
-  describe("page-number pagination", () => {
-    it("fetches page 1 then page 2, stops when page 2 has fewer than pageSize rows", async () => {
-      const page1 = [{ id: 1 }, { id: 2 }];
-      const page2 = [{ id: 3 }]; // < pageSize=2 → stop
-      const mockFetch = stubFetch(makeResponse(page1), makeResponse(page2));
-
-      const tableId = crypto.randomUUID();
-      const c = publicRest({
-        pagination: "page-number",
-        paginationParams: { pageSize: 2 },
-      });
-      await c.query("db", tableId);
-
-      expect(mockFetch).toHaveBeenCalledTimes(2);
-      expect(mockFetch.mock.calls[0]?.[0]).toContain("page=1");
-      expect(mockFetch.mock.calls[1]?.[0]).toContain("page=2");
-    });
+  it.each<[string, Record<string, Answer>, string]>([
+    [
+      "a Link header",
+      {
+        [ENDPOINT]: {
+          json: [{ id: 1 }],
+          link: `<${ENDPOINT}?p=0>; rel="prev", <${ENDPOINT}?ids=2,3>; rel="next"`,
+        },
+        [`${ENDPOINT}?ids=2,3`]: {
+          json: [{ id: 2 }],
+          link: `<${ENDPOINT}?p=9>; rel=nextpage`,
+        },
+      },
+      "$",
+    ],
+    [
+      "a link in the response, written with http by a server behind a proxy",
+      {
+        [ENDPOINT]: {
+          json: {
+            next: "http://api.example.com/v1/orders?p=2",
+            results: [{ id: 1 }],
+          },
+        },
+        [`${ENDPOINT}?p=2`]: { json: { next: null, results: [{ id: 2 }] } },
+      },
+      "$/results",
+    ],
+    [
+      "a link beside a nested list, and stops when pages loop",
+      {
+        [ENDPOINT]: {
+          json: { data: { items: [{ id: 1 }], links: { next: "?p=2" } } },
+        },
+        [`${ENDPOINT}?p=2`]: {
+          json: { data: { items: [{ id: 2 }], links: { next: "?p=2" } } },
+        },
+      },
+      "$/data/items",
+    ],
+    [
+      "a link relative to the current page, whose last page omits the list",
+      {
+        [ENDPOINT]: {
+          json: { next: "./orders?p=2", results: [{ id: 1 }] },
+        },
+        [`${ENDPOINT}?p=2`]: {
+          json: { next: "../v1/orders?p=3", results: [{ id: 2 }] },
+        },
+        [`${ENDPOINT}?p=3`]: { json: { next: null } },
+      },
+      "$/results",
+    ],
+    [
+      "links back to where the first address redirected",
+      {
+        [ENDPOINT]: { status: 302, location: "?p=1" },
+        [`${ENDPOINT}?p=1`]: {
+          json: [{ id: 1 }],
+          link: `<?p=2>; rel="next"`,
+        },
+        [`${ENDPOINT}?p=2`]: {
+          json: [{ id: 2 }],
+          link: `<?p=1>; rel="next"`,
+        },
+      },
+      "$",
+    ],
+  ])("follows %s", async (_, answers, resource) => {
+    const { asked, rows } = await read(answers, resource);
+    expect(rows.map((row) => row.id)).toEqual([1, 2]);
+    expect(asked).toEqual(Object.keys(answers));
   });
 
-  // -------------------------------------------------------------------------
-  // 5. rowPath + fieldMap
-  // -------------------------------------------------------------------------
-
-  describe("rowPath + fieldMap", () => {
-    it("extracts nested rows and renames keys", async () => {
-      const body = { results: [{ id: 1, full_name: "Alice" }] };
-      stubFetch(makeResponse(body));
-
-      const tableId = crypto.randomUUID();
-      const c = publicRest({
-        rowPath: "results",
-        fieldMap: { full_name: "name" },
-      });
-      const result = await c.query("db", tableId);
-
-      // Fields should include "name" but not "full_name"
-      const fieldNames = result.fields.map((f) => f.name);
-      expect(fieldNames).toContain("name");
-      expect(fieldNames).not.toContain("full_name");
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // 6. authRef vault resolution
-  // -------------------------------------------------------------------------
-
-  describe("authRef vault resolution", () => {
-    it("resolves the token from vault and passes it as Bearer auth header", async () => {
-      const { vault, ref } = await makeTestVaultWithSecret("my-api-token");
-      const auth = makeBoundResolver(vault, ref);
-
-      let capturedHeaders: Record<string, string> = {};
-      const mockFetch = vi
-        .fn()
-        .mockImplementation((_url: string, opts: RequestInit) => {
-          capturedHeaders = (opts.headers ?? {}) as Record<string, string>;
-          return Promise.resolve(makeResponse([{ id: 1 }]));
-        });
-      vi.stubGlobal("fetch", mockFetch);
-
-      const tableId = crypto.randomUUID();
-      const c = makeRestConnector(auth, {
-        endpoint: "https://api.example.com/data",
-      });
-      await c.query("db", tableId);
-
-      expect(capturedHeaders["Authorization"]).toBe("Bearer my-api-token");
-      // Plaintext never appears in the config or connector's public interface
-    });
-
-    it("resolves the token during connect()", async () => {
-      const { vault, ref } = await makeTestVaultWithSecret("connect-token");
-      const auth = makeBoundResolver(vault, ref);
-
-      let capturedHeaders: Record<string, string> = {};
-      const mockFetch = vi
-        .fn()
-        .mockImplementation((_url: string, opts: RequestInit) => {
-          capturedHeaders = (opts.headers ?? {}) as Record<string, string>;
-          return Promise.resolve(makeResponse([{ id: 1 }]));
-        });
-      vi.stubGlobal("fetch", mockFetch);
-
-      const c = makeRestConnector(auth, {
-        endpoint: "https://api.example.com/data",
-      });
-      const result = await c.connect();
-
-      expect(capturedHeaders["Authorization"]).toBe("Bearer connect-token");
-      expect(result).toHaveLength(1);
-      expect(result[0]?.id).toBe("https://api.example.com/data");
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // 7. Fail-closed: resolver throws → no fetch called
-  // -------------------------------------------------------------------------
-
-  describe("fail-closed: resolver failure", () => {
-    it("throws before calling fetch when the SecretResolver rejects", async () => {
-      const failResolver: SecretResolver = async (_use) => {
-        throw new Error("No secret available — vault missing or ref invalid");
-      };
-
-      const mockFetch = stubFetch();
-
-      const tableId = crypto.randomUUID();
-      const c = makeRestConnector(failResolver, {
-        endpoint: "https://api.example.com/data",
-      });
-
-      await expect(c.query("db", tableId)).rejects.toThrow(
-        /No secret available|vault/i,
+  it.each([[{ "a.b": 1, a: { b: 2 } }], [{ a: { b: 2 }, "a.b": 1 }]])(
+    "lists but refuses two values for one column: %j",
+    async (record) => {
+      const { connector } = source({ [ENDPOINT]: { json: [record] } });
+      expect((await connector.connect())[0]?.description).toBe("a.b");
+      await expect(read({ [ENDPOINT]: { json: [record] } })).rejects.toThrow(
+        "REST_COLUMN_CLASH",
       );
+    },
+  );
 
-      // fetch must NOT have been called — resolver failed before fetch
-      expect(mockFetch).not.toHaveBeenCalled();
-    });
+  it("does not mistake a cursor for an address", async () => {
+    const { asked } = await read(
+      { [ENDPOINT]: { json: { next: "abc123", results: [{ id: 1 }] } } },
+      "$/results",
+    );
+    expect(asked).toEqual([ENDPOINT]);
   });
 
-  // -------------------------------------------------------------------------
-  // 8. noopResolver — public endpoint (no auth)
-  // -------------------------------------------------------------------------
-
-  describe("noopResolver for public endpoints", () => {
-    it("calls fetch without Authorization header for public endpoints", async () => {
-      let capturedHeaders: Record<string, string> = {};
-      const mockFetch = vi
-        .fn()
-        .mockImplementation((_url: string, opts: RequestInit) => {
-          capturedHeaders = (opts.headers ?? {}) as Record<string, string>;
-          return Promise.resolve(makeResponse([{ id: 1 }]));
-        });
-      vi.stubGlobal("fetch", mockFetch);
-
-      const c = makeRestConnector(noopResolver, {
-        endpoint: "https://api.example.com/public",
-      });
-      await c.query("db", crypto.randomUUID());
-
-      expect(mockFetch).toHaveBeenCalledTimes(1);
-      // noopResolver passes empty string as token → no Authorization header sent
-      expect(capturedHeaders["Authorization"]).toBeUndefined();
-    });
+  it("fails instead of returning a partial list", async () => {
+    let page = 0;
+    const endless = makeRestConnector(
+      async () => ({
+        status: 200,
+        link: `<?p=${++page}>; rel="next"`,
+        body: new TextEncoder().encode('[{"id":1}]'),
+      }),
+      { endpoint: ENDPOINT },
+    );
+    await expect(endless.query("$", TABLE)).rejects.toThrow("REST_TOO_LARGE");
+    await expect(
+      read({ [ENDPOINT]: { json: [{ id: 1 }, { id: 2 }] } }, "$", {
+        maxRows: 1,
+      }),
+    ).rejects.toThrow("REST_TOO_LARGE");
   });
 
-  // -------------------------------------------------------------------------
-  // SECURITY 1. SSRF / credential leak — cross-origin next-link gets NO token
-  // -------------------------------------------------------------------------
-
-  describe("SSRF guard: cross-origin Link rel=next does NOT receive the token", () => {
-    it("stops pagination and never sends the Bearer token off-origin", async () => {
-      const { vault, ref } = await makeTestVaultWithSecret("secret-token");
-      const auth = makeBoundResolver(vault, ref);
-
-      const seenRequests: { url: string; auth: string | undefined }[] = [];
-      const mockFetch = vi
-        .fn()
-        .mockImplementationOnce((url: string, opts: RequestInit) => {
-          const h = (opts.headers ?? {}) as Record<string, string>;
-          seenRequests.push({ url, auth: h["Authorization"] });
-          // First (same-origin) page returns a CROSS-ORIGIN next-link.
-          return Promise.resolve(
-            makeResponse([{ id: 1 }], {
-              linkHeader: '<https://attacker.example/harvest>; rel="next"',
-            }),
-          );
-        })
-        .mockImplementation((url: string, opts: RequestInit) => {
-          const h = (opts.headers ?? {}) as Record<string, string>;
-          seenRequests.push({ url, auth: h["Authorization"] });
-          return Promise.resolve(makeResponse([{ id: 2 }]));
-        });
-      vi.stubGlobal("fetch", mockFetch);
-
-      const c = makeRestConnector(auth, {
-        endpoint: "https://api.example.com/data",
-        authRef: "secret:placeholder",
-        pagination: "link-header",
-      });
-      await c.query("db", crypto.randomUUID());
-
-      // Only the first (same-origin) request was made; pagination stopped.
-      expect(mockFetch).toHaveBeenCalledTimes(1);
-      // The attacker host NEVER received any request — token not forwarded.
-      expect(seenRequests.some((r) => r.url.includes("attacker.example"))).toBe(
-        false,
-      );
-      // The same-origin request did carry the token (sanity: auth was wired).
-      expect(seenRequests[0]?.auth).toBe("Bearer secret-token");
-    });
+  it("gives every page the size budget the earlier ones left", async () => {
+    const budgets: number[] = [];
+    const body = new TextEncoder().encode('[{"id":1}]');
+    const connector = makeRestConnector(
+      async (_, { maxBytes }) => {
+        budgets.push(maxBytes);
+        return {
+          status: 200,
+          link: budgets.length === 1 ? '<?p=2>; rel="next"' : undefined,
+          body,
+        };
+      },
+      { endpoint: ENDPOINT },
+    );
+    await connector.query("$", TABLE);
+    expect(budgets[0]! - budgets[1]!).toBe(body.byteLength);
   });
 
-  // -------------------------------------------------------------------------
-  // SECURITY 2. Fail-closed — authRef set but resolver yields no token
-  // -------------------------------------------------------------------------
+  it("stops for a caller that went away", async () => {
+    const request = vi.fn<RestRequest>();
+    const connector = makeRestConnector(request, { endpoint: ENDPOINT });
+    await expect(
+      connector.query("$", TABLE, {
+        signal: AbortSignal.abort(new Error("gone")),
+      }),
+    ).rejects.toThrow("gone");
+    expect(request).not.toHaveBeenCalled();
+  });
+});
 
-  describe("fail-closed: authRef set but no token resolved", () => {
-    it("throws BEFORE fetch when authRef is configured and the token is empty", async () => {
-      // A resolver that yields an empty token (miswired factory / deleted secret).
-      const emptyTokenResolver: SecretResolver = (use) => use("");
-      const mockFetch = stubFetch();
+describe("refresh against saved columns", () => {
+  const imported = () =>
+    read({ [ENDPOINT]: { json: [{ id: 1, note: null, n: 5 }] } });
 
-      const c = makeRestConnector(emptyTokenResolver, {
-        endpoint: "https://api.example.com/data",
-        authRef: "secret:configured-but-unresolvable",
-      });
-
-      await expect(c.query("db", crypto.randomUUID())).rejects.toThrow(
-        /authRef.*no token|fail-closed/i,
-      );
-      // No request was issued — fail-closed before any network side-effect.
-      expect(mockFetch).not.toHaveBeenCalled();
-    });
+  it("keeps the saved columns when keys move, appear or fill in", async () => {
+    const { result } = await imported();
+    const { result: refreshed, rows } = await read(
+      { [ENDPOINT]: { json: [{ added: true, n: null, note: 3, id: 2 }] } },
+      "$",
+      { fields: result.fields },
+    );
+    expect(refreshed.fieldIds).toEqual(result.fieldIds);
+    expect(rows).toEqual([{ id: 2, note: "3", n: null }]);
   });
 
-  // -------------------------------------------------------------------------
-  // SECURITY 3. Prototype pollution — __proto__ response key is data, not proto
-  // -------------------------------------------------------------------------
-
-  describe("prototype pollution: __proto__ response key does not pollute", () => {
-    it("drops the __proto__ column and does not pollute Object.prototype", async () => {
-      // A response row with an own `__proto__` key. JSON.parse produces an own
-      // property, so this models a real malicious/edge API.
-      const malicious = JSON.parse(
-        '[{"id": 1, "__proto__": "evil", "constructor": "bad"}]',
-      );
-      stubFetch(makeResponse(malicious));
-
-      const c = publicRest();
-      const result = await c.query("db", crypto.randomUUID());
-
-      // The reserved keys are dropped — never become columns (they cannot be
-      // legitimate data and would crash the Arrow build). `id` remains.
-      expect(result.fields.some((f) => f.name === "id")).toBe(true);
-      expect(result.fields.some((f) => f.name === "__proto__")).toBe(false);
-      expect(result.fields.some((f) => f.name === "constructor")).toBe(false);
-      // fieldIds and fields stay aligned (no phantom dropped column).
-      expect(result.fieldIds).toHaveLength(result.fields.length);
-      // Object.prototype was NOT polluted.
-      expect(({} as Record<string, unknown>)["evil"]).toBeUndefined();
-      expect(Object.prototype).not.toHaveProperty("evil");
+  it("accepts a list that is now empty", async () => {
+    const { result } = await imported();
+    const { rows, columns } = await read({ [ENDPOINT]: { json: [] } }, "$", {
+      fields: result.fields,
     });
+    expect(rows).toEqual([]);
+    expect(columns.map(([name]) => name)).toEqual(["id", "note", "n"]);
   });
 
-  // -------------------------------------------------------------------------
-  // 5. Honor query limit BEFORE fetching all pages (limit pushdown)
-  // -------------------------------------------------------------------------
-
-  describe("limit pushdown: stops paginating once the budget is met", () => {
-    it("does not fetch further pages once offset+limit rows are collected", async () => {
-      // Each page returns a full page of 100 rows; the API would keep going.
-      const fullPage = Array.from({ length: 100 }, (_, i) => ({ id: i }));
-      const mockFetch = vi.fn().mockResolvedValue(makeResponse(fullPage));
-      vi.stubGlobal("fetch", mockFetch);
-
-      const c = publicRest({
-        pagination: "offset",
-        paginationParams: { pageSize: 100 },
-      });
-      // Request only 10 rows — one page (100) already satisfies the budget.
-      await c.query("db", crypto.randomUUID(), {
-        pagination: { offset: 0, limit: 10 },
-      });
-
-      // Exactly ONE page fetched, not an unbounded walk.
-      expect(mockFetch).toHaveBeenCalledTimes(1);
-    });
+  it("does not take a missing list for an empty one", async () => {
+    const { result } = await read(
+      { [ENDPOINT]: { json: { results: [{ id: 1 }] } } },
+      "$/results",
+    );
+    await expect(
+      read({ [ENDPOINT]: { json: { message: "try later" } } }, "$/results", {
+        fields: result.fields,
+      }),
+    ).rejects.toThrow("REST_NO_RECORDS");
   });
 
-  // -------------------------------------------------------------------------
-  // 6. Relative Link headers resolved against the base URL
-  // -------------------------------------------------------------------------
-
-  describe("relative Link header resolution", () => {
-    it("resolves a relative rel=next link against the current page URL", async () => {
-      const mockFetch = stubFetch(
-        makeResponse([{ id: 1 }], {
-          linkHeader: '</data?page=2>; rel="next"',
-        }),
-        makeResponse([{ id: 2 }]),
-      );
-
-      const c = publicRest({
-        pagination: "link-header",
-      });
-      await c.query("db", crypto.randomUUID());
-
-      expect(mockFetch).toHaveBeenCalledTimes(2);
-      // The relative link was resolved to an absolute same-origin URL.
-      expect(mockFetch.mock.calls[1]?.[0]).toBe(
-        "https://api.example.com/data?page=2",
-      );
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // 7. pageSize supplied as a string is coerced before offset arithmetic
-  // -------------------------------------------------------------------------
-
-  describe("pageSize string coercion", () => {
-    it("coerces a string pageSize so offset increments numerically", async () => {
-      const page1 = Array.from({ length: 3 }, (_, i) => ({ id: i }));
-      const page2: unknown[] = [];
-      const mockFetch = stubFetch(makeResponse(page1), makeResponse(page2));
-
-      const c = publicRest({
-        pagination: "offset",
-        // String pageSize — must be coerced, not string-concatenated.
-        paginationParams: { pageSize: "3" },
-      });
-      await c.query("db", crypto.randomUUID());
-
-      expect(mockFetch).toHaveBeenCalledTimes(2);
-      expect(mockFetch.mock.calls[0]?.[0]).toContain("limit=3");
-      // Second offset is the NUMERIC 3, not the concatenated "03"/"30".
-      expect(mockFetch.mock.calls[1]?.[0]).toContain("offset=3");
-      expect(mockFetch.mock.calls[1]?.[0]).not.toContain("offset=03");
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // 8. Inferred types align with serialized string values
-  // -------------------------------------------------------------------------
-
-  describe("type alignment: serialized string values coerced to inferred type", () => {
-    it("maps an empty-string cell in a numeric column to null, not a fabricated 0", async () => {
-      // First row types the column number; second row's "" must become null,
-      // NOT 0 (Number("") === 0 would fabricate a real zero reading).
-      stubFetch(makeResponse([{ amount: "42" }, { amount: "" }]));
-
-      const c = publicRest();
-      const result = await c.query("db", crypto.randomUUID());
-
-      const amountField = result.fields.find((f) => f.name === "amount");
-      expect(amountField?.type).toBe("number");
-      const { tableFromIPC } = await import("apache-arrow");
-      const bytes = Uint8Array.from(Buffer.from(result.arrowBuffer, "base64"));
-      const table = tableFromIPC(bytes);
-      const col = table.getChild("amount");
-      expect(col?.get(0)).toBe(42);
-      // The blank cell is a missing reading → null, never 0.
-      expect(col?.get(1)).toBeNull();
-    });
-
-    it("coerces yes/no boolean strings to boolean (matches engine inference)", async () => {
-      // The engine's inferStringColumnType classifies "yes"/"no" as boolean.
-      // Coercion must agree — NOT null these values out (data loss).
-      stubFetch(makeResponse([{ active: "yes" }, { active: "no" }]));
-
-      const c = publicRest();
-      const result = await c.query("db", crypto.randomUUID());
-
-      const activeField = result.fields.find((f) => f.name === "active");
-      expect(activeField?.type).toBe("boolean");
-      const { tableFromIPC } = await import("apache-arrow");
-      const bytes = Uint8Array.from(Buffer.from(result.arrowBuffer, "base64"));
-      const table = tableFromIPC(bytes);
-      const col = table.getChild("active");
-      // "yes" → true, "no" → false — values preserved, not nulled.
-      expect(col?.get(0)).toBe(true);
-      expect(col?.get(1)).toBe(false);
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // 9. fieldMap collisions are rejected
-  // -------------------------------------------------------------------------
-
-  describe("fieldMap collision rejection", () => {
-    it("rejects a rename that lands on an existing passthrough key in a row", () => {
-      // { name, full_name } with { full_name: "name" } → two values collapse.
-      expect(() =>
-        applyFieldMap({ name: "A", full_name: "B" }, { full_name: "name" }),
-      ).toThrow(/collision/i);
-    });
-
-    it("query() rejects a colliding fieldMap before fetching", async () => {
-      const mockFetch = stubFetch();
-
-      const c = publicRest({
-        fieldMap: { a: "dup", b: "dup" },
-      });
-      await expect(c.query("db", crypto.randomUUID())).rejects.toThrow(
-        /collision/i,
-      );
-      expect(mockFetch).not.toHaveBeenCalled();
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // 4. parseLinkNext correctness when prev precedes next
-  // -------------------------------------------------------------------------
-
-  describe("Link header parsing: prev before next", () => {
-    it("returns the next URL, not prev, when prev precedes next", async () => {
-      const linkHeader =
-        '<https://api.example.com/data?page=1>; rel="prev", ' +
-        '<https://api.example.com/data?page=3>; rel="next"';
-      const mockFetch = stubFetch(
-        makeResponse([{ id: 1 }], { linkHeader }),
-        makeResponse([{ id: 2 }]),
-      );
-
-      const c = publicRest({
-        pagination: "link-header",
-      });
-      await c.query("db", crypto.randomUUID());
-
-      expect(mockFetch).toHaveBeenCalledTimes(2);
-      // Must follow the NEXT url (page=3), NOT prev (page=1).
-      expect(mockFetch.mock.calls[1]?.[0]).toBe(
-        "https://api.example.com/data?page=3",
-      );
-    });
-
-    it("follows a next-link whose URL contains a comma (?ids=1,2,3)", async () => {
-      // A comma inside the angle-bracketed URL must NOT split the entry.
-      const linkHeader =
-        '<https://api.example.com/data?ids=1,2,3&page=2>; rel="next"';
-      const mockFetch = stubFetch(
-        makeResponse([{ id: 1 }], { linkHeader }),
-        makeResponse([{ id: 2 }]),
-      );
-
-      const c = publicRest({
-        pagination: "link-header",
-      });
-      await c.query("db", crypto.randomUUID());
-
-      expect(mockFetch).toHaveBeenCalledTimes(2);
-      expect(mockFetch.mock.calls[1]?.[0]).toBe(
-        "https://api.example.com/data?ids=1,2,3&page=2",
-      );
-    });
-
-    it("does NOT treat rel=nextpage as a next-link (token boundary)", async () => {
-      // Unquoted `rel=nextpage` must not match the `next` token.
-      const linkHeader = "<https://api.example.com/data?page=2>; rel=nextpage";
-      const mockFetch = stubFetch(makeResponse([{ id: 1 }], { linkHeader }));
-
-      const c = publicRest({
-        pagination: "link-header",
-      });
-      await c.query("db", crypto.randomUUID());
-
-      // Pagination stops after page 1 — rel=nextpage is not rel=next.
-      expect(mockFetch).toHaveBeenCalledTimes(1);
-    });
+  it.each([
+    ["vanished", [{ id: 2, note: "" }]],
+    ["changed type", [{ id: 2, note: "", n: "many" }]],
+  ])("reports a column that %s", async (_, json) => {
+    const { result } = await imported();
+    await expect(
+      read({ [ENDPOINT]: { json } }, "$", { fields: result.fields }),
+    ).rejects.toThrow("SOURCE_SCHEMA_CHANGED");
   });
 });

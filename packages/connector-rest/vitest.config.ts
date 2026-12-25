@@ -27,10 +27,6 @@ export default defineConfig({
   resolve: {
     alias: {
       "@dashframe/engine": path.resolve(__dirname, "../engine/src"),
-      "@wystack/secret-vault": path.resolve(
-        __dirname,
-        "../../libs/wystack/packages/secret-vault/src/index.ts",
-      ),
     },
   },
 });
