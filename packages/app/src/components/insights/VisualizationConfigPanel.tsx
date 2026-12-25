@@ -312,17 +312,6 @@ export function VisualizationConfigPanel({
   onPendingVisualizationChange,
   updateVisualization,
 }: VisualizationConfigPanelProps) {
-  const {
-    openSections,
-    allCollapsed,
-    setSectionOpen,
-    jumpToSection,
-    toggleAll,
-    registerSection,
-    viewportRef,
-    jumpBarRef,
-    overflowing,
-  } = useWorkbenchPaneSections(VISUALIZATION_SECTION_IDS);
   const handleEncodingUpdateError = useCallback(
     () => toast.error("Failed to update chart encodings"),
     [],
@@ -342,6 +331,32 @@ export function VisualizationConfigPanel({
     onPendingChange: onPendingVisualizationChange,
     canChangeType: canChangeChartType,
   });
+  const savedEncoding = effectiveVisualization?.encoding;
+  const appearance = activeVisualization
+    ? appearanceSettings(
+        activeChartType,
+        !!(savedEncoding?.color ?? pivotColor),
+      )
+    : [];
+  const changedCount = appearance.filter((key) => savedEncoding?.[key]).length;
+  const sections = VISUALIZATION_SECTIONS.filter(
+    ({ id }) => id !== "appearance" || appearance.length > 0,
+  );
+  const {
+    openSections,
+    allCollapsed,
+    setSectionOpen,
+    jumpToSection,
+    toggleAll,
+    registerSection,
+    viewportRef,
+    jumpBarRef,
+    overflowing,
+  } = useWorkbenchPaneSections(
+    VISUALIZATION_SECTION_IDS,
+    true,
+    sections.map(({ id }) => id),
+  );
   const handleEncodingChange = (
     field: "x" | "y" | "color" | "size",
     value: string,
@@ -463,18 +478,6 @@ export function VisualizationConfigPanel({
       </p>
     );
   }
-
-  const savedEncoding = effectiveVisualization?.encoding;
-  const appearance = activeVisualization
-    ? appearanceSettings(
-        activeChartType,
-        !!(savedEncoding?.color ?? pivotColor),
-      )
-    : [];
-  const changedCount = appearance.filter((key) => savedEncoding?.[key]).length;
-  const sections = VISUALIZATION_SECTIONS.filter(
-    ({ id }) => id !== "appearance" || appearance.length > 0,
-  );
 
   return (
     <div className="flex h-full min-w-0 flex-col bg-neutral-bg text-xs">

@@ -238,7 +238,7 @@ const CHART_SCRIPT = String.raw`
             var line = edge.map(function (point) { return point.x + "," + vertical(point.to); }).concat(edge.slice().reverse().map(function (point) { return point.x + "," + vertical(point.from); }));
             var soft = chart.areaFill !== "solid";
             mark(svg, "polygon", Object.assign({ points: line.join(" ") }, soft ? { fill: item.color, "fill-opacity": .22 } : paint(item, "fill")));
-            if (soft) mark(svg, "polyline", { points: edge.map(function (point) { return point.x + "," + vertical(point.to); }).join(" "), fill: "none", stroke: item.color, "stroke-width": 1.5, "stroke-linejoin": "round" });
+            if (soft) mark(svg, "polyline", Object.assign({ points: edge.map(function (point) { return point.x + "," + vertical(point.to); }).join(" "), fill: "none", "stroke-width": 1.5, "stroke-linejoin": "round" }, paint(item, "stroke")));
           });
         } else series.forEach(function (item) {
           if (dots) return;

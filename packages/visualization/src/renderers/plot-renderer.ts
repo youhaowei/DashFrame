@@ -16,7 +16,12 @@ import {
 import { planBarLabels } from "./bar-labels";
 import { barCategorySort, barRenderTransform } from "./bar-marks";
 import { createTextMeasurer } from "./category-axis-layout";
-import { colorToHex, getChartColors, orderedCategories } from "./chart-colors";
+import {
+  ascendingDomain,
+  colorToHex,
+  getChartColors,
+  orderedCategories,
+} from "./chart-colors";
 import {
   missingChannels,
   renderChartError,
@@ -72,19 +77,6 @@ function plotOptions(attributes: Map<string, unknown>): Plot.PlotOptions {
     scales[scale[1]!]![key === "scale" ? "type" : key] = value;
   }
   return { ...options, ...scales };
-}
-
-/** Distinct values from low to high, with a missing value last. */
-function ascendingDomain(values: unknown[]): unknown[] {
-  const distinct = new Map<unknown, unknown>();
-  for (const value of values)
-    distinct.set(value instanceof Date ? value.getTime() : value, value);
-  const present = [...distinct.values()].filter((value) => value != null);
-  present.sort((a, b) => {
-    if (a! < b!) return -1;
-    return a! > b! ? 1 : 0;
-  });
-  return present.length < distinct.size ? [...present, null] : present;
 }
 
 function colorAttributes(

@@ -26,25 +26,30 @@ export interface BarLabels {
   replacesAxis: boolean;
 }
 
-/** One total per bar, stacked or not. */
+/** One total per place on the category axis; some have no bar to label. */
 function barTotals(categories: unknown[], values: unknown[]) {
   const bars = new Map<
     unknown,
-    { category: unknown; up: number; down: number }
+    { category: unknown; up: number; down: number; isDrawn: boolean }
   >();
   categories.forEach((category, index) => {
-    const raw = values[index];
-    const value = Number(raw);
-    if (category === undefined || raw == null || !Number.isFinite(value))
-      return;
+    if (category === undefined) return;
+    const value = Number(values[index] ?? NaN);
     const key = category instanceof Date ? category.getTime() : category;
-    const bar = bars.get(key) ?? { category, up: 0, down: 0 };
+    const bar = bars.get(key) ?? {
+      category,
+      up: 0,
+      down: 0,
+      isDrawn: false,
+    };
+    bar.isDrawn ||= Number.isFinite(value);
     if (value < 0) bar.down += value;
-    else bar.up += value;
+    else if (value > 0) bar.up += value;
     bars.set(key, bar);
   });
-  const totals = [...bars.values()].map(({ category, up, down }) => ({
+  const totals = [...bars.values()].map(({ category, up, down, isDrawn }) => ({
     category,
+    isDrawn,
     value: up + down,
     end: up + down < 0 ? down : up,
   }));
@@ -64,11 +69,13 @@ function writeLabels(
 ) {
   const step = (isHorizontal ? size.height : size.width) / totals.length;
   const write = (decimals: number) => {
-    const labels: BarLabel[] = totals.map(({ category, value, end }) => ({
-      category,
-      end,
-      text: compactValueText(value, format, decimals),
-    }));
+    const labels: BarLabel[] = totals.map(
+      ({ category, value, end, isDrawn }) => ({
+        category,
+        end,
+        text: isDrawn ? compactValueText(value, format, decimals) : "",
+      }),
+    );
     const widest = Math.max(...labels.map(({ text }) => measure(text)));
     const needed = isHorizontal ? LABEL_HEIGHT : widest + LABEL_GAP;
     return { labels, widest, every: Math.ceil(needed / Math.max(step, 1)) };
@@ -157,7 +164,7 @@ export function planBarLabels(
   );
   if (every > 1 && !always) return undefined;
   return drawLabels(
-    labels.filter((_, index) => index % every === 0),
+    labels.filter(({ text }, index) => text && index % every === 0),
     widest,
     isHorizontal,
     every === 1,

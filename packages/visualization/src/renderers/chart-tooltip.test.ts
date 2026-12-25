@@ -47,3 +47,14 @@ it("keeps the bar of a missing category", () => {
   expect(titles("barY")).toEqual(["A", "No value", "C"]);
   expect(titles("line")).toEqual(["A", "C"]);
 });
+
+it("lists a stack's series in the order they are drawn", () => {
+  const labels = (color: unknown[]) =>
+    tipGroups(
+      "barY",
+      { length: 3, columns: { x: ["A", "A", "A"], y: [1, 2, 3], color } },
+      { tableName: "t", encoding: { x: "x", y: "y", color: "color" } },
+    )[0]!.lines.map(({ label }) => label);
+  expect(labels([null, "Zebra", "Ant"])).toEqual(["Ant", "Zebra", "No value"]);
+  expect(labels([10, 2, 1])).toEqual(["1", "2", "10"]);
+});

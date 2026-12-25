@@ -53,7 +53,9 @@ function dateText(
     (!grain && isMonthly && all((date) => date.getUTCMonth() === 0));
   let options: Intl.DateTimeFormatOptions = {
     dateStyle: "medium",
-    timeStyle: "short",
+    timeStyle: all((date) => date.getTime() % 60_000 === 0)
+      ? "short"
+      : "medium",
   };
   if (isYearly) options = { year: "numeric" };
   else if (isMonthly) options = { month: "short", year: "numeric" };

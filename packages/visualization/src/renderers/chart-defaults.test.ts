@@ -941,6 +941,16 @@ describe.each(["barY", "barX"] as const)("%s value labels", (type) => {
     expect(markTexts(svg)).toEqual(["1", "2", "3"]);
   });
 
+  it("count the places without a bar when checking for room", async () => {
+    const sparse = Array.from({ length: 40 }, (_, i) => ({
+      category: `Item ${i}`,
+      value: i < 6 ? 123_000 + i : null,
+    }));
+    const svg = await renderChart(sparse, type, { encoding });
+    expect(markTexts(svg)).toEqual([]);
+    expect(tickTexts(svg, axis).length).toBeGreaterThan(0);
+  });
+
   it("show a stack's total only when asked", async () => {
     const stacked = [
       { category: "A", value: 10, series: "First" },

@@ -317,7 +317,8 @@ function parseAppearance(value: unknown): Partial<VisualizationEncoding> {
   const unknown = Object.keys(value).find(
     (key) => !CHART_APPEARANCE_KEYS.some((known) => known === key),
   );
-  if (unknown) throw new Error(`appearance has no setting “${unknown}”.`);
+  if (unknown !== undefined)
+    throw new Error(`appearance has no setting “${unknown}”.`);
   const problem = validateVisualizationEncoding(value);
   if (problem) throw new Error(problem.replace("encoding.", "appearance."));
   return value;

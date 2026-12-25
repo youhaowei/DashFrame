@@ -2,6 +2,7 @@
 import type * as Plot from "@observablehq/plot";
 import type { ChartData } from "../chart-data";
 import type { ChartConfig } from "../chart-renderers";
+import { ascendingDomain, orderedCategories } from "./chart-colors";
 import { columnText, valueText } from "./value-text";
 
 type PlotType = "barY" | "barX" | "line" | "areaY" | "dot";
@@ -88,15 +89,17 @@ function lineWriter(
 function sortLines(
   groups: Iterable<TipGroup>,
   stacks: boolean,
+  series: unknown[],
   seriesOrder: string[] | undefined,
 ) {
-  const rank = new Map(seriesOrder?.map((name, i) => [name, i]));
-  const place = ({ series }: TipLine) => rank.get(String(series)) ?? rank.size;
+  const domain = ascendingDomain(series);
+  const order = orderedCategories(domain, seriesOrder ?? []) ?? domain;
+  const rank = new Map(order.map((value, i) => [keyOf(value), i]));
+  const place = (line: TipLine) => rank.get(keyOf(line.series ?? null)) ?? 0;
   for (const { lines } of groups)
     if (!stacks || lines.length > MAX_LINES)
       lines.sort((a, b) => b.value - a.value);
-    else
-      lines.sort((a, b) => place(a) - place(b) || (a.label < b.label ? -1 : 1));
+    else lines.sort((a, b) => place(a) - place(b));
 }
 
 /** What each position along the chart, or each point, says on hover. */
@@ -142,7 +145,8 @@ export function tipGroups(
   const result = [...groups.values()];
   for (const line of result.flatMap(({ lines }) => lines))
     line.text ||= valueText(line.value, value.format);
-  if (!isDot) sortLines(result, stacks, config.encoding.seriesOrder);
+  if (!isDot)
+    sortLines(result, stacks, columns.color ?? [], config.encoding.seriesOrder);
   return result;
 }
 

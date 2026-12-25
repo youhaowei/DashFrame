@@ -141,11 +141,6 @@
   [fill^="var(--dashframe-soft-"] {
   stroke: none;
 }
-.dashframe-chart.dashframe-chart-soft-area
-  [aria-label="line"]
-  [stroke^="var(--dashframe-soft-"] {
-  stroke-dasharray: none;
-}
 
 .dashframe-chart-cursor {
   stroke: var(--neutral-fg-subtle);
