@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { isServe, parseToolArgs, type JsonSchemaLike } from "./args";
+import { takeGlobalOptions } from "./run";
 
 const SCHEMA: JsonSchemaLike = {
   properties: {
@@ -75,4 +76,12 @@ it.each<[string, boolean]>([
   ["--token=t --text list-data-sources", false],
 ])("routes `dashframe %s` to the server: %s", (line, expected) => {
   expect(isServe(line.split(" "))).toBe(expected);
+});
+
+it("leaves `-h` alone where a command's flag takes it as its value", () => {
+  const args = ["request-column-review", "--reason", "-h"];
+  expect(takeGlobalOptions(args)).toMatchObject({
+    options: { help: false },
+    rest: args,
+  });
 });
