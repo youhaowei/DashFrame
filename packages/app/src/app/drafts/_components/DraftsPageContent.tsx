@@ -408,7 +408,7 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
           <DraftConflicts
             key={review.draftId}
             review={review}
-            visualizationName={visualizationName}
+            visualizationName={names.visualization}
             busy={busy !== null}
             onResolve={applyChoices}
           />
