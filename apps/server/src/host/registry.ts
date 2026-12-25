@@ -148,6 +148,7 @@ export const hostOperations = {
   prepareRemoteDataTable: operation(id, connectors.prepareRemoteDataTable),
   listNotionDatabases: operation(sourceId, connectors.listNotionDatabases),
   listPostgresTables: operation(sourceId, connectors.listPostgresTables),
+  listBigQueryTables: operation(sourceId, connectors.listBigQueryTables),
   listGa4Properties: operation(sourceId, connectors.listGa4Properties),
   getAccessCapabilities: operation(empty, access.getAccessCapabilities),
   getAccessConnectionInfo: operation(empty, access.getAccessConnectionInfo),

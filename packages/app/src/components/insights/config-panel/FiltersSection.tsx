@@ -1,9 +1,11 @@
+import { FILTER_OPERATOR_LABELS } from "@/components/preview-diff/readable-values";
 import type { CombinedField } from "@/lib/insights/compute-combined-fields";
 import type {
   InsightFilter,
   InsightFilterBetweenValue,
   InsightRuntimeDeclaration,
 } from "@dashframe/types";
+import { literalOperand } from "@dashframe/types";
 import {
   SortableList,
   WorkbenchAddRow,
@@ -60,40 +62,31 @@ interface FilterSortableItem extends SortableListItem {
   filter: FilterWithId;
 }
 
-const OPERATOR_OPTIONS: Array<{
-  value: InsightFilter["operator"];
-  label: string;
-}> = [
-  { value: "eq", label: "equals" },
-  { value: "ne", label: "is not" },
-  { value: "gt", label: "is greater than" },
-  { value: "gte", label: "is at least" },
-  { value: "lt", label: "is less than" },
-  { value: "lte", label: "is at most" },
-  { value: "contains", label: "contains" },
-  { value: "between", label: "is between" },
-  { value: "in", label: "is one of" },
-];
+const OPERATOR_OPTIONS = (
+  Object.keys(FILTER_OPERATOR_LABELS) as InsightFilter["operator"][]
+).map((value) => ({ value, label: FILTER_OPERATOR_LABELS[value] }));
 
 function initialScalarValue(filter: FilterWithId): string {
+  const value = literalOperand(filter.value);
   if (filter.operator === "between") return "";
-  if (filter.operator === "in" && Array.isArray(filter.value)) {
-    return filter.value.map(String).join(", ");
+  if (filter.operator === "in" && Array.isArray(value)) {
+    return value.map(String).join(", ");
   }
-  if (Array.isArray(filter.value)) return "";
-  return String(filter.value ?? "");
+  if (Array.isArray(value)) return "";
+  return String(value ?? "");
 }
 
 function initialBetweenValue(filter: FilterWithId) {
+  const operand = literalOperand(filter.value);
   if (
     filter.operator !== "between" ||
-    !filter.value ||
-    typeof filter.value !== "object" ||
-    Array.isArray(filter.value)
+    !operand ||
+    typeof operand !== "object" ||
+    Array.isArray(operand)
   ) {
     return { low: "", high: "" };
   }
-  const value = filter.value as InsightFilterBetweenValue;
+  const value = operand as InsightFilterBetweenValue;
   return { low: String(value.low ?? ""), high: String(value.high ?? "") };
 }
 
@@ -138,14 +131,15 @@ function hasDuplicateRuntimeControlKey(
 }
 
 export function formatFilterValue(filter: InsightFilter): string {
+  const operand = literalOperand(filter.value);
   if (filter.operator === "between") {
-    const value = filter.value as InsightFilterBetweenValue | undefined;
+    const value = operand as InsightFilterBetweenValue | undefined;
     return value && typeof value === "object"
       ? `${String(value.low ?? "")} and ${String(value.high ?? "")}`
       : "…";
   }
-  if (Array.isArray(filter.value)) return filter.value.join(", ");
-  return String(filter.value ?? "");
+  if (Array.isArray(operand)) return operand.join(", ");
+  return String(operand ?? "");
 }
 
 function FilterEditor({

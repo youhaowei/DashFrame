@@ -59,6 +59,11 @@ const cases = {
     openToService:
       "API clients may discover tables through host-owned connector credentials.",
   },
+  listBigQueryTables: {
+    input: { dataSourceId: id },
+    openToService:
+      "API clients may discover tables through host-owned connector credentials.",
+  },
   listGa4Properties: {
     input: { dataSourceId: id },
     openToService:

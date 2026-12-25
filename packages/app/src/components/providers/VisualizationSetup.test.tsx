@@ -55,7 +55,6 @@ vi.mock("@dashframe/visualization", () => ({
   VisualizationProvider: ({ children }: { children: React.ReactNode }) => (
     <>{children}</>
   ),
-  createVgplotRenderer: vi.fn(),
   registerRenderer: vi.fn(),
   useVisualization: () => mockUseVisualization(),
 }));
