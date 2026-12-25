@@ -38,7 +38,11 @@ import {
 } from "./draft-tools";
 import type { McpMode, McpRequestContext } from "./route";
 import type { SharedToolPort } from "@dashframe/assistant/shared-tools";
-import { createSharedMcpTools, unconfirmedProposal } from "./shared-tools";
+import {
+  createSharedMcpTools,
+  confirmed,
+  unconfirmedProposal,
+} from "./shared-tools";
 import { createViewTools } from "./view-tools";
 
 type AssistantTool = {
@@ -1440,16 +1444,22 @@ async function assertDraftOpen(
   context: McpRequestContext,
   draftId: string | undefined,
 ): Promise<void> {
-  if (draftId === undefined) return;
+  if (draftId !== undefined && !(await isDraftOpen(app, context, draftId)))
+    throw new Error(DRAFT_UNAVAILABLE);
+}
+
+async function isDraftOpen(
+  app: ApplicationOperations,
+  context: McpRequestContext,
+  draftId: string,
+): Promise<boolean> {
   const listed = await app.execute(
     "listDrafts",
     {},
     { principal: context.principal },
   );
   const drafts = listed as Array<{ draftId: string }>;
-  if (!drafts.some((draft) => draft.draftId === draftId)) {
-    throw new Error(DRAFT_UNAVAILABLE);
-  }
+  return drafts.some((draft) => draft.draftId === draftId);
 }
 
 /** Cap on the id line; a whole-graph `find_nodes` can return a lot. */
@@ -1738,16 +1748,15 @@ export function createMcpTools(
   const stageProposal: SharedToolPort["stageDraft"] = async (request) => {
     const append = async () => {
       const draftId = request.draftId ?? sessionDraftId();
-      const result = (await app.execute(
-        "draftBatch",
-        {
-          commands: request.commands,
-          operationId: crypto.randomUUID(),
-          ...(request.intent === undefined ? {} : { intent: request.intent }),
-          ...(context.agent ? { agent: context.agent } : {}),
-          ...(draftId === undefined ? {} : { draftId }),
-        },
-        { principal: context.principal },
+      const batch = {
+        commands: request.commands,
+        operationId: crypto.randomUUID(),
+        ...(request.intent === undefined ? {} : { intent: request.intent }),
+        ...(context.agent ? { agent: context.agent } : {}),
+        ...(draftId === undefined ? {} : { draftId }),
+      };
+      const result = (await confirmed(() =>
+        app.execute("draftBatch", batch, { principal: context.principal }),
       )) as { draftId: string };
       if (mode === "stateful") context.draftId = result.draftId;
       return { ...result, isNew: draftId === undefined };
@@ -1899,6 +1908,44 @@ export function createMcpTools(
     },
   });
 
+  /**
+   * Answers a repeated drafting call with what the first one saved. A batch
+   * with an operationId says itself what it repeats.
+   */
+  function once(tool: McpTool): McpTool {
+    const { recentProposals } = context;
+    if (
+      !recentProposals ||
+      tool.annotations?.readOnlyHint !== false ||
+      tool.annotations.idempotentHint
+    )
+      return tool;
+    return {
+      ...tool,
+      async execute(args) {
+        if (tool.name === REVISE_DRAFT_TOOL_NAME) {
+          const result = await tool.execute(args);
+          const draftId = result.structuredContent?.draftId;
+          if (typeof draftId === "string")
+            await recentProposals.forget(draftId);
+          return result;
+        }
+        if (typeof args === "object" && args && "operationId" in args)
+          return tool.execute(args);
+        const result = await recentProposals.run(
+          { principal: context.principal, tool: tool.name, args },
+          (draftId) => isDraftOpen(app, context, draftId),
+          () => tool.execute(args),
+        );
+        // The session that comes back continues the draft the lost one opened.
+        const draftId = result.structuredContent?.draftId;
+        if (mode === "stateful" && typeof draftId === "string")
+          context.draftId = draftId;
+        return result;
+      },
+    };
+  }
+
   const dataTools = createDataTools(app, context);
   const queryDataFrame = dataTools.find(
     ({ name }) => name === "query_data_frame",
@@ -1935,5 +1982,5 @@ export function createMcpTools(
           : reviseDraft(revision),
     }),
     toMcpTool(writeTool as AssistantTool, false, mode, app, context),
-  ];
+  ].map(once);
 }
