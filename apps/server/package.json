@@ -24,7 +24,8 @@
       "bun": "./src/sample-data-seed.ts",
       "default": "./src/sample-data-seed.ts"
     },
-    "./host-contract": "./src/host-contract.ts"
+    "./host-contract": "./src/host-contract.ts",
+    "./sample-data/orders.csv": "./sample-data/orders.csv"
   },
   "scripts": {
     "dev": "bun run src/index.ts",

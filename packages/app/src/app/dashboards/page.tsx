@@ -82,7 +82,7 @@ import {
   FileIcon,
   PlusIcon,
 } from "@wystack/ui-react/icons";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 const RECENT_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_START_QUESTIONS = 5;
@@ -274,11 +274,13 @@ function ReportsStart({
   visualizations,
   isCreating,
   onCreate,
+  onSampleReady,
 }: {
   dashboards: readonly Dashboard[];
   visualizations: readonly Visualization[];
   isCreating: boolean;
   onCreate: CreateReport;
+  onSampleReady: (dashboardId: string) => void;
 }) {
   const {
     isLoading,
@@ -293,6 +295,7 @@ function ReportsStart({
     // With nothing to place yet, the first report opens on the chart picker,
     // which can also connect data.
     onCreateBlank: () => onCreate(UNTITLED_REPORT, { openChartPicker: true }),
+    onSampleReady,
   });
 
   // The welcome's own import creates Local Files before its table, so the
@@ -558,6 +561,18 @@ export default function DashboardsPage() {
     return true;
   };
 
+  // A sample that settles after the reader left must not pull them back.
+  const activeRef = useRef(true);
+  useEffect(() => {
+    activeRef.current = true;
+    return () => {
+      activeRef.current = false;
+    };
+  }, []);
+  const openSample = (id: string) => {
+    if (activeRef.current) navigate({ to: `/dashboards/${id}` } as never);
+  };
+
   const openNaming = (next: NonNullable<typeof naming>) => {
     setNewDashboardName(next.kind === "rename" ? next.report.name : "");
     setNaming(next);
@@ -819,6 +834,7 @@ export default function DashboardsPage() {
             visualizations={visualizations}
             isCreating={isCreating}
             onCreate={createReport}
+            onSampleReady={openSample}
           />
         }
       >
