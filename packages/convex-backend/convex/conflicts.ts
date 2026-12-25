@@ -375,7 +375,46 @@ export async function draftConflicts(
         place: wholePlace(change, null),
       });
   }
+  noteNoOpFailures(found, moved, commands, touches, failed);
   return group(found, touches, failed);
+}
+
+/**
+ * A step that set what a row already held changed nothing to trace. When the
+ * live version then loses what it set, such as a field, the step fails: name
+ * the parts it was about, so the person can drop it.
+ */
+function noteNoOpFailures(
+  found: Found[],
+  moved: Moved[],
+  commands: Command[],
+  touches: Touches,
+  failed: ReadonlySet<number>,
+): void {
+  const covered = new Set(
+    found.flatMap((entry) => [...stepsBehind(entry, touches)]),
+  );
+  for (const index of failed) {
+    if (covered.has(index)) continue;
+    const command = commands[index]!;
+    for (const entry of moved) {
+      if (!mentions(command, entry.change.id)) continue;
+      const row = graphKey(entry.table, entry.change.id),
+        draftParts = rowParts(entry.table, entry.change.value),
+        places = entry.changed.map((part) => ({
+          part,
+          place: partPlace(entry, part, draftParts),
+        })),
+        named = places.filter(
+          ({ place }) => place.item && mentions(command, String(place.item.id)),
+        );
+      for (const { part, place } of named.length ? named : places) {
+        const key = `${row}|${part}`;
+        touches.set(key, (touches.get(key) ?? new Set<number>()).add(index));
+        found.push({ reason: "edited", row, part, place });
+      }
+    }
+  }
 }
 
 /**
