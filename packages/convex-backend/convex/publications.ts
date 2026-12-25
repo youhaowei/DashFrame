@@ -354,27 +354,87 @@ function revertRow(
   };
 }
 
-/** Ids of the fields and metrics a definition offers to whatever reads it. */
-function offeredIds(row: ArtifactRow): Set<string> {
-  const lists = [
-    row.fields,
-    row.metrics,
-    row.definition?.selectedFields,
-    row.definition?.metrics,
-  ];
-  return new Set(
-    lists.flatMap((list) =>
-      (Array.isArray(list) ? (list as Json[]) : []).flatMap((entry) => {
-        if (typeof entry === "string") return [entry];
-        return entry &&
-          typeof entry === "object" &&
-          !Array.isArray(entry) &&
-          typeof entry.id === "string"
-          ? [entry.id]
-          : [];
-      }),
-    ),
-  );
+type Find = (
+  table: ArtifactTable,
+  id: string,
+) => Promise<ArtifactRow | null | undefined>;
+
+/** Ids in a list of ids or of entries that carry one. */
+function idsIn(list: unknown): string[] {
+  return (Array.isArray(list) ? (list as Json[]) : []).flatMap((entry) => {
+    const id =
+      entry && typeof entry === "object" && !Array.isArray(entry)
+        ? entry.id
+        : entry;
+    return typeof id === "string" ? [id] : [];
+  });
+}
+
+/**
+ * Reads the ids of the fields and metrics each table or insight offers to
+ * whatever is built on it, following insights down to their tables. An insight
+ * that selects nothing and measures nothing offers all it reads.
+ */
+function offeredBy(find: Find): (id: string) => Promise<Set<string>> {
+  const known = new Map<string, Set<string>>();
+  return async function offered(id) {
+    const seen = known.get(id);
+    if (seen) return seen;
+    // Set before reading on, so a loop ends here.
+    const out = new Set<string>();
+    known.set(id, out);
+    const insight = await find("insights", id);
+    if (!insight) {
+      const table = await find("dataTables", id);
+      for (const key of [...idsIn(table?.fields), ...idsIn(table?.metrics)])
+        out.add(key);
+      return out;
+    }
+    const sources = new Set<string>();
+    trackInsightSources(sources, insight);
+    const available = new Set<string>();
+    for (const source of sources)
+      for (const key of await offered(source)) available.add(key);
+    const selected = idsIn(insight.definition?.selectedFields),
+      metrics = idsIn(insight.definition?.metrics);
+    // A second join to one table offers its fields as `<id>_j1`.
+    const readable = (key: string) =>
+      available.has(key) || available.has(key.replace(/_j\d+$/, ""));
+    for (const key of selected.length || metrics.length
+      ? [...selected.filter(readable), ...metrics]
+      : available)
+      out.add(key);
+    return out;
+  };
+}
+
+/** What each table and insight offered before the undo and no longer does. */
+async function withdrawnBy(graph: Graph): Promise<Map<string, Set<string>>> {
+  const withdrawn = new Map<string, Set<string>>();
+  const bases = new Map<string, ArtifactRow | null>(),
+    ids = new Set<string>();
+  for (const { table, id, base } of await graph.changes()) {
+    bases.set(graphKey(table, id), base);
+    if (table === "insights" || table === "dataTables") ids.add(id);
+  }
+  if (!ids.size) return withdrawn;
+  for (const { id } of await graph.scan("insights")) ids.add(id);
+  const after = offeredBy((table, id) => graph.find(table, id)),
+    before = offeredBy(async (table, id) => {
+      const key = graphKey(table, id);
+      return bases.has(key) ? bases.get(key) : graph.find(table, id);
+    });
+  for (const id of ids) {
+    const kept = await after(id),
+      lost = [...(await before(id))].filter((key) => !kept.has(key));
+    if (
+      !(await graph.has("insights", id)) &&
+      !(await graph.has("dataTables", id))
+    )
+      lost.push(id);
+    if (lost.length) withdrawn.set(id, new Set(lost));
+  }
+  return withdrawn;
 }
 
 type Blocked = NonNullable<UndoReview["blocked"]>;
@@ -400,8 +460,6 @@ async function applyUndo(
   const effects: UndoReview["effects"] = [];
   const own = new Set(changes.map((c) => graphKey(c.table, c.id)));
   const removals: RecordedChange[] = [];
-  /** What stops existing: a table or insight, and the fields it offered. */
-  const withdrawn = new Map<string, Set<string>>();
   const written: { table: ArtifactTable; id: string }[] = [];
   const effect = (
     { table, id }: RecordedChange,
@@ -425,7 +483,6 @@ async function applyUndo(
     if (!base) {
       if (!current) continue;
       removals.push(change);
-      withdrawn.set(id, new Set([id]));
       effect(change, current, {
         effect: "remove",
         editedSince: editKeys(value, recorded(current)).length > 0,
@@ -444,9 +501,16 @@ async function applyUndo(
       const { row, overwrites } = revertRow(base, value, current);
       if (!editKeys(current, row).length) continue;
       if (table === "dataTables") row.refreshRevision = crypto.randomUUID();
-      const offered = offeredIds(row);
-      const lost = [...offeredIds(current)].filter((key) => !offered.has(key));
-      if (lost.length) withdrawn.set(id, new Set(lost));
+      // As when the settings were set: cached results of the source's tables
+      // came from the settings being withdrawn.
+      if (
+        table === "dataSources" &&
+        stable(row.config) !== stable(current.config)
+      )
+        for (const child of await graph.scan("dataTables", {
+          dataSourceId: id,
+        }))
+          child.refreshRevision = crypto.randomUUID();
       graph.set(table, row);
       written.push({ table, id });
       effect(change, current, {
@@ -495,6 +559,8 @@ async function applyUndo(
   for (const { table, id, base, value } of await graph.changes()) {
     if (table === "dataFrames" || own.has(graphKey(table, id)) || !base)
       continue;
+    // A table told to reload is not itself changed.
+    if (value && !editKeys(recorded(base), recorded(value)).length) continue;
     alsoAffected.push({
       kind: artifactKinds[table],
       id,
@@ -503,6 +569,7 @@ async function applyUndo(
       losesData: !value && !!base.dataFrameId,
     });
   }
+  const withdrawn = await withdrawnBy(graph);
   if (withdrawn.size)
     for (const table of ["insights", "visualizations"] as const)
       for (const row of await graph.scan(table))
@@ -526,10 +593,15 @@ function readsWithdrawn(
 ): boolean {
   const owners = new Set<string>();
   if (table === "insights") trackInsightSources(owners, row);
-  owners.add(table === "insights" ? row.id : String(row.insightId));
+  else owners.add(String(row.insightId));
   const text = stable([row.definition, row.encoding, row.insightId]);
-  return [...owners].some((owner) =>
-    [...(withdrawn.get(owner) ?? [])].some((id) => text.includes(id)),
+  const names = (owner: string, id: string) =>
+    text.includes(id) ||
+    // Filters and sorts name a source's field by its result column.
+    (owner !== row.id && text.includes(id.replaceAll("-", "_")));
+  // An insight's own viewer controls can name a field it no longer selects.
+  return [...owners, row.id].some((owner) =>
+    [...(withdrawn.get(owner) ?? [])].some((id) => names(owner, id)),
   );
 }
 
@@ -563,6 +635,13 @@ async function settleRow(
         !(await graph.has("insights", id))
       )
         return "sourceDeleted";
+    // Something this insight reads again may have come to read it since. The
+    // set grows as it is walked, so this follows the chain to its tables.
+    for (const id of sources) {
+      if (id === row.id) return "dependedOn";
+      const source = await graph.find("insights", id);
+      if (source) trackInsightSources(sources, source);
+    }
   }
   try {
     publicRow(table, row);

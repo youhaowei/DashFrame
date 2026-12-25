@@ -353,6 +353,96 @@ describe("undo", () => {
     expect((await dashboard(ids.dashboard))!.items).toHaveLength(1);
   });
 
+  it("refuses an undo that would make two insights read each other", async () => {
+    const ids = await seed(),
+      derived = uuid();
+    const table = { sourceType: "dataTable", sourceId: ids.table } as const,
+      from = (sourceId: UUID) => ({ sourceType: "insight", sourceId }) as const;
+    await commit(
+      cmd("CreateInsight", {
+        id: derived,
+        name: "Derived",
+        source: from(ids.insight),
+      }),
+    );
+    const publicationId = await publish(
+      cmd("SetInsightSource", { id: derived, source: table }),
+    );
+    await commit(
+      cmd("SetInsightSource", { id: ids.insight, source: from(derived) }),
+    );
+    expect((await review(publicationId)).blocked).toBe("dependedOn");
+  });
+
+  it("names charts that use a field only the published selection offered", async () => {
+    const ids = await seed(),
+      kept = uuid(),
+      dropped = uuid(),
+      derived = uuid(),
+      chart = uuid();
+    const field = (id: UUID, name: string) =>
+      ({
+        id,
+        name,
+        columnName: name,
+        tableId: ids.table,
+        type: "string",
+      }) as never;
+    await commit(
+      cmd("AddField", { nodeId: ids.table, field: field(kept, "kept") }),
+      cmd("AddField", { nodeId: ids.table, field: field(dropped, "dropped") }),
+      cmd("SelectFields", { id: ids.insight, fieldIds: [kept] }),
+    );
+    // An empty selection offers every field.
+    const publicationId = await publish(
+      cmd("SelectFields", { id: ids.insight, fieldIds: [] }),
+    );
+    // One chart reads the insight directly, one through another insight.
+    await commit(
+      cmd("SetChartEncoding", {
+        id: ids.chart,
+        encoding: { x: `field:${dropped}` },
+      } as never),
+      cmd("CreateInsight", {
+        id: derived,
+        name: "Derived",
+        source: { sourceType: "insight", sourceId: ids.insight },
+      }),
+      cmd("CreateVisualization", {
+        id: chart,
+        insightId: derived,
+        name: "Through",
+        visualizationType: "barY",
+        encoding: { x: `field:${dropped}` },
+        spec: {},
+      } as never),
+    );
+    expect(
+      (await review(publicationId)).alsoAffected.map((a) => [a.id, a.effect]),
+    ).toEqual(
+      expect.arrayContaining([
+        [ids.chart, "breaks"],
+        [chart, "breaks"],
+      ]),
+    );
+  });
+
+  it("reloads a source's tables when its settings go back", async () => {
+    const ids = await seed();
+    const publicationId = await publish(
+      cmd("SetDataSourceConfig", { id: ids.source, extra: { region: "eu" } }),
+    );
+    const token = () =>
+      t.run(
+        async (ctx) =>
+          (await ctx.db.query("dataTables").first())!.refreshRevision,
+      );
+    const published = await token();
+    expect((await review(publicationId)).alsoAffected).toEqual([]);
+    await undo(publicationId);
+    expect(await token()).not.toBe(published);
+  });
+
   it("restores a deleted chart with its tile, but not a deleted table", async () => {
     const ids = await seed();
     const tiles = (await dashboard(ids.dashboard))!.items;
@@ -429,6 +519,30 @@ describe("revertPart", () => {
       ["a", "c"],
       ["a", "c", "d"],
       ["a", "b", "c", "d"],
+      0,
+    ],
+    [
+      "keeps what someone added to a container the publish created",
+      [item("a")],
+      [{ ...item("a"), overrides: { filters: [{ field: "x", value: 1 }] } }],
+      [
+        {
+          ...item("a"),
+          overrides: {
+            filters: [
+              { field: "x", value: 1 },
+              { field: "y", value: 2 },
+            ],
+            limit: 5,
+          },
+        },
+      ],
+      [
+        {
+          ...item("a"),
+          overrides: { filters: [{ field: "y", value: 2 }], limit: 5 },
+        },
+      ],
       0,
     ],
     [
