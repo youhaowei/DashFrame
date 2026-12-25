@@ -184,6 +184,7 @@ export function useHostQuery<K extends HostOperationName>(
   options?: {
     args?: HostOperationArgs<K>;
     skip?: boolean;
+    refetchInterval?: number;
     /** The answer for these args never changes, so never ask twice. */
     immutable?: boolean;
   },
@@ -193,6 +194,7 @@ export function useHostQuery<K extends HostOperationName>(
     queryKey: ["host", operation, args],
     queryFn: () => requestHost(operation, args),
     enabled: !options?.skip,
+    refetchInterval: options?.refetchInterval,
     ...(options?.immutable ? { staleTime: Infinity } : {}),
   });
 }

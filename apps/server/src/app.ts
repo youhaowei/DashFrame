@@ -4,6 +4,7 @@ import type { standaloneEmbed } from "./standalone-embed";
 import { createStaticWebSurface } from "./host/web-surface";
 import { applyEmbedHeaders } from "../../web/lib/embed-headers";
 import { MAX_LOCAL_ARROW_BYTES } from "@dashframe/types";
+import type { AccessConnectionInfo } from "@dashframe/types";
 import type { DataFrameStorage, QueryEngine } from "@dashframe/engine";
 import { createArrowDataPath } from "@dashframe/engine-server/arrow-data-path";
 import type {
@@ -65,6 +66,11 @@ export interface DashframeServerOptions {
   web?: { root: string; origins: readonly string[] };
   hostname?: string;
   port?: number;
+  /**
+   * Listen here, or on any free port when it is taken. Agents save the MCP
+   * address, so a host whose user never picks a port must keep the same one.
+   */
+  preferredPort?: number;
   authToken?: string;
   authRef?: SecretRef;
   /**
@@ -222,7 +228,11 @@ export async function createDashframeServer(
       convex.internalClient,
       options.project.workspaceId,
     );
-    const serverState: { endpoint?: string } = {};
+    const serverState: {
+      endpoint?: string;
+      /** Set once the server listens and its address is known. */
+      connection?: AccessConnectionInfo;
+    } = {};
     cleanup = new HostResourceCleanup(
       {
         metadata,
@@ -247,6 +257,7 @@ export async function createDashframeServer(
       vault: options.vault,
       accessCredentials: options.accessCredentials,
       getServerEndpoint: () => serverState.endpoint,
+      accessConnectionInfo: serverState.connection,
       dataFrameStorage: options.dataFrameStorage,
       dataPlaneRuntime: native?.engine,
       googleOAuth: options.googleOAuth ?? readOptionalGoogleOAuthConfig(),
@@ -422,6 +433,10 @@ export async function createDashframeServer(
       maxStatefulSessions: options.mcpMaxStatefulSessions,
       statefulSessionTtlMs: options.mcpStatefulSessionTtlMs,
       now: options.mcpSessionNow,
+      onClientConnected: (name) => {
+        if (serverState.connection)
+          serverState.connection.lastClient = { name, connectedAt: Date.now() };
+      },
       resolveContext,
     });
     app.all("/mcp", mcp);
@@ -476,25 +491,21 @@ export async function createDashframeServer(
       connectorCallbackApplication,
     );
     await sweepConnectorSetup(metadata.connectorSetup, new Date(), 0);
-    const { server, port } = await new Promise<{
-      server: ReturnType<typeof nodeServe>;
-      port: number;
-    }>((resolve, reject) => {
-      const server = nodeServe(
-        { fetch: app.fetch, hostname, port: options.port ?? 0 },
-        (info) => resolve({ server, port: info.port }),
-      );
-      server.on("error", reject);
-      server.on("connection", (socket) => {
-        sockets.add(socket);
-        socket.on("close", () => sockets.delete(socket));
-      });
+    const { server, port } = await listen(app.fetch, hostname, options);
+    server.on("connection", (socket) => {
+      sockets.add(socket);
+      socket.on("close", () => sockets.delete(socket));
     });
     injectWebSocket(server);
     cleanup.start();
     const address = hostname.includes(":") ? `[${hostname}]` : hostname;
     const url = `http://${address}:${port}`;
     serverState.endpoint = `${url}/api`;
+    serverState.connection = {
+      endpoint: mcpEndpoint(hostname, port, publicOrigin),
+      authentication: requiredAuthentication(auth),
+      lastClient: null,
+    };
     let stopping: Promise<void> | undefined;
     stop = () =>
       (stopping ??= (async () => {
@@ -515,6 +526,60 @@ export async function createDashframeServer(
     await convex.stop();
     throw error;
   }
+}
+
+/** Only a loopback host may start without a credential. */
+function requiredAuthentication(auth: {
+  authToken?: string;
+  authRef?: SecretRef;
+}): AccessConnectionInfo["authentication"] {
+  return auth.authToken || auth.authRef ? "Bearer" : "none";
+}
+
+/** Binds `port`, or `preferredPort` with any free port as its fallback. */
+async function listen(
+  fetch: Hono["fetch"],
+  hostname: string,
+  {
+    port,
+    preferredPort,
+  }: Pick<DashframeServerOptions, "port" | "preferredPort">,
+) {
+  const bind = (requested: number) =>
+    new Promise<{ server: ReturnType<typeof nodeServe>; port: number }>(
+      (resolve, reject) => {
+        const server = nodeServe({ fetch, hostname, port: requested }, (info) =>
+          resolve({ server, port: info.port }),
+        );
+        server.on("error", reject);
+      },
+    );
+  if (preferredPort === undefined) return bind(port ?? 0);
+  try {
+    return await bind(preferredPort);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;
+    return bind(0);
+  }
+}
+
+/**
+ * The MCP address to hand to a client. A loopback host is dialled directly: the
+ * agent runs on the same machine, and a dev proxy in front of the app does not
+ * forward `/mcp`. Otherwise the public origin is the address others can reach,
+ * and a wildcard bind, which is not an address, reads as this machine.
+ */
+export function mcpEndpoint(
+  hostname: string,
+  port: number,
+  publicOrigin: string | undefined,
+): string {
+  if (publicOrigin && !isLoopbackHost(hostname)) return `${publicOrigin}/mcp`;
+  const reachable = ["0.0.0.0", "::"].includes(hostname)
+    ? "127.0.0.1"
+    : hostname;
+  const address = reachable.includes(":") ? `[${reachable}]` : reachable;
+  return `http://${address}:${port}/mcp`;
 }
 
 /** initializeProject is idempotent; a freshly deployed backend may briefly throttle it. */
