@@ -7,17 +7,37 @@ const isObject = (value: Part): value is ObjectValue =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const same = (a: Part, b: Part) => stable(a) === stable(b);
 
-/** The key each entry of a list is known by: its id, or itself for a list of ids. */
-function entryKey(entry: Json): string | undefined {
+/**
+ * Containers whose keys stand on their own, so one that a publish created can
+ * lose the publish's keys and keep the rest. Other objects, such as a color,
+ * mean something only whole.
+ */
+const OPEN_OBJECTS = new Set([
+  "overrides",
+  "reporting",
+  "runtimeControls",
+  "options",
+]);
+
+/**
+ * The key each entry of a list is known by: its id, itself for a list of ids,
+ * or the field for filters, which hold one entry per field and no id.
+ */
+function entryKey(entry: Json, list: string | undefined): string | undefined {
   if (typeof entry === "string") return entry;
-  return isObject(entry) && typeof entry.id === "string" ? entry.id : undefined;
+  if (!isObject(entry)) return undefined;
+  const key = entry.id ?? (list === "filters" ? entry.field : undefined);
+  return typeof key === "string" ? key : undefined;
 }
 /** A list as entries by key, or null when its entries have no unique keys. */
-function keyed(value: Part): Map<string, Json> | null {
+function keyed(
+  value: Part,
+  list: string | undefined,
+): Map<string, Json> | null {
   if (!Array.isArray(value)) return null;
   const entries = new Map<string, Json>();
   for (const entry of value) {
-    const key = entryKey(entry);
+    const key = entryKey(entry, list);
     if (key === undefined || entries.has(key)) return null;
     entries.set(key, entry);
   }
@@ -40,6 +60,26 @@ export function revertPart(
 ): Part {
   if (same(before, after)) return current;
   if (same(current, after) || same(current, before)) return before;
+  const name = path.at(-1);
+  // The publish created or removed this whole container, and someone has put
+  // something of their own in it since. The absent side counts as empty.
+  if ((before === undefined) !== (after === undefined)) {
+    const whole = before ?? after,
+      empty = Array.isArray(whole) ? [] : {};
+    const open = Array.isArray(whole)
+      ? keyed(whole, name) && keyed(current, name)
+      : OPEN_OBJECTS.has(name ?? "") && isObject(whole) && isObject(current);
+    if (open) {
+      const rest = revertPart(
+        before ?? empty,
+        after ?? empty,
+        current,
+        path,
+        onOverwrite,
+      );
+      return same(rest, empty) ? undefined : rest;
+    }
+  }
   if (isObject(before) && isObject(after) && isObject(current)) {
     const out: ObjectValue = {};
     for (const key of new Set([
@@ -57,7 +97,11 @@ export function revertPart(
     }
     return out;
   }
-  const lists = [keyed(before), keyed(after), keyed(current)] as const;
+  const lists = [
+    keyed(before, name),
+    keyed(after, name),
+    keyed(current, name),
+  ] as const;
   if (lists[0] && lists[1] && lists[2])
     return revertList(lists[0], lists[1], lists[2], path, onOverwrite);
   onOverwrite(path);
