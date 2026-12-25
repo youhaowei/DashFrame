@@ -90,6 +90,11 @@ export interface FileParseResult {
   sourceSchema: SourceSchema;
   rowCount: number;
   columnCount: number;
+  /**
+   * Distinct values from rows spread over the file, by column name. They let
+   * the app show a person what a file holds before it is stored.
+   */
+  columnValues?: Record<string, unknown[]>;
 }
 
 /** One table inside an uploaded file. */

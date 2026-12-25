@@ -1,0 +1,151 @@
+import { ColumnAccessRow } from "@/components/column-reviews/ColumnAccessRow";
+import { useTableUpdateStore } from "@/lib/stores";
+import type { TableUpdateRequest } from "@/lib/stores/table-update-store";
+import type { TableUpdatePlan } from "@/lib/table-update";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  Button,
+} from "@wystack/ui-react";
+import { useState } from "react";
+
+/**
+ * What a file would change in tables that exist, and the person's answer.
+ * Rendered once at the root. An alert dialog, so a click outside never answers.
+ */
+export function TableUpdateDialog() {
+  const { request, answer } = useTableUpdateStore();
+  if (!request) return null;
+  return (
+    <AlertDialog open onOpenChange={(open) => !open && answer(null)}>
+      <AlertDialogContent className="flex max-h-[85vh] max-w-[calc(100%-2rem)] flex-col rounded-[var(--surface-radius)] border-0 shadow-[var(--shadow-lg)] sm:max-w-xl sm:rounded-[var(--surface-radius)]">
+        <UpdateForm request={request} />
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+function titleOf({ fileName, plans, canAddAsNew }: TableUpdateRequest) {
+  const name = plans[0]!.table.name;
+  if (canAddAsNew) return `Is ${fileName} a newer version of ${name}?`;
+  return plans.length === 1
+    ? `Update ${name} with ${fileName}?`
+    : `Update ${plans.length} tables with ${fileName}?`;
+}
+
+function UpdateForm({ request }: { request: TableUpdateRequest }) {
+  const { plans, canAddAsNew } = request;
+  const answer = useTableUpdateStore((state) => state.answer);
+  const [choices, setChoices] = useState<Record<string, boolean>>({});
+  const readable = plans.flatMap((plan) => plan.readable);
+  const isKept = ({ field, warning }: TableUpdatePlan["readable"][number]) =>
+    choices[field.id] ?? warning === undefined;
+
+  return (
+    <>
+      <AlertDialogHeader>
+        <AlertDialogTitle>{titleOf(request)}</AlertDialogTitle>
+        <AlertDialogDescription>
+          {canAddAsNew && "It has the same columns. "}
+          The file&apos;s rows replace the current ones, and dashboards show the
+          new data.
+        </AlertDialogDescription>
+      </AlertDialogHeader>
+      <div className="min-h-0 space-y-4 overflow-y-auto text-sm">
+        {plans.map((plan) => (
+          <Changes
+            key={plan.table.id}
+            plan={plan}
+            showName={plans.length > 1}
+          />
+        ))}
+        {readable.length > 0 && (
+          <section aria-labelledby="table-update-access">
+            <h3 id="table-update-access" className="px-2 font-medium">
+              Agents may keep reading
+            </h3>
+            <ul className="mt-1">
+              {readable.map((column) => (
+                <ColumnAccessRow
+                  key={column.field.id}
+                  field={column.field}
+                  values={column.values}
+                  warning={column.warning}
+                  allowed={isKept(column)}
+                  onAllowedChange={(allowed) =>
+                    setChoices((current) => ({
+                      ...current,
+                      [column.field.id]: allowed,
+                    }))
+                  }
+                />
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
+      <AlertDialogFooter className="gap-2 sm:space-x-0">
+        <Button label="Cancel" variant="outline" onClick={() => answer(null)} />
+        {canAddAsNew && (
+          <Button
+            label="Add as a new table"
+            variant="outline"
+            onClick={() => answer({ kind: "add" })}
+          />
+        )}
+        <Button
+          label={plans.length === 1 ? "Update table" : "Update tables"}
+          onClick={() =>
+            answer({
+              kind: "update",
+              keepCleared: new Set(
+                readable.filter(isKept).map(({ field }) => field.id),
+              ),
+            })
+          }
+        />
+      </AlertDialogFooter>
+    </>
+  );
+}
+
+function Changes({
+  plan: { table, rowsBefore, rowsAfter, missing, added },
+  showName,
+}: {
+  plan: TableUpdatePlan;
+  showName: boolean;
+}) {
+  return (
+    <section className="space-y-1 rounded-[var(--inner-radius)] bg-neutral-bg-subtle px-3 py-2">
+      {showName && <h3 className="font-medium">{table.name}</h3>}
+      <p className="tabular-nums">
+        {rowsBefore !== undefined &&
+          `${rowsBefore.toLocaleString()} rows now, `}
+        {rowsAfter.toLocaleString()} in the file
+      </p>
+      {missing.length > 0 && (
+        <p className="flex items-baseline gap-1.5">
+          <span
+            aria-hidden
+            className="size-1.5 shrink-0 rounded-full bg-palette-danger"
+          />
+          <span>
+            Not in the file: {missing.join(", ")}. Charts that use{" "}
+            {missing.length === 1 ? "it" : "them"} will stop working.
+          </span>
+        </p>
+      )}
+      {added.length > 0 && (
+        <p>
+          New: {added.join(", ")}. Agents can&apos;t read{" "}
+          {added.length === 1 ? "it" : "them"} until you allow it.
+        </p>
+      )}
+    </section>
+  );
+}

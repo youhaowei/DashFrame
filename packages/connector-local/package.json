@@ -20,7 +20,8 @@
     "@dashframe/csv": "workspace:*",
     "@dashframe/json": "workspace:*",
     "read-excel-file": "9.3.32",
-    "@dashframe/engine": "workspace:*"
+    "@dashframe/engine": "workspace:*",
+    "@dashframe/engine-browser": "workspace:*"
   },
   "devDependencies": {
     "typescript": "^5.6.0",

@@ -129,6 +129,14 @@ export function SourceConfigPane({
             <Setting label="Added">{formatTime(table.createdAt)}</Setting>
           )}
 
+          {isFile &&
+            table?.lastFetchedAt !== undefined &&
+            formatTime(table.lastFetchedAt) !== formatTime(table.createdAt) && (
+              <Setting label="Updated">
+                {formatTime(table.lastFetchedAt)}
+              </Setting>
+            )}
+
           {!isFile && table && (
             <Setting label="Refresh">
               {refreshedAt

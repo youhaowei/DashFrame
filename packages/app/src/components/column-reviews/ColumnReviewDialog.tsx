@@ -8,7 +8,6 @@ import {
 import { api } from "@dashframe/convex-backend/api";
 import type { WaitingColumnReview } from "@dashframe/convex-backend/column-reviews";
 import { buildSensitivityUpdate } from "@dashframe/types";
-import { WorkbenchCheckbox } from "@dashframe/ui";
 import {
   Button,
   Dialog,
@@ -21,13 +20,21 @@ import {
 import { useMutation } from "convex/react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { ColumnAccessRow } from "./ColumnAccessRow";
 import {
   useColumnReviewDialog,
   useWaitingColumnReviews,
 } from "./column-reviews";
 
 const SAMPLED_ROWS = 50;
-const SHOWN_VALUES = 3;
+
+function reviewWarning(likelySensitive: string[], unsampled: boolean) {
+  if (likelySensitive.length > 0)
+    return `Likely sensitive. ${likelySensitive[0]}.`;
+  return unsampled
+    ? "No values to check. Allow it only if you know what it holds."
+    : undefined;
+}
 
 /**
  * Where a person answers agents that asked to read unclassified columns.
@@ -169,53 +176,17 @@ function ReviewForm({
         <ul>
           {columns.map(
             ({ field, values, likelySensitive, unsampled, allowed }) => (
-              <li key={field.id}>
-                <label className="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 rounded-md px-2 py-1.5 text-sm transition-colors duration-150 hover:bg-neutral-bg-subtle motion-reduce:transition-none">
-                  <WorkbenchCheckbox
-                    className="mt-0.5"
-                    checked={allowed}
-                    disabled={saving}
-                    aria-label={`Let agents read ${field.name}`}
-                    onCheckedChange={(checked) =>
-                      setChoices((current) => ({
-                        ...current,
-                        [field.id]: checked === true,
-                      }))
-                    }
-                  />
-                  <span className="min-w-0">
-                    <span className="flex items-baseline gap-2">
-                      <span className="truncate font-medium" title={field.name}>
-                        {field.name}
-                      </span>
-                      <span className="shrink-0 text-xs text-neutral-fg-subtle">
-                        {field.type}
-                      </span>
-                      <span className="min-w-0 flex-1 truncate text-right text-xs text-neutral-fg-subtle">
-                        {values.slice(0, SHOWN_VALUES).join(", ")}
-                      </span>
-                    </span>
-                    {(likelySensitive.length > 0 || unsampled) && (
-                      <span className="flex items-center gap-1.5 text-xs text-neutral-fg-subtle">
-                        <span
-                          aria-hidden
-                          className="size-1.5 shrink-0 rounded-full bg-palette-warning"
-                        />
-                        {likelySensitive.length > 0 ? (
-                          <span>
-                            <span className="font-medium text-neutral-fg">
-                              Likely sensitive.
-                            </span>{" "}
-                            {likelySensitive[0]}.
-                          </span>
-                        ) : (
-                          "No values to check. Allow it only if you know what it holds."
-                        )}
-                      </span>
-                    )}
-                  </span>
-                </label>
-              </li>
+              <ColumnAccessRow
+                key={field.id}
+                field={field}
+                values={values}
+                allowed={allowed}
+                disabled={saving}
+                onAllowedChange={(checked) =>
+                  setChoices((current) => ({ ...current, [field.id]: checked }))
+                }
+                warning={reviewWarning(likelySensitive, unsampled)}
+              />
             ),
           )}
         </ul>

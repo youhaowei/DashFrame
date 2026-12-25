@@ -11,7 +11,10 @@ function withStoredMarker(field: Field, storedField: Field): Field {
   };
 }
 
-/** The replacement's data changed, so a decision made on the old data is reset. */
+/**
+ * The replacement's data changed, so letting agents read the old data does not
+ * cover the new data, unless a person looking at the new data kept it.
+ */
 function withUnclassifiedMarker(field: Field): Field {
   return {
     ...field,
@@ -21,10 +24,16 @@ function withUnclassifiedMarker(field: Field): Field {
   };
 }
 
-/** Keep identities only when a source column has one match on both sides. */
+/**
+ * Keep identities only when a source column has one match on both sides.
+ *
+ * `keepCleared` holds the ids of existing fields a person chose to keep `Safe`
+ * while looking at the replacement's columns. Every other `Safe` mark is reset.
+ */
 export function mergeReplacementFields(
   fields: Field[],
   existingFields: Field[] = [],
+  keepCleared: ReadonlySet<string> = new Set(),
 ): Field[] {
   const existingFieldsByColumnName = new Map<string, Field[]>();
   const newFieldCountsByColumnName = new Map<string, number>();
@@ -65,7 +74,9 @@ export function mergeReplacementFields(
     if (existingField.sensitivity === "sensitive")
       return withStoredMarker(merged, existingField);
     if (existingField.sensitivity === "cleared")
-      return withUnclassifiedMarker(merged);
+      return keepCleared.has(existingField.id)
+        ? withStoredMarker(merged, existingField)
+        : withUnclassifiedMarker(merged);
     return merged;
   });
 }
@@ -79,7 +90,8 @@ export function mergeReplacementFields(
  * stored `sensitive` marker is carried over, and a `sensitive` marker the
  * snapshot supplied is replaced by the stored decision when the stored field
  * has since dropped it (a concurrent `cleared` still resets to `unclassified`,
- * as the merge does). Fields without a stored id, such as a connector
+ * as the merge does). A `cleared` marker counts only while the stored field
+ * still has it, so a replacement can never clear a column. Fields without a stored id, such as a connector
  * snapshot's freshly identified and reviewed fields, are returned unchanged.
  */
 export function reconcileReplacementSensitivity(
@@ -93,6 +105,11 @@ export function reconcileReplacementSensitivity(
     const storedField = storedFieldsById.get(field.id);
     if (!storedField) return field;
     if (storedField.sensitivity === "sensitive")
+      return withStoredMarker(field, storedField);
+    if (
+      field.sensitivity === "cleared" &&
+      storedField.sensitivity !== "cleared"
+    )
       return withStoredMarker(field, storedField);
     if (field.sensitivity !== "sensitive") return field;
     return storedField.sensitivity === "cleared"

@@ -17,6 +17,7 @@ import {
   makeData,
   makeVector,
   Table,
+  tableFromIPC,
   tableToIPC,
   TimestampMillisecond,
   Utf8,
@@ -167,5 +168,30 @@ export function createArrowIPCBufferFromRows(
       ...column,
       values: rows.map((row) => row[column.name]),
     })),
+  );
+}
+
+/** Rows read from the start of a table, and again spread over the rest. */
+const HEAD_ROWS = 500;
+const SPREAD_ROWS = 5_000;
+
+/** Each column's distinct values among a bounded number of its rows. */
+export function sampleArrowColumns(ipc: Uint8Array): Record<string, unknown[]> {
+  const table = tableFromIPC(ipc);
+  const step = Math.max(1, Math.ceil(table.numRows / SPREAD_ROWS));
+  return Object.fromEntries(
+    table.schema.fields.map((field, index) => {
+      const column = table.getChildAt(index);
+      const values = new Set<unknown>();
+      for (
+        let row = 0;
+        column && row < table.numRows;
+        row += row < HEAD_ROWS ? 1 : step
+      ) {
+        const value: unknown = column.get(row);
+        if (value !== null && value !== undefined) values.add(value);
+      }
+      return [field.name, [...values]];
+    }),
   );
 }

@@ -549,6 +549,7 @@
       "dependencies": {
         "@dashframe/csv": "workspace:*",
         "@dashframe/engine": "workspace:*",
+        "@dashframe/engine-browser": "workspace:*",
         "@dashframe/json": "workspace:*",
         "read-excel-file": "9.3.32",
       },

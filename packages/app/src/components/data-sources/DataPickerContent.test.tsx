@@ -11,7 +11,7 @@ import {
   type FormField,
   type ValidationResult,
 } from "@dashframe/engine";
-import type { DataSource, DataTable, UUID } from "@dashframe/types";
+import type { DataSource, DataTable, Field, UUID } from "@dashframe/types";
 import {
   act,
   fireEvent,
@@ -29,7 +29,7 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { useConfirmDialogStore } from "@/lib/stores";
+import { useTableUpdateStore } from "@/lib/stores";
 import type { AddConnectionPanelProps } from "./AddConnectionPanel";
 
 const {
@@ -142,7 +142,7 @@ vi.mock("@wystack/ui-react/icons", async (importOriginal) => {
   return { ...actual, ArrowLeftIcon: () => null };
 });
 
-import { ConfirmDialog } from "../confirm-dialog";
+import { TableUpdateDialog } from "./TableUpdateDialog";
 import { AddDataSourceModal } from "./AddDataSourceModal";
 import { DataPickerContent } from "./DataPickerContent";
 import { importRemoteResource } from "./RemoteResourceImport";
@@ -155,6 +155,8 @@ const REMOTE_TABLE_ID = "remote-table-id" as UUID;
 const NEW_TABLE_ID = "new-table-id" as UUID;
 const PARSE_RESULT = {
   arrowBuffer: new Uint8Array(8),
+  fields: [] as FileParseResult["fields"],
+  rowCount: 1,
 } as FileParseResult;
 
 /** The host creates the connector's data source and returns its id. */
@@ -238,8 +240,7 @@ class TestFileConnector extends FileSourceConnector {
   }
 
   async parse(_file: File, _tableId: UUID): Promise<FileParseResult> {
-    mockParse(_file, _tableId);
-    return PARSE_RESULT;
+    return mockParse(_file, _tableId) ?? PARSE_RESULT;
   }
 }
 
@@ -264,6 +265,21 @@ function makeTable(id: UUID, dataSourceId: UUID, name: string): DataTable {
     fields: [],
     metrics: [],
     createdAt: 0,
+  };
+}
+
+function makeField(
+  name: string,
+  tableId: UUID,
+  sensitivity?: Field["sensitivity"],
+): Field {
+  return {
+    id: `field-${tableId}`,
+    tableId,
+    name,
+    columnName: name,
+    type: "number",
+    sensitivity,
   };
 }
 
@@ -294,14 +310,14 @@ describe("DataPickerContent file replacement", () => {
       dataTableId: NEW_TABLE_ID,
     });
     mockListResources.mockResolvedValue([]);
-    useConfirmDialogStore.setState({ isOpen: false, config: null });
+    useTableUpdateStore.getState().answer(null);
     vi.stubGlobal("crypto", { randomUUID: vi.fn(() => NEW_TABLE_ID) });
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
     act(() => {
-      useConfirmDialogStore.setState({ isOpen: false, config: null });
+      useTableUpdateStore.getState().answer(null);
     });
   });
 
@@ -414,7 +430,7 @@ describe("DataPickerContent file replacement", () => {
     await waitFor(() => {
       expect(mockParse).toHaveBeenCalledWith(expect.any(File), NEW_TABLE_ID);
     });
-    expect(useConfirmDialogStore.getState().config).toBeNull();
+    expect(useTableUpdateStore.getState().request).toBeNull();
     expect(mockHandleFileConnectorResult).toHaveBeenCalledWith(
       "sales.csv",
       PARSE_RESULT,
@@ -529,7 +545,7 @@ describe("DataPickerContent file replacement", () => {
     await waitFor(() => {
       expect(mockParse).toHaveBeenCalledWith(expect.any(File), NEW_TABLE_ID);
     });
-    expect(useConfirmDialogStore.getState().config).toBeNull();
+    expect(useTableUpdateStore.getState().request).toBeNull();
     expect(mockHandleFileConnectorResult).toHaveBeenCalledWith(
       "sales.csv",
       PARSE_RESULT,
@@ -561,39 +577,101 @@ describe("DataPickerContent file replacement", () => {
     expect(mockHandleFileConnectorResult).not.toHaveBeenCalled();
   });
 
-  it("confirms the named file-backed target before replacing it", async () => {
+  it("asks before updating a table of the same name and keeps the chosen columns", async () => {
+    const amount = makeField("amount", FILE_TABLE_ID, "cleared");
     queryData.dataSources = [
       makeSource(FILE_SOURCE_ID, "Quarterly CSV uploads", "local"),
     ];
-    queryData.dataTables = [makeTable(FILE_TABLE_ID, FILE_SOURCE_ID, "sales")];
+    queryData.dataTables = [
+      {
+        ...makeTable(FILE_TABLE_ID, FILE_SOURCE_ID, "sales"),
+        fields: [amount],
+      },
+    ];
+    mockParse.mockReturnValueOnce({ ...PARSE_RESULT, fields: [amount] });
 
-    render(<DataPickerContent onTableSelect={vi.fn()} />);
+    render(
+      <>
+        <DataPickerModal
+          isOpen
+          onClose={vi.fn()}
+          title="Create Visualization"
+          onTableSelect={vi.fn()}
+        />
+        <TableUpdateDialog />
+      </>,
+    );
     uploadSalesCsv();
 
-    await waitFor(() => {
-      expect(useConfirmDialogStore.getState().config).not.toBeNull();
+    await screen.findByRole("alertdialog", {
+      name: "Update sales with sales.csv?",
     });
-    expect(useConfirmDialogStore.getState().config).toMatchObject({
-      title: 'Replace table "sales" from "Quarterly CSV uploads"?',
-      description:
-        'The existing file-backed table "sales" from "Quarterly CSV uploads" will be overwritten by "sales.csv". Renamed or removed columns can break Insights that reference them.',
-      confirmLabel: "Replace table",
-      cancelLabel: "Cancel upload",
-    });
-    expect(mockParse).not.toHaveBeenCalled();
+    expect(mockHandleFileConnectorResult).not.toHaveBeenCalled();
 
-    act(() => {
-      useConfirmDialogStore.getState().handleConfirm();
-    });
+    // Real pointer events, through the picker the dialog is stacked on.
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Update table" }));
 
     await waitFor(() => {
-      expect(mockParse).toHaveBeenCalledWith(expect.any(File), FILE_TABLE_ID);
+      expect(mockHandleFileConnectorResult).toHaveBeenCalledWith(
+        "sales.csv",
+        { ...PARSE_RESULT, fields: [amount] },
+        {
+          overrideTableId: FILE_TABLE_ID,
+          tableName: "sales",
+          keepCleared: new Set([amount.id]),
+        },
+      );
     });
-    expect(mockHandleFileConnectorResult).toHaveBeenCalledWith(
-      "sales.csv",
-      PARSE_RESULT,
-      { overrideTableId: FILE_TABLE_ID, tableName: "sales" },
+  });
+
+  it("offers a table with the same columns to a file with another name", async () => {
+    const stored = makeField("amount", FILE_TABLE_ID, "cleared");
+    const read = makeField("amount", NEW_TABLE_ID);
+    queryData.dataSources = [
+      makeSource(FILE_SOURCE_ID, "Quarterly CSV uploads", "local"),
+    ];
+    queryData.dataTables = [
+      {
+        ...makeTable(FILE_TABLE_ID, FILE_SOURCE_ID, "sales"),
+        fields: [stored],
+      },
+    ];
+    mockParse.mockReturnValueOnce({ ...PARSE_RESULT, fields: [read] });
+    render(
+      <>
+        <DataPickerContent onTableSelect={vi.fn()} />
+        <TableUpdateDialog />
+      </>,
     );
+
+    uploadFile("sales-july.csv");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Update table" }),
+    );
+    await waitFor(() => {
+      expect(mockHandleFileConnectorResult).toHaveBeenLastCalledWith(
+        "sales-july.csv",
+        { ...PARSE_RESULT, fields: [{ ...read, tableId: FILE_TABLE_ID }] },
+        expect.objectContaining({
+          overrideTableId: FILE_TABLE_ID,
+          tableName: "sales",
+        }),
+      );
+    });
+
+    mockParse.mockReturnValueOnce({ ...PARSE_RESULT, fields: [read] });
+    uploadFile("sales-july.csv");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add as a new table" }),
+    );
+    await waitFor(() => {
+      expect(mockHandleFileConnectorResult).toHaveBeenLastCalledWith(
+        "sales-july.csv",
+        { ...PARSE_RESULT, fields: [read] },
+        { overrideTableId: NEW_TABLE_ID, tableName: "sales-july" },
+      );
+    });
   });
 
   it("stores no sheet of a workbook when one is too large for the host", async () => {
@@ -619,7 +697,7 @@ describe("DataPickerContent file replacement", () => {
     expect(mockHandleFileConnectorResult).not.toHaveBeenCalled();
   });
 
-  it("returns before parsing when replacement is cancelled", async () => {
+  it("stores nothing when the update is cancelled", async () => {
     queryData.dataSources = [
       makeSource(FILE_SOURCE_ID, "Quarterly CSV uploads", "local"),
     ];
@@ -627,129 +705,14 @@ describe("DataPickerContent file replacement", () => {
 
     render(<DataPickerContent onTableSelect={vi.fn()} />);
     uploadSalesCsv();
-
     await waitFor(() => {
-      expect(useConfirmDialogStore.getState().config).not.toBeNull();
+      expect(useTableUpdateStore.getState().request).not.toBeNull();
     });
-    act(() => {
-      useConfirmDialogStore.getState().handleCancel();
+    await act(async () => {
+      useTableUpdateStore.getState().answer(null);
     });
 
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(mockParse).not.toHaveBeenCalled();
     expect(mockHandleFileConnectorResult).not.toHaveBeenCalled();
-  });
-
-  it("offers to replace a file-backed table when the same JSON file is uploaded twice", async () => {
-    queryData.dataSources = [
-      makeSource(FILE_SOURCE_ID, "Quarterly JSON uploads", "local"),
-    ];
-
-    const { rerender } = render(<DataPickerContent onTableSelect={vi.fn()} />);
-    uploadFile("orders.json");
-
-    await waitFor(() => {
-      expect(mockParse).toHaveBeenCalledWith(expect.any(File), NEW_TABLE_ID);
-    });
-    queryData.dataTables = [makeTable(NEW_TABLE_ID, FILE_SOURCE_ID, "orders")];
-    rerender(<DataPickerContent onTableSelect={vi.fn()} />);
-    uploadFile("orders.json");
-
-    await waitFor(() => {
-      expect(useConfirmDialogStore.getState().config).toMatchObject({
-        title: 'Replace table "orders" from "Quarterly JSON uploads"?',
-      });
-    });
-    expect(mockParse).toHaveBeenCalledTimes(1);
-  });
-
-  it("renders the real destructive confirm dialog and replaces through its button", async () => {
-    queryData.dataSources = [
-      makeSource(FILE_SOURCE_ID, "Quarterly CSV uploads", "local"),
-    ];
-    queryData.dataTables = [makeTable(FILE_TABLE_ID, FILE_SOURCE_ID, "sales")];
-
-    render(
-      <>
-        <DataPickerContent onTableSelect={vi.fn()} />
-        <ConfirmDialog />
-      </>,
-    );
-    await act(async () => {
-      handleFileSelect?.(fileConnector, new File(["amount\n10"], "sales.csv"));
-      await Promise.resolve();
-    });
-
-    const dialog = await screen.findByRole("alertdialog");
-    expect(dialog.textContent).toContain(
-      'Replace table "sales" from "Quarterly CSV uploads"?',
-    );
-    expect(dialog.textContent).toContain(
-      "Renamed or removed columns can break Insights that reference them.",
-    );
-
-    const confirmButton = screen.getByRole("button", {
-      name: "Replace table",
-    });
-    expect(confirmButton.className).toContain("bg-palette-danger");
-    await act(async () => {
-      fireEvent.click(confirmButton);
-    });
-
-    await waitFor(() => {
-      expect(mockParse).toHaveBeenCalledWith(expect.any(File), FILE_TABLE_ID);
-    });
-    expect(mockHandleFileConnectorResult).toHaveBeenCalledWith(
-      "sales.csv",
-      PARSE_RESULT,
-      { overrideTableId: FILE_TABLE_ID, tableName: "sales" },
-    );
-  });
-
-  it("replaces through the nested confirm dialog in the real picker modal", async () => {
-    queryData.dataSources = [
-      makeSource(FILE_SOURCE_ID, "Quarterly CSV uploads", "local"),
-    ];
-    queryData.dataTables = [makeTable(FILE_TABLE_ID, FILE_SOURCE_ID, "sales")];
-
-    render(
-      <>
-        <DataPickerModal
-          isOpen
-          onClose={vi.fn()}
-          title="Create Visualization"
-          onTableSelect={vi.fn()}
-        />
-        <ConfirmDialog />
-      </>,
-    );
-    uploadSalesCsv();
-
-    const confirmDialog = await screen.findByRole("alertdialog", {
-      name: 'Replace table "sales" from "Quarterly CSV uploads"?',
-    });
-    // The picker modal stays mounted beneath the confirm.
-    expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(1);
-    expect(confirmDialog.textContent).toContain(
-      "Renamed or removed columns can break Insights that reference them.",
-    );
-
-    // userEvent (not fireEvent) so this exercises real pointer-events
-    // through the nested dialog stack, not just a synthetic click
-    // dispatched straight at the button node.
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Replace table" }));
-
-    await waitFor(() => {
-      expect(mockParse).toHaveBeenCalledWith(expect.any(File), FILE_TABLE_ID);
-    });
-    expect(mockHandleFileConnectorResult).toHaveBeenCalledWith(
-      "sales.csv",
-      PARSE_RESULT,
-      { overrideTableId: FILE_TABLE_ID, tableName: "sales" },
-    );
   });
 
   describe("AddDataSourceModal", () => {
