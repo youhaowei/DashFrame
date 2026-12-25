@@ -205,6 +205,19 @@ describe("query", () => {
       "$/data/items",
     ],
     [
+      "a link relative to the current page, whose last page omits the list",
+      {
+        [ENDPOINT]: {
+          json: { next: "./orders?p=2", results: [{ id: 1 }] },
+        },
+        [`${ENDPOINT}?p=2`]: {
+          json: { next: "../v1/orders?p=3", results: [{ id: 2 }] },
+        },
+        [`${ENDPOINT}?p=3`]: { json: { next: null } },
+      },
+      "$/results",
+    ],
+    [
       "links back to where the first address redirected",
       {
         [ENDPOINT]: { status: 302, location: "?p=1" },
@@ -224,6 +237,15 @@ describe("query", () => {
     expect(rows.map((row) => row.id)).toEqual([1, 2]);
     expect(asked).toEqual(Object.keys(answers));
   });
+
+  it.each([[{ "a.b": 1, a: { b: 2 } }], [{ a: { b: 2 }, "a.b": 1 }]])(
+    "refuses two values for one column: %j",
+    async (record) => {
+      await expect(read({ [ENDPOINT]: { json: [record] } })).rejects.toThrow(
+        "REST_COLUMN_CLASH",
+      );
+    },
+  );
 
   it("does not mistake a cursor for an address", async () => {
     const { asked } = await read(
@@ -303,6 +325,18 @@ describe("refresh against saved columns", () => {
     });
     expect(rows).toEqual([]);
     expect(columns.map(([name]) => name)).toEqual(["id", "note", "n"]);
+  });
+
+  it("does not take a missing list for an empty one", async () => {
+    const { result } = await read(
+      { [ENDPOINT]: { json: { results: [{ id: 1 }] } } },
+      "$/results",
+    );
+    await expect(
+      read({ [ENDPOINT]: { json: { message: "try later" } } }, "$/results", {
+        fields: result.fields,
+      }),
+    ).rejects.toThrow("REST_NO_RECORDS");
   });
 
   it.each([

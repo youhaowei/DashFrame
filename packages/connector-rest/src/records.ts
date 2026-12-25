@@ -87,35 +87,49 @@ export function findRecordLists(
   return found.slice(0, MAX_LISTS);
 }
 
-/** The list a page holds at `path`. A page may omit it once it has run out. */
+/**
+ * The list a page holds at `path`. Later pages may omit it once it has run out.
+ * On the first page that means the response changed, not that it is empty.
+ */
 export function recordsAt(
   data: unknown,
   path: readonly string[],
+  mayOmit: boolean,
 ): JsonObject[] {
-  const list = valueAt(data, path) ?? [];
+  const found = valueAt(data, path);
+  if (found === undefined && !mayOmit) throw restFailure("REST_NO_RECORDS");
+  const list = found ?? [];
   if (!Array.isArray(list) || !list.every(isObject))
     throw restFailure("REST_NO_RECORDS");
   return list;
 }
 
 /**
- * One row per record. Nested objects become `address.city` columns. Arrays stay
+ * A record's values under their column names. Nested objects become `address.city` columns. Arrays stay
  * whole as JSON text: a column per element would make the columns depend on the
  * longest array of the day, and a refresh would then no longer match.
  */
-export function flattenRecord(record: JsonObject): Map<string, Primitive> {
-  const row = new Map<string, Primitive>();
+export function flattenRecord(record: JsonObject): [string, Primitive][] {
+  const values: [string, Primitive][] = [];
   const visit = (value: JsonObject, prefix: string) => {
     for (const [key, child] of Object.entries(value)) {
       const name = prefix + key;
       // Arrow silently drops the other columns when one has this name.
       if (name === "__proto__") continue;
-      if (Array.isArray(child)) row.set(name, JSON.stringify(child));
+      if (Array.isArray(child)) values.push([name, JSON.stringify(child)]);
       else if (isObject(child)) visit(child, `${name}.`);
-      else row.set(name, child as Primitive);
+      else values.push([name, child as Primitive]);
     }
   };
   visit(record, "");
+  return values;
+}
+
+function toRow(record: JsonObject): Map<string, Primitive> {
+  const values = flattenRecord(record);
+  const row = new Map(values);
+  // `{ "a.b": 1, a: { b: 2 } }` would otherwise lose one of its values.
+  if (row.size !== values.length) throw restFailure("REST_COLUMN_CLASH");
   return row;
 }
 
@@ -169,7 +183,7 @@ export function toTable(
   records: readonly JsonObject[],
   saved?: RecordTable["columns"],
 ): RecordTable {
-  const flat = records.map(flattenRecord);
+  const flat = records.map(toRow);
   const found = inferColumns(flat);
   const columns =
     saved ??

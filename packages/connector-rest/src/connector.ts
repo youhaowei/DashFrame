@@ -119,7 +119,7 @@ function parseJson(body: Uint8Array): unknown {
 
 /** Names the columns, so a person can tell the lists apart before importing. */
 function describeColumns(record: Record<string, unknown>): string {
-  const names = [...flattenRecord(record).keys()];
+  const names = [...new Set(flattenRecord(record).map(([name]) => name))];
   const rest = names.length - LISTED_COLUMNS;
   return (
     names.slice(0, LISTED_COLUMNS).join(", ") +
@@ -240,7 +240,8 @@ export class RestConnector extends RemoteApiConnector {
       // The link back may use the address a redirect led to.
       if (page.url.href !== next.href && visited.has(page.url.href)) break;
       visited.add(page.url.href);
-      for (const record of recordsAt(page.data, path)) records.push(record);
+      for (const record of recordsAt(page.data, path, pages > 1))
+        records.push(record);
       if (options.maxRows !== undefined && records.length > options.maxRows)
         throw restFailure("REST_TOO_LARGE");
       next = nextPage(page.response, page.data, path, page.url);

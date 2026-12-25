@@ -12,6 +12,8 @@ export const REST_FAILURES = {
   REST_ERROR_RESPONSE: "This address answered with an error instead of data.",
   REST_NOT_JSON: "This address didn't return JSON.",
   REST_NO_RECORDS: "No list of records was found at this address.",
+  REST_COLUMN_CLASH:
+    "Two values in one record would share a column name, so this list can't be loaded.",
   REST_TOO_LARGE:
     "This address returns more data than DashFrame can load. Try one that returns less.",
 } as const;

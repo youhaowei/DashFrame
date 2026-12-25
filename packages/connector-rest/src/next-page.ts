@@ -55,7 +55,10 @@ function bodyNext(data: unknown, path: readonly string[]): string | undefined {
     for (const candidate of NEXT_PATHS) {
       const value = valueAt(data, [...parent, ...candidate]);
       // Anything else, such as a bare cursor, is not an address.
-      if (typeof value === "string" && /^(?:https?:\/\/|[/?])/i.test(value))
+      if (
+        typeof value === "string" &&
+        /^(?:https?:\/\/|\.{0,2}\/|\?)/i.test(value)
+      )
         return value;
     }
   }
