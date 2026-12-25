@@ -10,6 +10,7 @@ import { getConnectorCatalog } from "./connector-catalog";
 import { frameDensitySchema, measureFrameDensity } from "./chart-density";
 import { audienceSchema, isAgentRead, runForAgent } from "./agent-access";
 import { requestColumnReview } from "./column-review";
+import { countTableColumns, profileDataFrame } from "./column-profile";
 import { queryDataFrame } from "./data-frame-query";
 import { ingestLocalDataFrame } from "./local-ingest";
 import {
@@ -120,6 +121,14 @@ export const hostOperations = {
       .strict(),
     requestColumnReview,
   ),
+  profileDataFrame: operation(
+    z.object({ dataFrameId: z.string().uuid() }).strict(),
+    profileDataFrame,
+  ),
+  countTableColumns: operation(
+    z.object({ dataTableId: z.string().uuid() }).strict(),
+    countTableColumns,
+  ),
   removeDataFrameEntry: operation(id, removeDataFrameEntry),
   clearTableCachedData: operation(
     z
@@ -169,6 +178,7 @@ export const hostOperations = {
   prepareRemoteDataTable: operation(id, connectors.prepareRemoteDataTable),
   listNotionDatabases: operation(sourceId, connectors.listNotionDatabases),
   listPostgresTables: operation(sourceId, connectors.listPostgresTables),
+  listBigQueryTables: operation(sourceId, connectors.listBigQueryTables),
   listGa4Properties: operation(sourceId, connectors.listGa4Properties),
   getAccessCapabilities: operation(empty, access.getAccessCapabilities),
   getAccessConnectionInfo: operation(empty, access.getAccessConnectionInfo),

@@ -34,11 +34,21 @@ export {
   type ChartDensityInput,
 } from "./chart-density";
 
+export { profileColumns, type ColumnProfileInput } from "./column-profile";
+
 export {
   buildChartPresentation,
   canGroupDates,
   pivotColor,
 } from "./chart-presentation";
+
+export {
+  buildChartQuery,
+  buildThinnedChartQuery,
+  chartExpression,
+  type ChartChannel,
+  type ChartQueryInput,
+} from "./chart-query";
 
 export { frameTableName } from "./frame-table-name";
 

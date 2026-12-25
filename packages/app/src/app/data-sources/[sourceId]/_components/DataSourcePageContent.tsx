@@ -24,6 +24,7 @@ import {
   useCrampedPane,
   useWorkbenchPanes,
 } from "@/components/workbench/Workbench";
+import { useHostQuery } from "@/data/host";
 import { queryStatus } from "@/data/query-status";
 import { useArtifactList } from "@/data/artifact-lists";
 import { useOpenChartInReport } from "@/hooks/useOpenChartInReport";
@@ -41,9 +42,7 @@ import {
 import { PerfStage, withPerfAsync } from "@/lib/perf";
 import { useConfirmDialogStore } from "@/lib/stores/confirm-dialog-store";
 import { api } from "@dashframe/convex-backend/api";
-import { extractColumnAliasComponents } from "@dashframe/engine";
 import type {
-  ColumnAnalysis,
   DataSource,
   DataTable,
   Field,
@@ -84,7 +83,7 @@ import {
 import { useMutation } from "convex/react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ColumnInspector } from "./ColumnInspector";
+import { ColumnInspector, type ColumnInspectorProps } from "./ColumnInspector";
 import {
   ImportTablesDialog,
   isListableRemoteConnector,
@@ -114,48 +113,6 @@ const SENSITIVITY_TOASTS: Record<FieldSensitivity, string> = {
   cleared: "Column marked as not sensitive",
   unclassified: "Column reset to unclassified",
 };
-
-/**
- * Build a lookup map from field ID → column analysis.
- *
- * Keys use the same synthetic-ID convention as `buildInsightAvailableFields`:
- * - Base / first-join instance (j0): canonical UUID  → `"<uuid>"`
- * - Repeat-join j1, j2, …:          instance-qualified → `"<uuid>_j1"`, `"<uuid>_j2"`
- *
- * This prevents a repeat-join's j1 analysis from overwriting j0's in the map,
- * and ensures that `analysisByFieldId.get(field.id)` returns the correct instance
- * for every field shown in the UI.
- *
- * Exported for unit testing.
- */
-export function buildAnalysisByFieldId(
-  columns: ColumnAnalysis[],
-): Map<string, ColumnAnalysis> {
-  const map = new Map<string, ColumnAnalysis>();
-  for (const column of columns) {
-    if (column.fieldId) {
-      // Fast-path: analysis already carries an explicit fieldId.
-      // IMPORTANT: if fieldId is ever populated from a column alias with its
-      // _jN suffix stripped, this path will silently re-introduce the
-      // j1-overwrites-j0 collapse. The only safe source for fieldId here is a
-      // value already instance-qualified (e.g. "<uuid>_j1") — matching the keys
-      // produced by buildInsightAvailableFields.
-      // As of today, analyze.ts does NOT persist fieldId onto ColumnAnalysis, so
-      // this branch is dead. Keep it as-is to not break any future caller that
-      // correctly provides instance-qualified fieldIds.
-      map.set(column.fieldId, column);
-      continue;
-    }
-    const components = extractColumnAliasComponents(column.columnName);
-    if (!components) continue;
-    const fieldId =
-      components.instanceIndex === 0
-        ? components.uuid
-        : `${components.uuid}_j${components.instanceIndex}`;
-    map.set(fieldId, column);
-  }
-  return map;
-}
 
 function CentreMessage({
   title,
@@ -294,13 +251,6 @@ export default function DataSourcePageContent({
   const preview = useDataFrameData(selectedTable?.dataFrameId, {
     limit: PREVIEW_ROW_LIMIT,
   });
-
-  // Cached column analysis keyed by field ID, for the inspector's profile and
-  // data-driven sensitivity signals beyond name heuristics.
-  const analysisByFieldId = useMemo(
-    () => buildAnalysisByFieldId(dataFrameEntry?.analysis?.columns ?? []),
-    [dataFrameEntry],
-  );
 
   const {
     setRoot,
@@ -485,7 +435,7 @@ export default function DataSourcePageContent({
               key={selectedField.id}
               tableId={selectedField.tableId}
               field={selectedField}
-              analysis={analysisByFieldId.get(selectedField.id)}
+              dataFrameId={selectedTable?.dataFrameId}
               sampleValues={sampleColumnValues(
                 preview.data?.rows ?? [],
                 selectedField,
@@ -1159,19 +1109,34 @@ function SourceNameInput({
   );
 }
 
+function profileStatusOf(profile: {
+  isFetching: boolean;
+  isError: boolean;
+}): ColumnInspectorProps["profileStatus"] {
+  if (profile.isFetching) return "loading";
+  return profile.isError ? "error" : "idle";
+}
+
 /** The column inspector, saving its edits to the column's field. */
 function FieldInspectorPane({
   tableId,
   field,
-  analysis,
+  dataFrameId,
   sampleValues,
 }: {
   tableId: UUID;
   field: Field;
-  analysis?: ColumnAnalysis;
+  dataFrameId?: UUID;
   sampleValues: string[];
 }) {
   const commitBatch = useMutation(api.app.commitBatch);
+  // A frame's rows never change, and one request covers every column, so
+  // moving between columns asks nothing more.
+  const profile = useHostQuery("profileDataFrame", {
+    args: { dataFrameId: dataFrameId ?? "" },
+    skip: !dataFrameId,
+    immutable: true,
+  });
   const updateField = async (updates: Partial<Field>) => {
     try {
       await commitBatch({
@@ -1188,7 +1153,11 @@ function FieldInspectorPane({
   return (
     <ColumnInspector
       field={field}
-      analysis={analysis}
+      analysis={profile.data?.columns.find(
+        (column) => column.fieldId === field.id,
+      )}
+      profileStatus={profileStatusOf(profile)}
+      onRetryProfile={profile.refetch}
       sampleValues={sampleValues}
       onRename={async (name) => {
         const saved = await updateField({ name });
