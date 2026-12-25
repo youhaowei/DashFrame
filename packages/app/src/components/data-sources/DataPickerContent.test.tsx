@@ -416,7 +416,7 @@ describe("DataPickerContent file replacement", () => {
     expect(mockHandleFileConnectorResult).toHaveBeenCalledWith(
       "sales.csv",
       PARSE_RESULT,
-      { overrideTableId: NEW_TABLE_ID },
+      { overrideTableId: NEW_TABLE_ID, tableName: "sales" },
     );
   });
 
@@ -531,7 +531,7 @@ describe("DataPickerContent file replacement", () => {
     expect(mockHandleFileConnectorResult).toHaveBeenCalledWith(
       "sales.csv",
       PARSE_RESULT,
-      { overrideTableId: NEW_TABLE_ID },
+      { overrideTableId: NEW_TABLE_ID, tableName: "sales" },
     );
   });
 
@@ -590,8 +590,29 @@ describe("DataPickerContent file replacement", () => {
     expect(mockHandleFileConnectorResult).toHaveBeenCalledWith(
       "sales.csv",
       PARSE_RESULT,
-      { overrideTableId: FILE_TABLE_ID },
+      { overrideTableId: FILE_TABLE_ID, tableName: "sales" },
     );
+  });
+
+  it("stores no sheet of a workbook when one is too large", async () => {
+    const sheet = (name: string, byteLength: number) => ({
+      name,
+      parse: vi.fn(async () => ({
+        ...PARSE_RESULT,
+        arrowBuffer: { byteLength } as Uint8Array,
+      })),
+    });
+    const sheets = [sheet("Q1 - Orders", 10), sheet("Q1 - Log", 101 << 20)];
+    const workbooks = new TestFileConnector();
+    workbooks.openTables = async () => sheets;
+
+    render(<DataPickerContent onTableSelect={vi.fn()} />);
+    await act(async () => {
+      await handleFileSelect?.(workbooks, new File(["x"], "Q1.xlsx"));
+    });
+
+    expect(sheets[1]!.parse).toHaveBeenCalled();
+    expect(mockHandleFileConnectorResult).not.toHaveBeenCalled();
   });
 
   it("returns before parsing when replacement is cancelled", async () => {
@@ -679,7 +700,7 @@ describe("DataPickerContent file replacement", () => {
     expect(mockHandleFileConnectorResult).toHaveBeenCalledWith(
       "sales.csv",
       PARSE_RESULT,
-      { overrideTableId: FILE_TABLE_ID },
+      { overrideTableId: FILE_TABLE_ID, tableName: "sales" },
     );
   });
 
@@ -723,7 +744,7 @@ describe("DataPickerContent file replacement", () => {
     expect(mockHandleFileConnectorResult).toHaveBeenCalledWith(
       "sales.csv",
       PARSE_RESULT,
-      { overrideTableId: FILE_TABLE_ID },
+      { overrideTableId: FILE_TABLE_ID, tableName: "sales" },
     );
   });
 
@@ -766,7 +787,7 @@ describe("DataPickerContent file replacement", () => {
       expect(mockHandleFileConnectorResult).toHaveBeenCalledWith(
         "sales.csv",
         PARSE_RESULT,
-        { overrideTableId: NEW_TABLE_ID },
+        { overrideTableId: NEW_TABLE_ID, tableName: "sales" },
       );
       expect(onClose).toHaveBeenCalledOnce();
     });

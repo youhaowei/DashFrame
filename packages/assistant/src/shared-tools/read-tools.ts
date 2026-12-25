@@ -37,10 +37,13 @@ function rowsByFieldName(
 ): Record<string, unknown>[] {
   return rows.map((row) =>
     Object.fromEntries(
-      fields.map((field) => [
-        field.name,
-        row[field.id] ?? row[field.columnName ?? field.name] ?? null,
-      ]),
+      fields.flatMap((field) => {
+        const value = row[field.id] ?? row[field.columnName ?? field.name];
+        // A host that left the column out must not read as an empty cell.
+        return value === undefined && isFieldRestricted(field)
+          ? []
+          : [[field.name, value ?? null]];
+      }),
     ),
   );
 }
@@ -193,7 +196,7 @@ const describeTable: SharedTool = {
   name: "describe_table",
   title: "Describe table",
   description:
-    "Describe one DashFrame table's columns and return up to three sample values per column. Values of columns not marked Safe are replaced by placeholders.",
+    "Describe one DashFrame table's columns and return up to three sample values per column. Values of columns not marked Safe are left out or replaced by placeholders.",
   inputSchema: {
     type: "object",
     properties: {
@@ -277,7 +280,7 @@ const queryData: SharedTool = {
   name: "query_data",
   title: "Query data",
   description:
-    "Read a bounded page from one loaded DashFrame table. Optionally project fields and sort; this cannot run SQL or mutate data. Values of columns not marked Safe are replaced by placeholders, and such a column cannot be sorted by.",
+    "Read a bounded page from one loaded DashFrame table. Optionally project fields and sort; this cannot run SQL or mutate data. Values of columns not marked Safe are left out or replaced by placeholders, and such a column cannot be sorted by.",
   inputSchema: {
     type: "object",
     properties: {

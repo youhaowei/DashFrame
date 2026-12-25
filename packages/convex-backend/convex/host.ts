@@ -1,4 +1,9 @@
 import {
+  columnReviewArgs,
+  columnReviewResult,
+  requestColumnReview as requestReview,
+} from "./columnReviews";
+import {
   ga4Repair,
   legacyGa4Source,
   repairedGa4Table,
@@ -566,6 +571,12 @@ export const getDataSource = internalQuery({
     return row ? (rowValue(row) as unknown as DataSourceRow) : null;
   },
 });
+export const requestColumnReview = internalMutation({
+  args: { ...workspace, ...columnReviewArgs },
+  returns: columnReviewResult,
+  handler: async (ctx, { workspaceId, ...input }) =>
+    requestReview(ctx, workspaceId, input),
+});
 export const getDataTable = internalQuery({
   args: { ...workspace, id: v.string() },
   returns: typed<DataTableRow | null>(v.union(object, v.null())),
@@ -1020,6 +1031,7 @@ export const publishMaterialization = internalMutation({
         analysis: {
           schema: result.schema,
           definitionFingerprint: value.definitionFingerprint,
+          ...(result.lineage ? { lineage: result.lineage } : {}),
           provenance: value.provenance,
           fetchedAt,
           ...(target.kind === "saved" ? { currentInsightResult: true } : {}),
@@ -1470,6 +1482,16 @@ export const clearAllData = internalMutation({
           .withIndex("by_workspaceId_and_draftId", (q) =>
             q.eq("workspaceId", workspaceId),
           )
+          .take(limit),
+      async (rows) => {
+        for (const row of rows) await ctx.db.delete(row._id);
+      },
+    );
+    await step(
+      (limit) =>
+        ctx.db
+          .query("columnReviews")
+          .withIndex("by_workspaceId", (q) => q.eq("workspaceId", workspaceId))
           .take(limit),
       async (rows) => {
         for (const row of rows) await ctx.db.delete(row._id);

@@ -1,15 +1,16 @@
-import { AccessCredentialsDialog } from "@/components/access-credentials/AccessCredentialsDialog";
+import { ConnectAgentDialog } from "@/components/connect-agent/ConnectAgentDialog";
 import {
   importErrorMessage,
   useFileTableImport,
 } from "@/components/data-sources/useFileTableImport";
-import { useAccessCapabilities } from "@/data";
 import {
   getConnectorById,
   useRegistryVersion,
 } from "@/lib/connectors/registry";
 import { matchesFileAccept } from "@/lib/file-accept";
+import { createSampleDashboard } from "@/lib/reports/sample-dashboard";
 import type { FileSourceConnector } from "@dashframe/engine";
+import { LOCAL_FILE_ACCEPT } from "@dashframe/types";
 import { useNavigate } from "@tanstack/react-router";
 import { Button, cn } from "@wystack/ui-react";
 import { AlertCircleIcon, ArrowRightIcon } from "@wystack/ui-react/icons";
@@ -17,7 +18,6 @@ import { type DragEvent, useEffect, useRef, useState } from "react";
 
 /** The one file-backed connector; its catalog entry says what it accepts. */
 const LOCAL_FILES_CONNECTOR_ID = "local";
-const FILE_ACCEPT = ".csv,.json,text/csv,application/json";
 
 function localFilesConnector(): FileSourceConnector | undefined {
   const connector = getConnectorById(LOCAL_FILES_CONNECTOR_ID);
@@ -37,8 +37,10 @@ export type WelcomeSession = ReturnType<typeof useWelcomeSession>;
  * What the welcome is doing, held by the reports page rather than the welcome
  * itself. A first import creates Local Files before its table is stored, so the
  * project stops being empty mid-import; the page keeps the welcome up while
- * `held`, and the progress and any failure survive that flip. One synchronous
- * lock covers every way off the welcome — a drop, a chosen file, a blank
+ * `held`, and the progress and any failure survive that flip. The sample goes
+ * further: its dashboard is listed, and taken back if its draft fails, before
+ * it settles, so the session must outlive the empty state itself. One synchronous
+ * lock covers every way off the welcome — a file, the sample, a blank
  * dashboard — since a second action can land before the first re-renders.
  */
 export function useWelcomeSession({
@@ -56,6 +58,7 @@ export function useWelcomeSession({
   const activeRef = useRef(true);
   const [importing, setImporting] = useState<string | null>(null);
   const [creatingBlank, setCreatingBlank] = useState(false);
+  const [loadingSample, setLoadingSample] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -68,7 +71,7 @@ export function useWelcomeSession({
   const importOne = async (files: FileList | null | undefined) => {
     if (lockRef.current || isCreating) return;
     if (!files || files.length === 0) {
-      setError("Drop a CSV or JSON file from your computer.");
+      setError("Drop a CSV, Excel or JSON file from your computer.");
       return;
     }
     if (files.length > 1) {
@@ -76,8 +79,10 @@ export function useWelcomeSession({
       return;
     }
     const file = files[0]!;
-    if (!matchesFileAccept(file, FILE_ACCEPT)) {
-      setError(`"${file.name}" isn't a CSV or JSON file.`);
+    if (!matchesFileAccept(file, LOCAL_FILE_ACCEPT)) {
+      setError(
+        `"${file.name}" can't be imported. Use a CSV, TSV, Excel (.xlsx) or JSON file.`,
+      );
       return;
     }
     const connector = localFilesConnector();
@@ -117,15 +122,41 @@ export function useWelcomeSession({
     }
   };
 
+  /** A finished dashboard over made-up orders, with a draft to review. */
+  const openSample = async () => {
+    if (lockRef.current || isCreating) return;
+    const connector = localFilesConnector();
+    if (!connector) {
+      setError("Sample data isn't ready yet. Try again in a moment.");
+      return;
+    }
+    lockRef.current = true;
+    setError(null);
+    setLoadingSample(true);
+    try {
+      const dashboardId = await createSampleDashboard(connector);
+      if (activeRef.current)
+        navigate({ to: `/dashboards/${dashboardId}` } as never);
+    } catch (err) {
+      console.error("[WorkspaceWelcome] sample dashboard failed:", err);
+      setError("Couldn't load the sample data. Try again.");
+    } finally {
+      lockRef.current = false;
+      setLoadingSample(false);
+    }
+  };
+
   const creating = creatingBlank || isCreating;
   return {
     importing,
+    loadingSample,
     creating,
     error,
-    busy: importing !== null || creating,
+    busy: importing !== null || loadingSample || creating,
     /** The welcome's own import is running or its failure is showing. */
-    held: importing !== null || error !== null,
+    held: importing !== null || loadingSample || error !== null,
     importOne,
+    openSample,
     createBlank,
   };
 }
@@ -133,36 +164,35 @@ export function useWelcomeSession({
 /**
  * The reports page of a project with nothing in it: the one place the product
  * introduces itself. Data comes first — a file dropped here becomes a table of
- * Local Files — then the agent connection, then a report with nothing on it.
+ * Local Files, or sample data stands in for one — then the agent connection,
+ * then a report with nothing on it.
  */
 export function WorkspaceWelcome({ session }: { session: WelcomeSession }) {
   const navigate = useNavigate();
   useRegistryVersion();
-  const capabilities = useAccessCapabilities();
   const inputRef = useRef<HTMLInputElement>(null);
   // Entering a child fires dragenter before the parent's dragleave, so a
   // depth count, not a boolean, says whether the pointer is still inside.
   const dragDepth = useRef(0);
   const [dragging, setDragging] = useState(false);
   const [agentOpen, setAgentOpen] = useState(false);
-  const { importing, creating, error, busy, importOne, createBlank } = session;
+  const {
+    importing,
+    loadingSample,
+    creating,
+    error,
+    busy,
+    importOne,
+    openSample,
+    createBlank,
+  } = session;
 
   const endDrag = () => {
     dragDepth.current = 0;
     setDragging(false);
   };
 
-  // Credentials need a host that can store and verify them; when it cannot,
-  // Settings says why and what to change.
-  const setUpAgent = () => {
-    if (capabilities.data?.canManageCredentials) {
-      setAgentOpen(true);
-      return;
-    }
-    navigate({ to: "/settings", hash: "settings-credentials" } as never);
-  };
-
-  let zoneLabel = "Drop a CSV or JSON file";
+  let zoneLabel = "Drop a CSV, Excel or JSON file";
   if (importing) zoneLabel = `Importing ${importing}…`;
   else if (dragging) zoneLabel = "Drop to import";
 
@@ -237,11 +267,23 @@ export function WorkspaceWelcome({ session }: { session: WelcomeSession }) {
               }
             />
           </div>
+          <p className="mt-4 text-[13px] leading-5 text-neutral-fg-subtle">
+            No file at hand?{" "}
+            <Button
+              variant="link"
+              label={
+                loadingSample ? "Loading sample data…" : "Explore sample data"
+              }
+              disabled={busy}
+              onClick={openSample}
+              className="inline-flex h-auto rounded-sm p-0 text-[13px] leading-5 font-normal text-neutral-fg underline decoration-neutral-fg/25 hover:decoration-neutral-fg/60"
+            />
+          </p>
           <input
             ref={inputRef}
             type="file"
-            accept={FILE_ACCEPT}
-            aria-label="Choose a CSV or JSON file to import"
+            accept={LOCAL_FILE_ACCEPT}
+            aria-label="Choose a CSV, Excel or JSON file to import"
             className="sr-only"
             tabIndex={-1}
             disabled={busy}
@@ -284,12 +326,8 @@ export function WorkspaceWelcome({ session }: { session: WelcomeSession }) {
             variant="outline"
             color="secondary"
             label="Set up"
-            // Until the host says what it can do, a click would guess wrong.
-            disabled={capabilities.isLoading}
-            aria-haspopup={
-              capabilities.data?.canManageCredentials ? "dialog" : undefined
-            }
-            onClick={setUpAgent}
+            aria-haspopup="dialog"
+            onClick={() => setAgentOpen(true)}
             className="shrink-0 gap-1.5 border-transparent bg-[var(--access-art-tile)] text-access-art-ink shadow-[0_1px_3px_var(--access-art-shadow),0_0_0_1px_var(--access-art-line)] hover:bg-[var(--access-art-tile)] hover:opacity-90"
           >
             Set up
@@ -309,7 +347,7 @@ export function WorkspaceWelcome({ session }: { session: WelcomeSession }) {
       </div>
 
       {agentOpen && (
-        <AccessCredentialsDialog open={agentOpen} onOpenChange={setAgentOpen} />
+        <ConnectAgentDialog open={agentOpen} onOpenChange={setAgentOpen} />
       )}
     </div>
   );

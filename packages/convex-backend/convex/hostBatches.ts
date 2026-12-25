@@ -175,7 +175,7 @@ export const executeHostBatch = internalMutation({
         : await runHostDraft(ctx, {
             ...input,
             ...(row.draftId ? { draftId: row.draftId } : {}),
-            ...(row.intent ? { intent: row.intent } : {}),
+            ...(row.intent === undefined ? {} : { intent: row.intent }),
           });
     await ctx.db.patch(row._id, { status: "completed", result });
     await enqueueCleanup(

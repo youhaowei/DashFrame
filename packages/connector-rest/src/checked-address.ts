@@ -1,6 +1,6 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
-import { isPrivateHost } from "./private-host.js";
+import { isPrivateHost, PrivateAddressError } from "./private-host.js";
 
 export function parseAllowedHosts(value = ""): ReadonlySet<string> {
   const hosts = new Set<string>();
@@ -26,8 +26,7 @@ function checkAddress(
   allowed: ReadonlySet<string>,
 ) {
   const key = isIP(host) === 6 ? `[${host}]:${port}` : `${host}:${port}`;
-  if (isPrivateHost(host) && !allowed.has(key))
-    throw new Error("REST private host or port is not allowed");
+  if (isPrivateHost(host) && !allowed.has(key)) throw new PrivateAddressError();
 }
 
 // System lookup cannot be cancelled. Stop waiting at the same deadline as
@@ -70,7 +69,7 @@ export async function checkedAddress(
       isPrivateHost(address) &&
       !allowed.has(host + ":" + port)
     )
-      throw new Error("REST private host or port is not allowed");
+      throw new PrivateAddressError();
     checkAddress(address, port, allowed);
   }
   const first = addresses[0];

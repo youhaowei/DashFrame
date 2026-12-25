@@ -406,6 +406,7 @@ describe("MCP route", () => {
       dataFrameId,
       offset: 0,
       limit: 10,
+      audience: "agent",
     });
 
     await expect(
@@ -562,6 +563,7 @@ describe("MCP route", () => {
         "list_drafts",
         "read_draft",
         "revise_draft",
+        "request_column_review",
         "draft_batch",
       ]);
       const renderTool = listed.tools.find(
@@ -1006,10 +1008,14 @@ describe("MCP route", () => {
     );
     await start("stateless", {
       dataHandler: async (name, input) => {
+        // The registry strips the audience before these run.
+        const { audience: _audience, ...args } = input as {
+          audience?: unknown;
+        };
         if (name === "fetchData")
-          return fetchData(hostCtx, input as Parameters<typeof fetchData>[1]);
+          return fetchData(hostCtx, args as Parameters<typeof fetchData>[1]);
         if (name === "runInsight")
-          return runInsight(hostCtx, input as Parameters<typeof runInsight>[1]);
+          return runInsight(hostCtx, args as Parameters<typeof runInsight>[1]);
         return {
           status: "failed",
           code: "FRAME_NOT_FOUND",

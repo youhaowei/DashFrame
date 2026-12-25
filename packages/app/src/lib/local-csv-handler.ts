@@ -74,14 +74,19 @@ export interface LocalCSVResult {
 export async function handleFileConnectorResult(
   fileName: string,
   parseResult: FileParseResult,
-  options?: { overrideTableId?: string },
+  options?: {
+    overrideTableId?: string;
+    /** Names the table when the file name alone does not, as for a sheet. */
+    tableName?: string;
+  },
 ): Promise<LocalCSVResult> {
   const { fields, sourceSchema, arrowBuffer, primaryKey } = parseResult;
 
   // 1. Ensure local data source exists (uses "local" connector type)
   const dataSource = await getOrCreateDataSourceByType("local", "Local Files");
 
-  const tableName = fileName.replace(/\.(csv|xlsx?|json)$/i, "");
+  const tableName =
+    options?.tableName ?? fileName.replace(/\.(csv|tsv|xlsx?|json)$/i, "");
   const dataTableId = options?.overrideTableId ?? crypto.randomUUID();
   const overrideTable = options?.overrideTableId
     ? await getDataTable(options.overrideTableId)

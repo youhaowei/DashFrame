@@ -3,12 +3,22 @@ const provenance = v.object({
   connectorKind: v.string(),
   bindingVersion: v.string(),
 });
+const sourceField = v.object({ tableId: v.string(), fieldId: v.string() });
 const frame = v.object({
   id: v.string(),
   fieldIds: v.array(v.string()),
   rowCount: v.number(),
   schema: v.array(
     v.object({ id: v.string(), name: v.string(), type: v.string() }),
+  ),
+  /** Source fields behind each result column, and behind the choice of rows. */
+  lineage: v.optional(
+    v.object({
+      columns: v.array(
+        v.object({ id: v.string(), sources: v.array(sourceField) }),
+      ),
+      rows: v.array(sourceField),
+    }),
   ),
 });
 /** Only immutable frame metadata crosses into Convex; row bytes stay on the host. */
