@@ -5,6 +5,7 @@ import type {
   DefinitionCompatibility,
   DefinitionQueryOptions,
   FileParseResult,
+  FileTable,
   FormField,
   QueryOptions,
   RemoteDatabase,
@@ -108,6 +109,12 @@ export abstract class FileSourceConnector extends BaseConnector {
    * @throws Error on parse failure
    */
   abstract parse(file: File, tableId: UUID): Promise<FileParseResult>;
+
+  /**
+   * The tables a file holds, for formats that can hold several: a workbook has
+   * one per sheet. Without it a file is one table, read with `parse`.
+   */
+  openTables?(file: File): Promise<FileTable[]>;
 }
 
 /**

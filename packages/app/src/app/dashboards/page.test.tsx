@@ -384,12 +384,10 @@ describe("DashboardsPage – empty state", () => {
     dataSources = [{ id: "source-1", type: "csv" }],
     failing = [],
     pending = [],
-    canManageCredentials = false,
   }: {
     insights?: unknown[];
     visualizations?: unknown[];
     dataSources?: unknown[];
-    canManageCredentials?: boolean;
     /** Query paths that fail independently. */
     failing?: string[];
     /** Query paths still loading. */
@@ -400,8 +398,14 @@ describe("DashboardsPage – empty state", () => {
         return { isError: true, error: new Error(`${ref._path} failed`) };
       }
       if (pending.includes(ref._path)) return { isLoading: true };
-      if (ref._path === "getAccessCapabilities")
-        return { data: { canManageCredentials }, isLoading: false };
+      if (ref._path === "getAccessConnectionInfo")
+        return {
+          data: {
+            endpoint: "http://127.0.0.1:4000/mcp",
+            authentication: "none",
+          },
+          isLoading: false,
+        };
       const data: Record<string, unknown[]> = {
         listDashboards: [],
         listVisualizations: visualizations,
@@ -627,7 +631,7 @@ describe("DashboardsPage – empty state", () => {
       expect(mockStoreFileTable).toHaveBeenCalledWith(
         "sales.csv",
         { fields: [] },
-        { overrideTableId: REPORT_ID },
+        { overrideTableId: REPORT_ID, tableName: "sales" },
       );
     });
 
@@ -638,7 +642,7 @@ describe("DashboardsPage – empty state", () => {
       const cases: [File[], RegExp][] = [
         [
           [new File(["x"], "notes.txt", { type: "text/plain" })],
-          /isn't a CSV or JSON file/,
+          /notes.txt" can't be imported/,
         ],
         [
           [
@@ -647,7 +651,7 @@ describe("DashboardsPage – empty state", () => {
           ],
           /one file at a time/,
         ],
-        [[], /Drop a CSV or JSON file from your computer/],
+        [[], /Drop a CSV, Excel or JSON file from your computer/],
       ];
       for (const [files, message] of cases) {
         drop(...files);
@@ -766,7 +770,7 @@ describe("DashboardsPage – empty state", () => {
       expect(
         (
           screen.getByLabelText(
-            "Choose a CSV or JSON file to import",
+            "Choose a CSV, Excel or JSON file to import",
           ) as HTMLInputElement
         ).disabled,
       ).toBe(true);
@@ -780,28 +784,17 @@ describe("DashboardsPage – empty state", () => {
     });
   });
 
-  it.each([
-    [true, "opens the credentials dialog"],
-    [false, "sends the reader to Settings, which says why"],
-  ])(
-    "connecting an agent when the host can manage credentials=%s %s",
-    async (canManageCredentials) => {
-      const user = userEvent.setup();
-      mockProject({ dataSources: [], canManageCredentials });
+  it("connects an agent without a key on a local host", async () => {
+    const user = userEvent.setup();
+    mockProject({ dataSources: [] });
 
-      render(<DashboardsPage />);
-      await user.click(screen.getByRole("button", { name: "Set up" }));
+    render(<DashboardsPage />);
+    await user.click(screen.getByRole("button", { name: "Set up" }));
 
-      if (canManageCredentials) {
-        screen.getByRole("dialog", { name: "Access credentials" });
-        expect(mockNavigate).not.toHaveBeenCalled();
-      } else {
-        expect(screen.queryByRole("dialog")).toBeNull();
-        expect(mockNavigate).toHaveBeenCalledWith({
-          to: "/settings",
-          hash: "settings-credentials",
-        });
-      }
-    },
-  );
+    const dialog = screen.getByRole("dialog", { name: "Connect your agent" });
+    expect(dialog.textContent).toContain(
+      "claude mcp add --scope user --transport http dashframe http://127.0.0.1:4000/mcp",
+    );
+    expect(dialog.textContent).not.toContain("access key");
+  });
 });

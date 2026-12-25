@@ -122,9 +122,12 @@ async function checkChart(
         ...(insight.joins ? { joins: insight.joins } : {}),
       },
       ...(presentation ? { presentation } : {}),
+      audience: "agent",
     },
     { principal: scope.principal, signal: scope.signal },
-  )) as { status: string; dataFrameId?: string };
+  )) as { status: string; dataFrameId?: string; leftOut?: true };
+  // Without a column the chart uses, the marks counted are not its marks.
+  if (frame.leftOut) return undefined;
   if (frame.status !== "ready" || !frame.dataFrameId) return undefined;
 
   const x = axisInput(encoding, "x", Boolean(presentation));
@@ -137,6 +140,7 @@ async function checkChart(
       visualizationType: chart.visualizationType,
       x,
       y,
+      audience: "agent",
     },
     { principal: scope.principal, signal: scope.signal },
   )) as ChartDensity | undefined;

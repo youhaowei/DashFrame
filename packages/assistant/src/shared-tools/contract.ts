@@ -49,7 +49,23 @@ export interface StagedDraft {
   warnings?: readonly string[];
 }
 
+/** What the project records when an agent asks a person about columns. */
+export interface ColumnReview {
+  requestId: string | null;
+  tableId: string;
+  dataSourceId: string;
+  status: "pending" | "nothing_to_review";
+  columns: { id: string; name: string }[];
+  notRequested: {
+    id: string;
+    name: string;
+    sensitivity: "cleared" | "sensitive";
+  }[];
+}
+
 export interface SharedToolPort {
+  /** Where a person opens the app, when the surface knows. */
+  appOrigin?: string;
   listConnectors(): Promise<readonly ConnectorCatalogEntry[]>;
   list<K extends keyof ProjectLists>(
     kind: K,
@@ -63,7 +79,13 @@ export interface SharedToolPort {
       sort?: { fieldId: UUID; direction: "asc" | "desc" }[];
     },
   ): Promise<RowPage>;
-  /** The only write. It opens a draft, or appends to the one named. */
+  /** Asks a person to classify columns. It changes no column and no access. */
+  requestColumnReview(request: {
+    tableId: string;
+    fieldIds: string[];
+    reason: string;
+  }): Promise<ColumnReview>;
+  /** The only write to artifacts. It opens a draft, or appends to one. */
   stageDraft(request: {
     commands: readonly Command[];
     draftId?: string;
@@ -79,6 +101,8 @@ export interface SharedTool {
   outputSchema: JsonSchema;
   annotations: {
     readOnlyHint: boolean;
+    /** Repeating the call changes nothing more. Reads always are. */
+    idempotentHint?: boolean;
     /** The result carries text from the project's data, not from DashFrame. */
     untrustedContentHint: boolean;
   };

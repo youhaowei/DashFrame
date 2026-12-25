@@ -84,6 +84,7 @@ function setup() {
     list: async (kind) => lists[kind] as never,
     queryRows: vi.fn(),
     stageDraft,
+    requestColumnReview: vi.fn(),
   };
   const run = (name: string, input: Record<string, unknown>) =>
     PROPOSE_CHANGE_TOOLS.find((tool) => tool.name === name)!.run(port, input);

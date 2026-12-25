@@ -94,7 +94,7 @@ export function mountHostedMcpRoutes(
             createMcpRoute({
               app: hosted.application,
               mode: "stateless",
-              draftReviewUrl: (draftId) => `${publicOrigin}/drafts/${draftId}`,
+              appOrigin: () => publicOrigin,
               resolveContext: async () => ({
                 principal: hosted.context.principal,
               }),

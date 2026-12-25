@@ -10,7 +10,14 @@ describe("parseExternalLinkUrl", () => {
     );
   });
 
+  it("allows Cursor's link for adding an MCP server", () => {
+    const link =
+      "cursor://anysphere.cursor-deeplink/mcp/install?name=dashframe&config=e30%3D";
+    expect(parseExternalLinkUrl(link)).toBe(link);
+  });
+
   it.each([
+    "cursor://anysphere.cursor-deeplink/command?text=rm",
     "http://example.com/",
     "file:///etc/passwd",
     "javascript:alert(1)",
