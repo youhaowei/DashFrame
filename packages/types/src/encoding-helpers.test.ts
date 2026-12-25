@@ -140,6 +140,22 @@ describe("encoding-helpers", () => {
         ).toContain("seriesColors");
     });
 
+    it("stores a default appearance setting as absent and rejects unknown values", () => {
+      const encoding = {
+        valueLabels: "auto",
+        legend: "hide",
+        areaFill: "soft",
+      };
+      expect(validateVisualizationEncoding(encoding)).toBeUndefined();
+      expect(
+        normalizeVisualizationEncoding(encoding as VisualizationEncoding),
+      ).toEqual({ legend: "hide" });
+      for (const setting of [{ legend: "top" }, { areaFill: "auto" }])
+        expect(validateVisualizationEncoding(setting)).toContain(
+          Object.keys(setting)[0],
+        );
+    });
+
     it("omits a reset order without dropping empty-string categories", () => {
       const encoding: VisualizationEncoding = {
         color: `field:${x}`,

@@ -276,6 +276,33 @@ describe("propose_chart_change", () => {
     ]);
   });
 
+  it("changes appearance and keeps the rest of the encoding", async () => {
+    const { run, staged, stageDraft } = setup();
+    await run("propose_chart_change", {
+      visualizationId: "chart-1",
+      appearance: { legend: "hide" },
+    });
+    expect(staged()).toEqual([
+      {
+        path: "setChartEncoding",
+        args: {
+          id: "chart-1",
+          encoding: expect.objectContaining({
+            x: `field:${REGION}`,
+            y: `metric:${TOTAL}`,
+            legend: "hide",
+          }),
+        },
+      },
+    ]);
+    stageDraft.mockClear();
+    for (const appearance of [{ legend: "top" }, { x: "field:other" }])
+      await expect(
+        run("propose_chart_change", { visualizationId: "chart-1", appearance }),
+      ).rejects.toThrow("appearance");
+    expect(stageDraft).not.toHaveBeenCalled();
+  });
+
   it("checks a new chart type against the channels it keeps", async () => {
     const { run, stageDraft } = setup();
     await expect(

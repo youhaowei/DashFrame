@@ -27,7 +27,10 @@ export function hasColorLegend(
   config: ChartConfig,
 ): boolean {
   return (
-    !config.preview && !!config.encoding.color && chartTypeDraws(type, "color")
+    !config.preview &&
+    config.encoding.legend !== "hide" &&
+    !!config.encoding.color &&
+    chartTypeDraws(type, "color")
   );
 }
 

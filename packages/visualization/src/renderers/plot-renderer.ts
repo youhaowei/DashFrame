@@ -9,13 +9,17 @@ import "./chart-styles.css";
 import type { ChartData, ChartDataSource } from "../chart-data";
 import type { ChartConfig, ChartRenderer } from "../chart-renderers";
 import { installDataAwareLayout, type PlotSurface } from "./axis-layout";
+import { planBarLabels } from "./bar-labels";
 import { barCategorySort, barRenderTransform } from "./bar-marks";
+import { createTextMeasurer } from "./category-axis-layout";
 import { colorToHex, getChartColors, orderedCategories } from "./chart-colors";
 import {
   missingChannels,
   renderChartError,
   renderIncompleteEncoding,
 } from "./chart-messages";
+import { installTooltip } from "./chart-tooltip";
+import { planLineLabels } from "./line-labels";
 import {
   buildPlotAttributes,
   buildTextStyle,
@@ -36,6 +40,7 @@ type PlotType = keyof typeof MARKS;
 const PLOT_TYPES = Object.keys(MARKS) as PlotType[];
 
 const DEFAULT_WIDTH = 640;
+const DEFAULT_HEIGHT = 400;
 /** Previews show no axes but still keep these margins. */
 const DEFAULT_ATTRIBUTES: PlotAttribute[] = [
   ["width", DEFAULT_WIDTH],
@@ -83,16 +88,14 @@ function colorAttributes(
   { encoding }: ChartConfig,
   values: unknown[] | undefined,
   palette: string[],
-): { attributes: PlotAttribute[]; order?: unknown[] } {
+): { attributes: PlotAttribute[]; stackOrder?: unknown[] } {
   const custom =
     encoding.seriesOrder?.length && chartTypeDraws(type, "color")
       ? encoding.seriesOrder
       : undefined;
   const listed = type === "barY" && palette.length > 0;
   const domain =
-    values &&
-    (custom || listed) &&
-    chartExpression(encoding.color!).kind === "column"
+    values && chartExpression(encoding.color!).kind === "column"
       ? ascendingDomain(values)
       : undefined;
   const order = custom && orderedCategories(domain, custom);
@@ -104,7 +107,8 @@ function colorAttributes(
       "colorRange",
       seriesRange(palette, encoding.seriesColors, order ? domain : undefined),
     ]);
-  return { attributes, order };
+  // Without one, Plot stacks by row, and rows come in any order within a bar.
+  return { attributes, stackOrder: order ?? domain };
 }
 
 function paintOptions(
@@ -128,7 +132,6 @@ function paintOptions(
     return chartExpression(encoding.color!).kind === "column"
       ? { ...paint, z: color }
       : paint;
-  // Plot stacks by input row unless the mark gets an explicit z order.
   return order && type !== "dot" ? { ...paint, order, z: color } : paint;
 }
 
@@ -146,6 +149,8 @@ function buildMark(
   };
   if (size) options.r = size;
   if (type === "line") options.strokeWidth = 2;
+  if (type === "areaY" && config.encoding.areaFill !== "solid")
+    return softArea({ length }, options);
   if (type === "barY" || type === "barX") {
     const isHorizontal = type === "barX";
     Object.assign(options, barCategorySort(type, config.encoding));
@@ -153,6 +158,43 @@ function buildMark(
     options.render = barRenderTransform(isHorizontal, !!color);
   }
   return MARKS[type]({ length }, options);
+}
+
+/** A light fill under a full-strength upper edge. */
+function softArea(data: Plot.Data, options: Record<string, unknown>) {
+  const { fill, ...stack } = options;
+  const edge: Record<string, unknown> = {
+    ...stack,
+    stroke: fill,
+    strokeWidth: 1.5,
+  };
+  return [
+    Plot.areaY(data, { ...options, fillOpacity: 0.22 }),
+    Plot.lineY(data, Plot.stackY2(edge)),
+  ];
+}
+
+/** Labels drawn on the marks, which can stand in for an axis or a legend. */
+function planLabels(
+  type: PlotType,
+  data: ChartData,
+  config: ChartConfig,
+  container: HTMLElement,
+) {
+  const fontSize = config.theme?.fontSize ?? 12;
+  const family =
+    config.theme?.fontFamily ??
+    (getComputedStyle(container).fontFamily || "sans-serif");
+  const measure = createTextMeasurer(`${fontSize}px ${family}`, fontSize);
+  const size = {
+    width: typeof config.width === "number" ? config.width : DEFAULT_WIDTH,
+    height: typeof config.height === "number" ? config.height : DEFAULT_HEIGHT,
+  };
+  if (type === "barY" || type === "barX")
+    return { bars: planBarLabels(type, data, config, size, measure) };
+  if (type === "line")
+    return { lines: planLineLabels(data, config, size, measure) };
+  return {};
 }
 
 function buildLegend(svg: ReturnType<typeof Plot.plot>, config: ChartConfig) {
@@ -175,23 +217,37 @@ function buildLegend(svg: ReturnType<typeof Plot.plot>, config: ChartConfig) {
 
 function createSurface(
   type: PlotType,
-  config: ChartConfig,
+  chartConfig: ChartConfig,
   data: ChartData,
-  palette: string[],
+  container: HTMLElement,
 ): PlotSurface {
+  const palette = getChartColors(container);
+  const { bars, lines } = planLabels(type, data, chartConfig, container);
+  const labels = bars ?? lines;
+  const config: ChartConfig = lines
+    ? { ...chartConfig, encoding: { ...chartConfig.encoding, legend: "hide" } }
+    : chartConfig;
   const showsLegend = hasColorLegend(type, config);
   const colors = colorAttributes(type, config, data.columns.color, palette);
   const attributes = new Map<string, unknown>([
     ...DEFAULT_ATTRIBUTES,
     ...buildPlotAttributes(type, config),
     ...colors.attributes,
+    ...(labels?.attributes ?? []),
   ]);
-  const mark = buildMark(type, data, config, colors.order);
+  const marks = [
+    buildMark(type, data, config, colors.stackOrder),
+    ...(labels?.marks ?? []),
+  ];
 
   const element = document.createElement("div");
   element.className = "plot dashframe-chart";
   element.style.display = "flex";
   element.classList.toggle("dashframe-chart-with-legend", showsLegend);
+  element.classList.toggle(
+    "dashframe-chart-soft-area",
+    type === "areaY" && config.encoding.areaFill !== "solid",
+  );
   if (config.theme?.borderColor)
     element.style.setProperty(
       "--dashframe-chart-grid",
@@ -204,6 +260,7 @@ function createSurface(
 
   return {
     element,
+    hidesMeasureAxis: bars?.replacesAxis,
     column: (channel) => data.columns[channel],
     getAttribute: (name) => attributes.get(name),
     setAttribute(name, value) {
@@ -213,7 +270,7 @@ function createSurface(
       return true;
     },
     async render() {
-      const svg = Plot.plot({ ...plotOptions(attributes), marks: [mark] });
+      const svg = Plot.plot({ ...plotOptions(attributes), marks });
       const legend = showsLegend && buildLegend(svg, config);
       if (legend) legendBox.replaceChildren(legend);
       element.replaceChildren(svg, ...(legend ? [legendBox] : []));
@@ -247,6 +304,7 @@ export function createPlotRenderer(load: ChartDataSource): ChartRenderer {
       }
       const config = withAxisLabels(chartConfig);
       let cancelled = false;
+      let removeTooltip = () => {};
       load({
         table: config.tableName,
         visualizationType: type as VisualizationType,
@@ -258,14 +316,11 @@ export function createPlotRenderer(load: ChartDataSource): ChartRenderer {
           if (cancelled) return;
           if (config.theme?.backgroundColor)
             container.style.backgroundColor = config.theme.backgroundColor;
-          const surface = createSurface(
-            type,
-            config,
-            data,
-            getChartColors(container),
-          );
-          if (!config.preview)
+          const surface = createSurface(type, config, data, container);
+          if (!config.preview) {
             installDataAwareLayout(surface, type, config, container);
+            removeTooltip = installTooltip(surface.element, type, data, config);
+          }
           container.replaceChildren(surface.element);
           return surface.render();
         })
@@ -274,6 +329,7 @@ export function createPlotRenderer(load: ChartDataSource): ChartRenderer {
         });
       return () => {
         cancelled = true;
+        removeTooltip();
         clear();
       };
     },

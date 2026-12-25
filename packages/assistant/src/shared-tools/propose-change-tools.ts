@@ -1,6 +1,9 @@
 /** Tools that change an Insight or a chart the project already has. */
 import {
+  CHART_APPEARANCE,
+  CHART_APPEARANCE_KEYS,
   cmd,
+  validateVisualizationEncoding,
   type Command,
   type Field,
   type Insight,
@@ -288,11 +291,43 @@ function mergeEncoding(
   return next;
 }
 
+const APPEARANCE_SCHEMA = {
+  type: "object",
+  description:
+    "How the chart is drawn. The defaults pick what reads well, so set these only when the person asks. valueLabels: numbers on bars. legend: auto names lines at their ends when the names fit. areaFill: soft is a light fill under a strong edge.",
+  properties: Object.fromEntries(
+    CHART_APPEARANCE_KEYS.map((key) => [
+      key,
+      { type: "string", enum: CHART_APPEARANCE[key] },
+    ]),
+  ),
+  additionalProperties: false,
+} as const;
+
+function parseChartType(value: unknown): VisualizationType {
+  const known = CHART_TYPES.find((type) => type === value);
+  if (!known) throw new Error("Unsupported chartType.");
+  return known;
+}
+
+/** Checked with the rest of the encoding when the draft is written. */
+function parseAppearance(value: unknown): Partial<VisualizationEncoding> {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    throw new Error("appearance must be an object.");
+  const unknown = Object.keys(value).find(
+    (key) => !CHART_APPEARANCE_KEYS.some((known) => known === key),
+  );
+  if (unknown) throw new Error(`appearance has no setting “${unknown}”.`);
+  const problem = validateVisualizationEncoding(value);
+  if (problem) throw new Error(problem.replace("encoding.", "appearance."));
+  return value;
+}
+
 const proposeChartChange: SharedTool = {
   name: "propose_chart_change",
   title: "Propose chart change",
   description:
-    "Stage a change to an existing chart as a draft for human review: its name, chart type, what its channels show, or how it groups dates. Channels you leave out do not change. Every dashboard with this chart shows the change once a person publishes it. To change the data behind it, use propose_insight_change.",
+    "Stage a change to an existing chart as a draft for human review: its name, chart type, what its channels show, how it groups dates, or how it looks. Channels you leave out do not change. Every dashboard with this chart shows the change once a person publishes it. To change the data behind it, use propose_insight_change.",
   inputSchema: {
     type: "object",
     properties: {
@@ -307,6 +342,7 @@ const proposeChartChange: SharedTool = {
         additionalProperties: false,
       },
       groupDates: GROUP_DATES_SCHEMA,
+      appearance: APPEARANCE_SCHEMA,
       ...DRAFT_PROPERTIES,
     },
     required: ["visualizationId"],
@@ -335,9 +371,7 @@ const proposeChartChange: SharedTool = {
     }
     let chartType = chart.visualizationType;
     if (input.chartType !== undefined) {
-      if (!CHART_TYPES.includes(input.chartType as VisualizationType))
-        throw new Error("Unsupported chartType.");
-      chartType = input.chartType as VisualizationType;
+      chartType = parseChartType(input.chartType);
       commands.push(cmd("SetChartType", { id, visualizationType: chartType }));
       changed.push("chart type");
     }
@@ -347,9 +381,13 @@ const proposeChartChange: SharedTool = {
       changed.push("channels");
     }
     if (input.groupDates !== undefined) changed.push("date grouping");
+    if (input.appearance !== undefined) {
+      encoding = { ...encoding, ...parseAppearance(input.appearance) };
+      changed.push("appearance");
+    }
     if (!changed.length)
       throw new Error(
-        "Give at least one of name, chartType, encoding, or groupDates.",
+        "Give at least one of name, chartType, encoding, groupDates, or appearance.",
       );
     let warnings: string[] = [];
     // A new name alone needs no Insight to check it against.
@@ -365,8 +403,9 @@ const proposeChartChange: SharedTool = {
           input.groupDates,
           insightOutputFields(insight, tables, insights),
         ));
-        commands.push(cmd("SetChartEncoding", { id, encoding }));
       }
+      if (changed.some((part) => part !== "name" && part !== "chart type"))
+        commands.push(cmd("SetChartEncoding", { id, encoding }));
     }
     return proposal(
       withWarnings(await stage(port, input, commands), warnings),

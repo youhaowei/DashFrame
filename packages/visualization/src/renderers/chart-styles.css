@@ -91,8 +91,9 @@
   scrollbar-width: thin;
 }
 
-/* Plot emits the same paint token on marks and legend swatches. */
-.dashframe-chart {
+/* Plot emits the same paint token on marks, legend swatches and tooltips. */
+.dashframe-chart,
+.dashframe-chart-tip {
   --dashframe-soft-1: var(--dashframe-series-1);
   --dashframe-soft-2: var(--dashframe-series-2);
   --dashframe-soft-3: var(--dashframe-series-3);
@@ -132,4 +133,68 @@
 }
 .dashframe-chart [stroke^="var(--dashframe-soft-"] {
   stroke-dasharray: 5 3;
+}
+
+/* A soft area already has a light fill and its own upper edge. */
+.dashframe-chart.dashframe-chart-soft-area
+  [aria-label="area"]
+  [fill^="var(--dashframe-soft-"] {
+  stroke: none;
+}
+.dashframe-chart.dashframe-chart-soft-area
+  [aria-label="line"]
+  [stroke^="var(--dashframe-soft-"] {
+  stroke-dasharray: none;
+}
+
+.dashframe-chart-cursor {
+  stroke: var(--neutral-fg-subtle);
+  stroke-opacity: 0.6;
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+.dashframe-chart-tip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 60;
+  max-width: min(320px, calc(100vw - 8px));
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--neutral-bg);
+  box-shadow: var(--shadow-md);
+  color: var(--neutral-fg);
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.dashframe-chart-tip-title {
+  color: var(--neutral-fg-subtle);
+}
+
+.dashframe-chart-tip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dashframe-chart-tip-swatch {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.dashframe-chart-tip-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dashframe-chart-tip-value {
+  margin-left: auto;
+  padding-left: 12px;
+  font-weight: 500;
 }

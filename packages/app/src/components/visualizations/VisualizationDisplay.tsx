@@ -736,6 +736,9 @@ function VisualizationDisplayContent({
       size,
       seriesOrder: storageEncoding.seriesOrder,
       seriesColors: storageEncoding.seriesColors,
+      valueLabels: storageEncoding.valueLabels,
+      legend: storageEncoding.legend,
+      areaFill: storageEncoding.areaFill,
       xType: storageEncoding.xType,
       yType: storageEncoding.yType,
       // Pass through date transforms for temporal bar charts

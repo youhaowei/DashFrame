@@ -1,5 +1,6 @@
 import { fieldIdToColumnAlias, metricIdToColumnAlias } from "@dashframe/engine";
 import type {
+  ChartAppearance,
   ColumnAnalysis,
   SeriesColor,
   CompiledInsight,
@@ -9,7 +10,7 @@ import type {
   VisualizationEncoding,
   VisualizationType,
 } from "@dashframe/types";
-import { parseEncoding } from "@dashframe/types";
+import { CHART_APPEARANCE, parseEncoding } from "@dashframe/types";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isColumnValidForChannel } from "@/lib/visualizations/encoding-enforcer";
 import { getVisualizationTypeChange } from "./visualization-type-change";
@@ -369,6 +370,30 @@ export function useVisualizationEncodingChange({
     ],
   );
 
+  const changeAppearance = useCallback(
+    async (setting: ChartAppearance, value: string) => {
+      if (!visualization) return;
+      const current =
+        pendingVisualizationsRef.current.get(visualization.id) ?? visualization;
+      const { [setting]: _previous, ...rest } = current.encoding ?? {};
+      const encoding: VisualizationEncoding =
+        value === CHART_APPEARANCE[setting][0]
+          ? rest
+          : { ...rest, [setting]: value };
+      const { id, visualizationType } = current;
+      await commitVisualizationChange(
+        { id, visualizationType, encoding },
+        {
+          encoding,
+          ...(visualizationType !== visualization.visualizationType && {
+            visualizationType,
+          }),
+        },
+      );
+    },
+    [commitVisualizationChange, visualization],
+  );
+
   const changeType = useCallback(
     async (nextType: VisualizationType) => {
       if (!visualization) return;
@@ -407,5 +432,10 @@ export function useVisualizationEncodingChange({
       ? { ...visualization, ...pendingVisualization }
       : visualization;
 
-  return { changeEncoding, changeType, effectiveVisualization };
+  return {
+    changeAppearance,
+    changeEncoding,
+    changeType,
+    effectiveVisualization,
+  };
 }

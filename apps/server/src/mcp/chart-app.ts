@@ -236,7 +236,9 @@ const CHART_SCRIPT = String.raw`
             var edge = groups.map(function (group) { var below = 0; group.parts.forEach(function (part) { if (series.indexOf(part.item) < order) below = part.to; }); var own = group.parts.filter(function (part) { return part.item === item; }); return { x: horizontal.at(group.at), from: own.length ? own[0].from : below, to: own.length ? own[own.length - 1].to : below }; });
             if (!edge.length) return;
             var line = edge.map(function (point) { return point.x + "," + vertical(point.to); }).concat(edge.slice().reverse().map(function (point) { return point.x + "," + vertical(point.from); }));
-            mark(svg, "polygon", Object.assign({ points: line.join(" ") }, paint(item, "fill")));
+            var soft = chart.areaFill !== "solid";
+            mark(svg, "polygon", Object.assign({ points: line.join(" ") }, soft ? { fill: item.color, "fill-opacity": .22 } : paint(item, "fill")));
+            if (soft) mark(svg, "polyline", { points: edge.map(function (point) { return point.x + "," + vertical(point.to); }).join(" "), fill: "none", stroke: item.color, "stroke-width": 1.5, "stroke-linejoin": "round" });
           });
         } else series.forEach(function (item) {
           if (dots) return;
@@ -298,7 +300,7 @@ const CHART_SCRIPT = String.raw`
         return allRows(side).then(function (rows) {
           if (!rows.length) { root.appendChild(el("p", "notice", "This chart has no data yet.")); return null; }
           var series = seriesOf(chart, rows); var plot = el("div", "plot"); var drawn = 0;
-          legend(root, series); root.appendChild(plot);
+          if (chart.legend !== "hide") legend(root, series); root.appendChild(plot);
           function draw() {
             var width = Math.floor(plot.clientWidth); if (!width || width === drawn) return; drawn = width; clear(plot);
             (chart.type === "barY" || chart.type === "barX" ? drawBars : drawPoints)(plot, chart, rows, series, width, height);
