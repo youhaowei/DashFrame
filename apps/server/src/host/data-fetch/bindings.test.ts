@@ -31,8 +31,8 @@ vi.mock("../connectors", () => ({
 import {
   fetchGa4Binding,
   fetchNotionBinding,
-  fetchLocalBinding,
   fetchSourceBinding,
+  verifyLocalBinding,
   resolveSourceBinding,
   streamGa4Binding,
   streamPostgresBinding,
@@ -222,7 +222,6 @@ describe("Source Binding registry", () => {
       fields: page([]).fields,
     };
     const localSource = { ...source, kind: "local" };
-    const bytes = Buffer.from(page([1, 2]).arrowBuffer, "base64");
     const frame = {
       id: "frame-1",
       sourceId: source.id,
@@ -232,14 +231,12 @@ describe("Source Binding registry", () => {
       rowCount: 2,
     };
     const ctx = context({ table: localTable, source: localSource, frame });
-    (ctx as { dataFrameStorage?: unknown }).dataFrameStorage = {
-      load: vi.fn().mockResolvedValue(bytes),
-    };
+    (ctx as { dataFrameStorage?: unknown }).dataFrameStorage = {};
     const binding = await resolveSourceBinding(ctx, table.id);
 
-    await expect(fetchLocalBinding(ctx, binding)).resolves.toMatchObject({
+    await expect(verifyLocalBinding(ctx, binding)).resolves.toMatchObject({
+      id: "frame-1",
       rowCount: 2,
-      provenance: { connectorKind: "local", sourceBindingVersion: "v1" },
     });
   });
 
@@ -253,7 +250,7 @@ describe("Source Binding registry", () => {
     (ctx as { dataFrameStorage?: unknown }).dataFrameStorage = storage;
     const binding = await resolveSourceBinding(ctx, table.id);
 
-    await expect(fetchSourceBinding(ctx, binding)).rejects.toThrow(
+    await expect(verifyLocalBinding(ctx, binding)).rejects.toThrow(
       "TARGET_NOT_READY",
     );
     expect(storage.load).not.toHaveBeenCalled();

@@ -33,6 +33,7 @@ import { hostOperationByName } from "./host/registry";
 import { NativeTableLifecycle } from "./host/native-tables";
 import { mountConvexProxy } from "./host/convex-proxy";
 import { HostBatchOutcomeUnknownError } from "./host/commands";
+import { readOperationInput } from "./host/operation-input";
 import { HostResourceCleanup } from "./host/resource-cleanup";
 import { retryConvexMutation } from "./host/retry-convex-mutation";
 import { closeHostServer } from "./host/server-lifecycle";
@@ -332,9 +333,7 @@ export async function createDashframeServer(
     );
     app.use(
       "/api/host/*",
-      bodyLimit({
-        maxSize: Math.ceil((MAX_LOCAL_ARROW_BYTES * 4) / 3) + 1024 * 1024,
-      }),
+      bodyLimit({ maxSize: MAX_LOCAL_ARROW_BYTES + 1024 * 1024 }),
     );
     mountConvexProxy(app, upgradeWebSocket, convex.url);
     app.get("/api/runtime", async (c) => {
@@ -385,10 +384,14 @@ export async function createDashframeServer(
         return c.json({ error: "Unknown host operation" }, 404);
       try {
         return c.json(
-          await application.execute(operation, await c.req.json(), {
-            principal,
-            signal: c.req.raw.signal,
-          }),
+          await application.execute(
+            operation,
+            await readOperationInput(c.req.raw),
+            {
+              principal,
+              signal: c.req.raw.signal,
+            },
+          ),
         );
       } catch (error) {
         if (error instanceof HostBatchOutcomeUnknownError) {
