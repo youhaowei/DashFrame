@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /** The `dashframe` command: `serve`, or a command for a running server. */
-import { UsageError } from "./cli/args";
+import { isServe, UsageError } from "./cli/args";
 import { readEndpoint } from "./cli/endpoint";
 import { resolveDataDir } from "./data-dir";
 import {
@@ -9,14 +9,6 @@ import {
   runCommand,
   takeGlobalOptions,
 } from "./cli/run";
-
-/** `dashframe --port 4000` starts a server, as `dashframe serve` does. */
-function isServe([first = "help"]: readonly string[]): boolean {
-  return (
-    first === "serve" ||
-    (first.startsWith("--") && !/^--(help|url|input|text)\b/.test(first))
-  );
-}
 
 async function clientMain(args: string[]): Promise<number> {
   const { options, rest } = takeGlobalOptions(args);

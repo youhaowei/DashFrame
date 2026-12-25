@@ -22,6 +22,7 @@ import path from "node:path";
 
 import {
   createDashframeServer,
+  mcpEndpoint,
   type DashframeServer,
   type DashframeServerOptions,
 } from "./app";
@@ -595,7 +596,12 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
   }
 
   closeOnSignal(project, server, engine);
-  process.on("exit", recordEndpoint(dataDir, server.url));
+  // A wildcard bind address is not one every system can connect to.
+  const port = Number(new URL(server.url).port || 80);
+  const { origin } = new URL(
+    mcpEndpoint(opts.hostname ?? "127.0.0.1", port, undefined),
+  );
+  process.on("exit", recordEndpoint(dataDir, origin));
 
   console.log(`[dashframe] project: ${project.dir}`);
   // Enabled/disabled only — never key material, and never a key ID derived
