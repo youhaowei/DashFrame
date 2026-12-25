@@ -122,17 +122,22 @@ export function buildThinnedChartQuery(
   const outline = isStack
     ? `SELECT "x", "color", sum("y") OVER (PARTITION BY "x", "y" < 0 ORDER BY ${order}) AS "y" FROM points`
     : "SELECT * FROM points";
-  // A pixel column with no values keeps an empty point, which breaks the line.
+  // An empty point before the first or after the last value of a pixel column
+  // stays, because it breaks the line there.
   const present = `FILTER ("y" IS NOT NULL)`;
+  const empty = (end: "min" | "max") =>
+    `{'x': CASE WHEN ${end}("x") IS DISTINCT FROM ${end}("x") ${present} THEN ${end}("x") END, 'y': NULL}`;
   const picked = `WITH points AS (${points}), outline AS (${outline}),
 span AS (SELECT min(${position}) AS lo, max(${position}) AS hi FROM outline),
 picked AS (
-  SELECT unnest(CASE WHEN count("y") = 0 THEN [{'x': min("x"), 'y': min("y")}] ELSE [
+  SELECT unnest([
     {'x': min("x") ${present}, 'y': arg_min("y", "x")},
     {'x': max("x") ${present}, 'y': arg_max("y", "x")},
     {'x': arg_min("x", "y"), 'y': min("y")},
-    {'x': arg_max("x", "y"), 'y': max("y")}
-  ] END) AS point${series}
+    {'x': arg_max("x", "y"), 'y': max("y")},
+    ${empty("min")},
+    ${empty("max")}
+  ]) AS point${series}
   FROM (
     SELECT outline.*, floor((${position} - lo) / nullif(hi - lo, 0) * ${pixels}) AS pixel
     FROM outline, span
@@ -144,5 +149,5 @@ picked AS (
     ? `${picked}
 SELECT * FROM points WHERE "x" IN (SELECT point.x FROM picked) ORDER BY "x", ${order}`
     : `${picked}
-SELECT DISTINCT point.x AS "x", point.y AS "y"${series} FROM picked ORDER BY 1`;
+SELECT DISTINCT point.x AS "x", point.y AS "y"${series} FROM picked WHERE point.x IS NOT NULL ORDER BY 1`;
 }

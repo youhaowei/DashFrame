@@ -33,16 +33,16 @@ change without touching the queries.
 
 ```
 Chart ──► renderer ──┬─► bar, line, area, scatter
-                     │     chart-data.ts    one SQL query on the host engine
+                     │     chart-data.ts    reads rows from the host engine
                      │     plot-renderer.ts Observable Plot draws the rows
                      └─► hexbin, heatmap, raster
                            density-renderer.ts Mosaic vgplot bins in the
                                                database and draws
 ```
 
-The SQL lives in `@dashframe/engine` (`sql/chart-query.ts`). Lines and areas
-with more points than a plot can show are thinned there, to the points that
-keep the drawn shape.
+The SQL lives in `@dashframe/engine` (`sql/chart-query.ts`). One query
+reads a chart's rows. Lines and areas with more than 5,000 points need a second
+one, which thins them to the points that keep the drawn shape.
 
 ## API Reference
 

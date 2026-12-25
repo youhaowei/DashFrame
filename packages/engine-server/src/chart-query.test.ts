@@ -69,9 +69,10 @@ it.each([
   },
 );
 
-it("keeps a gap in a thinned line", async () => {
+it("keeps gaps in a thinned line", async () => {
+  // One gap is full of empty rows, the other is a single one before no rows.
   await engine.queryArrow(
-    `CREATE TABLE gaps AS SELECT i AS n, CASE WHEN i NOT BETWEEN 2000 AND 2999 THEN i END AS value FROM range(5100) t(i)`,
+    `CREATE TABLE gaps AS SELECT i AS n, CASE WHEN i NOT BETWEEN 2000 AND 2999 AND i <> 4001 THEN i END AS value FROM range(5100) t(i) WHERE i NOT BETWEEN 4002 AND 4500`,
   );
   const thinned = await query(
     buildThinnedChartQuery(
@@ -84,12 +85,12 @@ it("keeps a gap in a thinned line", async () => {
       PIXELS,
     )!,
   );
-  const empty = thinned.filter((row) => row.y === null);
-  expect(empty.length).toBeGreaterThan(0);
-  for (const row of thinned)
-    expect(row.y).toBe(
-      Number(row.x) >= 2000 && Number(row.x) <= 2999 ? null : row.x,
-    );
+  const inFirstGap = (x: number) => x >= 2000 && x <= 2999;
+  for (const { x, y } of thinned)
+    expect(y).toBe(inFirstGap(Number(x)) || x === 4001 ? null : x);
+  const kept = thinned.map((row) => Number(row.x));
+  expect(kept.some(inFirstGap)).toBe(true);
+  expect(kept).toContain(4001);
 });
 
 it.each([

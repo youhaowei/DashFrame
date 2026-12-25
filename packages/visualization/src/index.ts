@@ -4,8 +4,8 @@
  * Pluggable visualization rendering system for DashFrame.
  *
  * ```
- * Chart ──► renderer ──┬─► bar, line, area, scatter: chart-data.ts runs one
- *                      │   SQL query, Observable Plot draws the rows
+ * Chart ──► renderer ──┬─► bar, line, area, scatter: chart-data.ts reads
+ *                      │   the rows, Observable Plot draws them
  *                      └─► hexbin, heatmap, raster: Mosaic vgplot bins in the
  *                          database and draws
  * ```
