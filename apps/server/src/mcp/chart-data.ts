@@ -57,7 +57,12 @@ export type ChartSide =
       rows: Record<string, unknown>[];
       totalCount: number;
     }
-  | { status: "unavailable"; message: string };
+  | {
+      status: "unavailable";
+      message: string;
+      /** Which columns are held back and how to ask for them, for the agent. */
+      withheld?: string;
+    };
 
 export interface ChartScope {
   principal: unknown;
@@ -69,11 +74,22 @@ export function unavailable(message: string): ChartSide {
   return { status: "unavailable", message };
 }
 
+/** Held back from the agent, and so from any view the agent can open. */
+function held(withheld: string | undefined): ChartSide {
+  return {
+    status: "unavailable",
+    message:
+      "This chart uses columns that agents can't read yet. See it in DashFrame, or ask the agent to request a review of them.",
+    ...(withheld ? { withheld } : {}),
+  };
+}
+
 type FramePage = {
   status?: string;
+  code?: string;
   message?: string;
   withheld?: string;
-  schema?: { id: string; name: string; type: string }[];
+  schema?: { id: string; name: string; type: string; restricted?: true }[];
   rows?: Record<string, unknown>[];
   totalCount?: number;
 };
@@ -124,6 +140,26 @@ function resolveChannel(
   return { column, label: field.name, kind };
 }
 
+/** The chart's columns, or nothing when one of them can't be read. */
+function resolveChannels(
+  { visualizationType }: Visualization,
+  encoding: VisualizationEncoding,
+  insight: Insight,
+  schema: NonNullable<FramePage["schema"]>,
+) {
+  const channel = (value: string | undefined) =>
+    resolveChannel(value, insight, schema);
+  const sizeValue = visualizationType === "dot" ? encoding.size : undefined;
+  const x = channel(encoding.x);
+  const y = channel(encoding.y);
+  const color = channel(encoding.color);
+  const size = channel(sizeValue);
+  // Dropping a color or size the chart has would draw a different chart.
+  if (!x || !y || (encoding.color && !color) || (sizeValue && !size))
+    return undefined;
+  return { x, y, color, size };
+}
+
 function limitMessage(
   chart: Visualization,
   totalCount: number,
@@ -155,6 +191,8 @@ async function fetchFrame(
       code?: string;
       dataFrameId?: string;
       message?: string;
+      leftOut?: true;
+      withheld?: string;
     };
     if (frame.code !== "FETCH_BUSY" || attempt === BUSY_RETRIES) return frame;
     signal?.throwIfAborted();
@@ -193,34 +231,25 @@ export async function loadChart(
   const frame = await fetchFrame(app, scope, fetchInput(insight, presentation));
   if (frame.status !== "ready" || !frame.dataFrameId)
     return unavailable(frame.message ?? "This chart's data can't be read now.");
+  // Rows computed without a held column are not the rows this chart draws.
+  if (frame.leftOut) return held(frame.withheld);
   const read = await readFrame({
     dataFrameId: frame.dataFrameId,
     limit: FIRST_ROWS,
   });
   const page = (read.structuredContent ?? {}) as FramePage;
+  if (page.code === "FRAME_RESTRICTED") return held(page.message);
   if (page.status !== "ready" || !page.schema || !page.rows)
     return unavailable(page.message ?? "This chart's data can't be read now.");
-  const { schema, rows, totalCount = rows.length } = page;
-  const channel = (value: string | undefined) =>
-    resolveChannel(value, insight, schema);
-  const x = channel(encoding.x);
-  const y = channel(encoding.y);
-  const color = channel(encoding.color);
-  const size =
-    chart.visualizationType === "dot" ? channel(encoding.size) : undefined;
-  // Dropping a color or size the chart has would draw a different chart.
-  if (
-    !x ||
-    !y ||
-    (encoding.color && !color) ||
-    (chart.visualizationType === "dot" && encoding.size && !size)
-  )
-    return unavailable(
-      page.withheld ?? "Some of this chart's columns can't be shown here.",
-    );
+  const { rows, totalCount = rows.length } = page;
+  // A held column keeps its name in the schema, but the rows leave it out.
+  const schema = page.schema.filter(({ restricted }) => !restricted);
+  const channels = resolveChannels(chart, encoding, insight, schema);
+  if (!channels) return held(page.withheld);
   const tooMany = limitMessage(chart, totalCount);
   if (tooMany) return unavailable(tooMany);
   const { seriesOrder, seriesColors } = encoding;
+  const { x, y, color, size } = channels;
   const drawn = new Set(
     [x, y, color, size].flatMap((used) => (used ? [used.column] : [])),
   );

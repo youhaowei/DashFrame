@@ -38,6 +38,15 @@ function describeCredentials(
   return "None stored";
 }
 
+/** Connector settings worth showing, named as the setup form names them. */
+const SETTING_LABELS = [
+  ["endpoint", "Address"],
+  ["defaultSchema", "Default schema"],
+  ["projectId", "Project ID"],
+  ["dataset", "Dataset"],
+  ["dailyTables", "Days to load from daily tables"],
+] as const;
+
 export interface SourceConfigPaneProps {
   source: DataSource;
   /** Undefined until the connector registry hydrates. */
@@ -67,10 +76,10 @@ export function SourceConfigPane({
 }: SourceConfigPaneProps) {
   const refreshMode = source.type === "convex" ? "Live subscription" : "Manual";
   const isFile = connector?.sourceType === "file";
-  const defaultSchema =
-    typeof source.config.defaultSchema === "string"
-      ? source.config.defaultSchema
-      : null;
+  const settings = SETTING_LABELS.flatMap(([key, label]) => {
+    const value = source.config[key];
+    return typeof value === "string" ? [{ label, value }] : [];
+  });
   const refreshedAt = formatTime(lastRefreshedAt ?? table?.lastFetchedAt);
 
   return (
@@ -104,9 +113,11 @@ export function SourceConfigPane({
             </Setting>
           )}
 
-          {defaultSchema && (
-            <Setting label="Default schema">{defaultSchema}</Setting>
-          )}
+          {settings.map(({ label, value }) => (
+            <Setting key={label} label={label}>
+              {value}
+            </Setting>
+          ))}
 
           {isFile && table && (
             <Setting label="File">

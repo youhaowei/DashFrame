@@ -65,18 +65,28 @@ const columns = [
 ];
 const row = { [x]: "EU", [y]: 3, [color]: "Pro" };
 
-it("says a column is withheld instead of drawing the chart without it", async () => {
-  const { run } = showChart({
-    schema: columns.slice(0, 2),
+it("draws no chart when a column it uses is held back", async () => {
+  const withheld = "Not marked Safe yet: Plan.";
+  const page = {
+    // A held column stays in the schema, marked, and leaves the rows.
+    schema: columns.map((column) =>
+      column.id === color ? { ...column, restricted: true } : column,
+    ),
     rows: [{ [x]: "EU", [y]: 3 }],
-    withheld: "Plan is hidden from agents.",
-  });
-  const { structuredContent } = await run({ visualizationId: CHART });
-  expect(structuredContent).toMatchObject({
-    status: "unavailable",
-    message: "Plan is hidden from agents.",
-  });
-  expect(structuredContent).not.toHaveProperty("rows");
+    withheld,
+  };
+  const narrowed = { ...answers.fetchData, leftOut: true, withheld };
+  for (const { run } of [
+    showChart(page),
+    showChart({ schema: columns, rows: [row] }, { fetchData: narrowed }),
+  ]) {
+    const { structuredContent } = await run({ visualizationId: CHART });
+    expect(structuredContent).toMatchObject({
+      status: "unavailable",
+      withheld,
+    });
+    expect(structuredContent).not.toHaveProperty("rows");
+  }
 });
 
 it("waits for a busy host, and sends only the columns the chart draws", async () => {

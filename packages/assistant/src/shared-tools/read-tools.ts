@@ -1,4 +1,9 @@
-import { isFieldRestricted, type Field, type UUID } from "@dashframe/types";
+import {
+  getFieldSensitivity,
+  isFieldRestricted,
+  type Field,
+  type UUID,
+} from "@dashframe/types";
 import { applyFloor } from "../read/floor.js";
 import type { SharedTool, SharedToolPort } from "./contract.js";
 import {
@@ -15,11 +20,15 @@ const SENSITIVITY = {
 const WITHHELD_COLUMNS = {
   type: "array",
   description:
-    "Columns whose values are hidden because a person has not marked them Safe. Only a person can change that.",
+    "Columns whose values are hidden because a person has not marked them Safe. For an unclassified one you need, ask with request_column_review.",
   items: {
     type: "object",
-    properties: { id: { type: "string" }, name: { type: "string" } },
-    required: ["id", "name"],
+    properties: {
+      id: { type: "string" },
+      name: { type: "string" },
+      sensitivity: SENSITIVITY,
+    },
+    required: ["id", "name", "sensitivity"],
   },
 } as const;
 
@@ -37,10 +46,13 @@ function rowsByFieldName(
 ): Record<string, unknown>[] {
   return rows.map((row) =>
     Object.fromEntries(
-      fields.map((field) => [
-        field.name,
-        row[field.id] ?? row[field.columnName ?? field.name] ?? null,
-      ]),
+      fields.flatMap((field) => {
+        const value = row[field.id] ?? row[field.columnName ?? field.name];
+        // A host that left the column out must not read as an empty cell.
+        return value === undefined && isFieldRestricted(field)
+          ? []
+          : [[field.name, value ?? null]];
+      }),
     ),
   );
 }
@@ -48,7 +60,11 @@ function rowsByFieldName(
 function withheldColumns(fields: readonly Field[]) {
   return fields
     .filter((field) => isFieldRestricted(field))
-    .map(({ id, name }) => ({ id, name }));
+    .map((field) => ({
+      id: field.id,
+      name: field.name,
+      sensitivity: getFieldSensitivity(field),
+    }));
 }
 
 function parseTableSort(value: unknown, fields: readonly Field[]) {
@@ -63,7 +79,7 @@ function parseTableSort(value: unknown, fields: readonly Field[]) {
     // Row order would rank the values the floor hides.
     if (isFieldRestricted(field))
       throw new Error(
-        "sort contains a field that is not marked Safe. A person can mark it on the data source page.",
+        "sort contains a field that is not marked Safe. If it is unclassified, ask a person with request_column_review.",
       );
     if (item.direction !== "asc" && item.direction !== "desc")
       throw new Error("sort direction must be asc or desc.");
@@ -193,7 +209,7 @@ const describeTable: SharedTool = {
   name: "describe_table",
   title: "Describe table",
   description:
-    "Describe one DashFrame table's columns and return up to three sample values per column. Values of columns not marked Safe are replaced by placeholders.",
+    "Describe one DashFrame table's columns and return up to three sample values per column. Values of columns not marked Safe are left out or replaced by placeholders.",
   inputSchema: {
     type: "object",
     properties: {
@@ -277,7 +293,7 @@ const queryData: SharedTool = {
   name: "query_data",
   title: "Query data",
   description:
-    "Read a bounded page from one loaded DashFrame table. Optionally project fields and sort; this cannot run SQL or mutate data. Values of columns not marked Safe are replaced by placeholders, and such a column cannot be sorted by.",
+    "Read a bounded page from one loaded DashFrame table. Optionally project fields and sort; this cannot run SQL or mutate data. Values of columns not marked Safe are left out or replaced by placeholders, and such a column cannot be sorted by.",
   inputSchema: {
     type: "object",
     properties: {

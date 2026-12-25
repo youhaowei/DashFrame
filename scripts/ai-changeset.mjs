@@ -40,6 +40,7 @@ const PACKAGE_PATHS = {
   "packages/engine-browser": "@dashframe/engine-browser",
   "packages/csv": "@dashframe/csv",
   "packages/json": "@dashframe/json",
+  "packages/connector-bigquery": "@dashframe/connector-bigquery",
   "packages/connector-ga4": "@dashframe/connector-ga4",
   "packages/connector-local": "@dashframe/connector-local",
   "packages/connector-notion": "@dashframe/connector-notion",

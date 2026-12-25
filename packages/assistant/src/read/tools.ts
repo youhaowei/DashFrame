@@ -247,8 +247,7 @@ export function createReadTools(reader: GraphReader) {
     description:
       "Read a tiered DATA sample for a data table or an insight result. " +
       "Column structure (names, types, sensitivity) always flows. VALUES are " +
-      "floor-gated: if any contributing SOURCE column is sensitive, the read " +
-      "is MASKED. Every read returns column PROFILES (shape/stats). If the " +
+      "floor-gated: a SOURCE column not marked Safe (cleared) is MASKED. Every read returns column PROFILES (shape/stats). If the " +
       "host supplies a bounded sample, cleared columns may include raw values; " +
       "restricted columns are obfuscated. Incomplete lineage obfuscates every value.",
     label: "Read data",
@@ -292,7 +291,9 @@ export function createReadTools(reader: GraphReader) {
           // Sample fetch is best-effort; profiles still return on DB/query failures.
         }
       }
-      const masked = result.masked ? " (MASKED — sensitive source)" : "";
+      const masked = result.masked
+        ? " (MASKED: some source columns are not marked Safe)"
+        : "";
       const resolution =
         result.resolution === "unresolved"
           ? " Unresolved source; fail-closed."

@@ -82,6 +82,7 @@ const READ_ONLY = {
 const chartSideProperties = {
   status: Type.Union([Type.Literal("ready"), Type.Literal("unavailable")]),
   message: Type.Optional(Type.String()),
+  withheld: Type.Optional(Type.String()),
   chart: Type.Optional(Type.Any()),
   dataFrameId: Type.Optional(Type.String()),
   rows: Type.Optional(Type.Array(Type.Record(Type.String(), Type.Any()))),
@@ -90,7 +91,8 @@ const chartSideProperties = {
 const chartSideSchema = Type.Object(chartSideProperties, CLOSED);
 
 function describeSide(side: ChartSide): string {
-  if (side.status === "unavailable") return `not shown: ${side.message}`;
+  if (side.status === "unavailable")
+    return `not shown: ${side.withheld ?? side.message}`;
   const { chart, totalCount, rows } = side;
   const more =
     totalCount > rows.length
@@ -225,6 +227,8 @@ export function createViewTools(
   context: McpRequestContext,
   readFrame: McpTool["execute"],
 ): McpTool[] {
+  const pageUrl = (route: string) =>
+    context.appOrigin && context.appOrigin + route;
   const load = (
     scope: ChartScope,
     found: NonNullable<Awaited<ReturnType<typeof readChart>>>,
@@ -282,7 +286,7 @@ export function createViewTools(
         );
       const side = await load(scope, found);
       const url = draftId
-        ? context.appUrl?.(`/drafts/${draftId}`)
+        ? pageUrl(`/drafts/${draftId}`)
         : await dashboardUrl(visualizationId);
       return {
         content: [
@@ -301,7 +305,7 @@ export function createViewTools(
 
   /** A chart has no page of its own; it is read on a dashboard that shows it. */
   async function dashboardUrl(chartId: string): Promise<string | undefined> {
-    if (!context.appUrl) return undefined;
+    if (!context.appOrigin) return undefined;
     if (!isPrincipal(context.principal)) return undefined;
     const reader = createAssistantReadHost({
       app: app.forPrincipal(context.principal),
@@ -310,7 +314,7 @@ export function createViewTools(
     const home = dashboards.find(({ items }) =>
       items?.some(({ visualizationId }) => visualizationId === chartId),
     );
-    return home && context.appUrl(`/dashboards/${home.id}`);
+    return home && pageUrl(`/dashboards/${home.id}`);
   }
 
   async function chartChange(
@@ -477,7 +481,7 @@ export function createViewTools(
         affected.slice(0, MAX_DRAFT_CHARTS),
       );
       const title = listed.title ?? "Empty draft";
-      const url = context.appUrl?.(`/drafts/${draftId}`);
+      const url = pageUrl(`/drafts/${draftId}`);
       const notes = diff.directNodes.flatMap(noteChanges);
       const changes = diff.directNodes
         .filter(

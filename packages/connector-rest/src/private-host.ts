@@ -11,22 +11,24 @@
  * pre-sanitized the host.
  *
  * IMPLEMENTATION: IP classification is delegated to `ipaddr.js`, whose named
- * ranges (`private`, `loopback`, `linkLocal`, `uniqueLocal`, `carrierGradeNat`,
- * `unspecified`, `reserved`, `ipv4Mapped`) are battle-tested and auditable — a
+ * ranges are battle-tested and auditable — a
  * hand-rolled IPv6 classifier missed the IPv4-mapped hex form (`::ffff:a9fe:a9fe`
  * = 169.254.169.254) that `URL.hostname` normalizes to. For an IPv4-mapped IPv6
  * address we re-classify the embedded IPv4 (so `::ffff:10.0.0.1` is treated as
  * the private 10.0.0.1 it is).
  *
- * SCOPE / LIMITS: this is a SYNCHRONOUS literal-host check. It blocks IP-literal
- * hosts in the non-public ranges and the obvious loopback hostnames. It does NOT
- * resolve DNS — a hostname that resolves to a private IP at fetch time (DNS
- * rebinding) is out of scope here and belongs to a fetch-time / resolved-address
- * guard, not this literal-host validator. Blocking the literal ranges is the
- * cheap, high-value floor; DNS-time defense is a separate concern.
+ * SCOPE / LIMITS: this is a SYNCHRONOUS literal-host check. It does NOT resolve
+ * DNS. `checked-address.ts` does that at connection time and passes every
+ * resolved address through here, so a name that points inside is refused too.
  */
 
 import ipaddr from "ipaddr.js";
+
+export class PrivateAddressError extends Error {
+  constructor() {
+    super("REST private host or port is not allowed");
+  }
+}
 
 /**
  * Strip an optional `[...]` bracket wrapper (IPv6 literal hosts in URLs are
@@ -56,31 +58,16 @@ const BLOCKED_HOSTNAMES = new Set([
 ]);
 
 /**
- * `ipaddr.js` range names that designate a non-public destination. `unicast` is
- * the only public range; everything else here is private, reserved, or a
- * loopback/link-local/CGNAT address a server-side fetch must not reach.
+ * `unicast` is the only public range. Everything else `ipaddr.js` names is
+ * private, reserved, multicast, or a tunnel that can wrap a private address.
  */
-const BLOCKED_IPV4_RANGES = new Set([
-  "unspecified", // 0.0.0.0/8 — "this host"; a common loopback bypass
-  "private", // 10/8, 172.16/12, 192.168/16
-  "loopback", // 127/8
-  "linkLocal", // 169.254/16 (cloud metadata)
-  "carrierGradeNat", // 100.64/10
-  "reserved", // 192.0.0/24, 240/4, etc.
-  "broadcast", // 255.255.255.255/32
-]);
+function isBlockedRange(addr: ReturnType<typeof ipaddr.parse>): boolean {
+  return addr.range() !== "unicast";
+}
 
-const BLOCKED_IPV6_RANGES = new Set([
-  "unspecified", // ::/128
-  "loopback", // ::1/128
-  "linkLocal", // fe80::/10
-  "uniqueLocal", // fc00::/7
-  "reserved", // various reserved blocks
-]);
-
-/** True if an `ipaddr.js`-parsed IPv4 address is in a blocked (non-public) range. */
-function isBlockedIpv4(addr: ReturnType<typeof ipaddr.parse>): boolean {
-  return BLOCKED_IPV4_RANGES.has(addr.range());
+/** The IPv4 address held in the last 32 bits of an IPv6 address. */
+function embeddedIpv4(addr: ipaddr.IPv6): ipaddr.IPv4 {
+  return new ipaddr.IPv4(addr.toByteArray().slice(12));
 }
 
 /**
@@ -94,40 +81,19 @@ function isBlockedIpv4(addr: ReturnType<typeof ipaddr.parse>): boolean {
  * IPv4 destination.
  */
 function isBlockedIp(addr: ReturnType<typeof ipaddr.parse>): boolean {
-  if (addr.kind() === "ipv4") {
-    return isBlockedIpv4(addr);
-  }
-  // IPv6.
+  if (addr.kind() === "ipv4") return isBlockedRange(addr);
   const v6 = addr as ipaddr.IPv6;
-  if (v6.isIPv4MappedAddress()) {
-    // Re-classify on the embedded IPv4 (::ffff:10.0.0.1 → private 10.0.0.1).
-    return isBlockedIpv4(v6.toIPv4Address());
-  }
-  const range = v6.range();
-  if (BLOCKED_IPV6_RANGES.has(range)) return true;
+  // NAT64 (64:ff9b::/96) is how an IPv6-only network reaches public IPv4 hosts,
+  // so it is judged by the IPv4 address it leads to, like the mapped form.
+  if (v6.isIPv4MappedAddress() || v6.range() === "rfc6052")
+    return isBlockedRange(embeddedIpv4(v6));
+  if (isBlockedRange(v6)) return true;
   // Deprecated IPv4-compatible (::/96, e.g. ::a00:1 = ::10.0.0.1) embeds an IPv4
-  // destination but is reported as unicast — block when the embedded IPv4 is
-  // private. The first six hextets are all zero for this form.
-  const parts = v6.parts;
-  const isV4Compatible =
-    parts[0] === 0 &&
-    parts[1] === 0 &&
-    parts[2] === 0 &&
-    parts[3] === 0 &&
-    parts[4] === 0 &&
-    parts[5] === 0 &&
-    // Exclude ::/128 (unspecified) and ::1 (loopback), already handled above.
-    !(parts[6] === 0 && (parts[7] === 0 || parts[7] === 1));
-  if (isV4Compatible) {
-    const embedded = ipaddr.fromByteArray([
-      parts[6]! >> 8,
-      parts[6]! & 0xff,
-      parts[7]! >> 8,
-      parts[7]! & 0xff,
-    ]);
-    return isBlockedIpv4(embedded);
-  }
-  return false;
+  // destination but is reported as unicast.
+  return (
+    v6.parts.slice(0, 6).every((part) => part === 0) &&
+    isBlockedRange(embeddedIpv4(v6))
+  );
 }
 
 /**
@@ -151,8 +117,7 @@ export function isPrivateHost(host: string): boolean {
   if (BLOCKED_HOSTNAMES.has(normalized)) return true;
 
   // An IP literal classifies by range; a DNS hostname does not parse as an IP and
-  // is treated as public (DNS-rebinding to a private IP is out of scope — see
-  // module doc).
+  // is treated as public here; `checked-address.ts` checks what it resolves to.
   if (ipaddr.isValid(normalized)) {
     return isBlockedIp(ipaddr.parse(normalized));
   }

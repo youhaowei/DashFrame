@@ -25,6 +25,7 @@ import { decodeInsight, type InsightRow } from "../insights";
 import {
   fetchSourceBinding,
   resolveSourceBinding,
+  streamBigQueryBinding,
   streamGa4Binding,
   streamPostgresBinding,
   verifyLocalBinding,
@@ -423,10 +424,11 @@ async function resolveProductionSource(
       },
     };
   }
-  if (
-    binding.connectorKind === "postgres" &&
-    ctx.workspaceOwnerId === undefined
-  ) {
+  const streamBinding = {
+    bigquery: streamBigQueryBinding,
+    postgres: streamPostgresBinding,
+  }[binding.connectorKind];
+  if (streamBinding && ctx.workspaceOwnerId === undefined) {
     // The hosted sandbox still uses its bounded compatibility adapter.
     // Native streaming capabilities are mandatory here: do not silently buffer a large source.
     if (!supportsStreaming(ctx)) throw new Error("TARGET_NOT_READY");
@@ -434,9 +436,9 @@ async function resolveProductionSource(
       table: binding.table as never,
       fields: binding.table.fields as SourceGeneration["fields"],
       rowCount: 0,
-      batches: streamPostgresBinding(ctx, binding, signal, batchBytes),
+      batches: streamBinding(ctx, binding, signal, batchBytes),
       provenance: {
-        connectorKind: "postgres",
+        connectorKind: binding.connectorKind,
         bindingVersion: binding.sourceBindingVersion,
       },
     };

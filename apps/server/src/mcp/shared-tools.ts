@@ -11,6 +11,7 @@ import {
   type SharedToolPort,
 } from "@dashframe/assistant/shared-tools";
 import type { TSchema } from "@dashframe/assistant";
+import type { ColumnReviewResult } from "@dashframe/convex-backend/column-reviews";
 import { followPages } from "@dashframe/convex-backend/pages";
 import type { ConnectorCatalogEntry } from "@dashframe/types";
 import type { ApplicationOperations } from "../host/application";
@@ -36,6 +37,7 @@ export function createSharedMcpTools(options: {
   const { app, context } = options;
   const principal = { principal: context.principal };
   const port: SharedToolPort = {
+    appOrigin: context.appOrigin,
     listConnectors: async () =>
       (await app.execute(
         "getConnectorCatalog",
@@ -54,9 +56,15 @@ export function createSharedMcpTools(options: {
     queryRows: async (dataFrameId, page) =>
       (await app.execute(
         "queryDataFrame",
-        { dataFrameId, ...page },
+        { dataFrameId, ...page, audience: "agent" },
         principal,
       )) as RowPage,
+    requestColumnReview: async (request) =>
+      (await app.execute(
+        "requestColumnReview",
+        request,
+        principal,
+      )) as ColumnReviewResult,
     stageDraft: options.stageDraft,
   };
 
@@ -69,7 +77,8 @@ export function createSharedMcpTools(options: {
     annotations: {
       readOnlyHint: tool.annotations.readOnlyHint,
       destructiveHint: false,
-      idempotentHint: tool.annotations.readOnlyHint,
+      idempotentHint:
+        tool.annotations.idempotentHint ?? tool.annotations.readOnlyHint,
       openWorldHint: false,
     },
     async execute(args) {

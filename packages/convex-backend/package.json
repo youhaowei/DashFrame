@@ -6,6 +6,7 @@
   "exports": {
     "./api": "./convex/_generated/api.ts",
     "./app": "./convex/app.ts",
+    "./column-reviews": "./convex/columnReviews.ts",
     "./model": "./convex/model.ts",
     "./pages": "./convex/pages.ts",
     "./package.json": "./package.json",
