@@ -21,7 +21,7 @@ test.describe("Welcome", () => {
     await homePage();
 
     await page
-      .getByLabel("Choose a CSV or JSON file to import")
+      .getByLabel("Choose a CSV, Excel or JSON file to import")
       .setInputFiles(path.join(fixturesDir, "sales_data.csv"));
 
     await expect(page).toHaveURL(/\/data-sources\/[^/?]+\?table=/, {

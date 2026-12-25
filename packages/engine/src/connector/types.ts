@@ -92,6 +92,13 @@ export interface FileParseResult {
   columnCount: number;
 }
 
+/** One table inside an uploaded file. */
+export interface FileTable {
+  /** The table's name, without the file extension. */
+  name: string;
+  parse(tableId: UUID): Promise<FileParseResult>;
+}
+
 /**
  * A remote database/table that can be queried.
  */
