@@ -16,6 +16,19 @@ export async function stageConvexFunctions(functions: string): Promise<void> {
     path.dirname(require.resolve("convex/package.json")),
     "bin/main.js",
   );
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    CONVEX_AGENT_MODE: "anonymous",
+    CONVEX_DISABLE_TELEMETRY: "1",
+  };
+  // These would win over the env file below and name a real deployment.
+  for (const key of [
+    "CONVEX_DEPLOYMENT",
+    "CONVEX_DEPLOY_KEY",
+    "CONVEX_SELF_HOSTED_URL",
+    "CONVEX_SELF_HOSTED_ADMIN_KEY",
+  ])
+    delete env[key];
   const temporary = await mkdtemp(path.join(tmpdir(), "dashframe-push-"));
   try {
     // The CLI wants a deployment to name, but contacts none here.
@@ -41,11 +54,7 @@ export async function stageConvexFunctions(functions: string): Promise<void> {
       ],
       {
         cwd: source,
-        env: {
-          ...process.env,
-          CONVEX_AGENT_MODE: "anonymous",
-          CONVEX_DISABLE_TELEMETRY: "1",
-        },
+        env,
       },
     );
     const { adminKey: _, ...request } = JSON.parse(
