@@ -176,6 +176,47 @@ describe("marks a note when a chart it is about", () => {
     );
     expect(await outdated()).toEqual(mark(ids.chartTile, ids.otherTile));
   });
+
+  it("draws a metric calculated from one that changes", async () => {
+    const [half, quarter] = [uuid(), uuid()];
+    const calculated = (id: UUID, name: string, from: UUID) =>
+      cmd("AddMetric", {
+        nodeId: ids.insight,
+        metric: {
+          id,
+          name,
+          sourceTable: ids.table,
+          aggregation: "count",
+          expression: {
+            kind: "binary",
+            operator: "divide",
+            left: { kind: "measure", measureId: from },
+            right: { kind: "constant", value: 2 },
+          },
+        },
+      });
+    await commit(
+      calculated(half, "Half", ids.revenue),
+      calculated(quarter, "Quarter", half),
+      updateNote({ aboutItemIds: [ids.chartTile] }),
+    );
+    await commit(encode(ids.chart, ids.product, { y: metric(quarter) }));
+    await user.mutation(api.notes.confirm, {
+      dashboardId: ids.dashboard,
+      noteId: ids.note,
+      chartItemIds: [ids.chartTile],
+    });
+    expect(await outdated()).toBeUndefined();
+
+    await commit(
+      cmd("UpdateMetric", {
+        nodeId: ids.insight,
+        metricId: ids.revenue,
+        updates: { aggregation: "count_distinct", columnName: "product" },
+      }),
+    );
+    expect(await outdated()).toEqual(mark(ids.chartTile));
+  });
 });
 
 it.each<[string, () => Command[]]>([
@@ -264,4 +305,15 @@ it("reports the note in draft review and marks it on publish, without conflictin
   expect(await outdated()).toEqual(mark(ids.chartTile));
   await user.mutation(api.app.publishDraft, { draftId: layoutDraft.draftId });
   expect(await outdated()).toEqual(mark(ids.chartTile));
+});
+
+it("does not warn in draft review when the draft puts an outdated chart back", async () => {
+  await commit(encode(ids.chart, ids.channel));
+  const { draftId } = await user.mutation(api.app.draftBatch, {
+    commands: [encode(ids.chart, ids.product)],
+  });
+  const review = await user.query(api.app.draftPublishReview, { draftId });
+  expect(review.diff.outdatedNotes ?? []).toEqual([]);
+  await user.mutation(api.app.publishDraft, { draftId });
+  expect(await outdated()).toBeUndefined();
 });

@@ -90,16 +90,26 @@ function dropUndrawnMetrics(
     !channels.every((value) => /^(field|metric):/.test(String(value)))
   )
     return numbers;
-  const used = stable([comparison, without(numbers, "metrics")]);
-  return {
-    ...numbers,
-    // Sorts name a metric by its result column, whose id has underscores.
-    metrics: objects(numbers.metrics).filter(({ id }) =>
-      [String(id), String(id).replaceAll("-", "_")].some((ref) =>
-        used.includes(ref),
-      ),
-    ),
-  };
+  let used = stable([comparison, without(numbers, "metrics")]);
+  const drawn = new Set<ObjectValue>(),
+    metrics = objects(numbers.metrics);
+  // A calculated metric draws on the metrics its expression names.
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const metric of metrics) {
+      const id = String(metric.id);
+      // Sorts name a metric by its result column, whose id has underscores.
+      if (
+        drawn.has(metric) ||
+        ![id, id.replaceAll("-", "_")].some((ref) => used.includes(ref))
+      )
+        continue;
+      drawn.add(metric);
+      used += stable(metric.expression ?? null);
+      grew = true;
+    }
+  }
+  return { ...numbers, metrics: metrics.filter((metric) => drawn.has(metric)) };
 }
 
 /** What a chart tile shows, as comparable text; null when it cannot be read. */
@@ -352,6 +362,11 @@ export async function previewOutdatedNotes(graph: Graph) {
       const chartNames: string[] = [];
       for (const tile of tiles) {
         if (!isAbout(note, tile.itemId)) continue;
+        // Publishing puts this chart back as the note describes it.
+        const marked = now.outdatedNotes
+          ?.find((mark) => mark.noteId === note.id)
+          ?.charts.find((chart) => chart.itemId === tile.itemId);
+        if (marked?.was === tile.now) continue;
         const item = now.layout!.find((entry) => entry.id === tile.itemId)!;
         const chart = await graph.find(
           "visualizations",
