@@ -18,6 +18,10 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import {
+  commentBody,
+  commentRanges,
+} from "./check-disable-directive-policy.mjs";
 import { parseDisableDirective } from "./oxlint-plugin-dashframe.mjs";
 
 const { SyntaxKind } = ts;
@@ -28,7 +32,8 @@ function returnsNothing(handler) {
   while (ts.isParenthesizedExpression(body)) body = body.expression;
   return (
     body.kind === SyntaxKind.NullKeyword ||
-    ts.isVoidExpression(body) ||
+    // `void 0`, not `void report(error)`.
+    (ts.isVoidExpression(body) && ts.isNumericLiteral(body.expression)) ||
     (ts.isIdentifier(body) && body.text === "undefined")
   );
 }
@@ -95,14 +100,16 @@ export function inScope(file) {
 
 /** `line|rule` pairs exempted by a next-line directive that gives a reason. */
 function exemptions(sourceFile) {
+  const { text, fileName } = sourceFile;
   const exempt = new Set();
-  sourceFile.text.split("\n").forEach((line, index) => {
-    const comment = /(?:\/\/|\/\*)(.*?)(?:\*\/\}?)?\s*$/u.exec(line)?.[1];
-    if (!comment || !/^\s*oxlint-disable-next-line\b/u.test(comment)) return;
-    const directive = parseDisableDirective(comment);
-    if (!directive?.reason) return;
-    for (const rule of directive.rules) exempt.add(`${index + 1}|${rule}`);
-  });
+  for (const range of commentRanges(text, fileName)) {
+    const body = commentBody(text, range);
+    if (!/^\s*oxlint-disable-next-line\b/u.test(body)) continue;
+    const directive = parseDisableDirective(body);
+    if (!directive?.reason) continue;
+    const { line } = sourceFile.getLineAndCharacterOfPosition(range.end);
+    for (const rule of directive.rules) exempt.add(`${line + 1}|${rule}`);
+  }
   return exempt;
 }
 

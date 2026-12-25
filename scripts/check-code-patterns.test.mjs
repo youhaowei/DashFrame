@@ -14,6 +14,8 @@ test("finds each pattern and leaves its accepted forms alone", () => {
     ["load().catch(() => undefined);", ["no-swallowed-error"]],
     ["load().catch(() => (null));", ["no-swallowed-error"]],
     ["load().catch((error) => report(error)); load().catch(report);", []],
+    ["load().catch((error) => void report(error));", []],
+    ["load().catch(() => void 0);", ["no-swallowed-error"]],
     ["let open = 0;", ["no-module-state"]],
     ["export let open = 0;", ["no-module-state"]],
     [
@@ -31,6 +33,7 @@ test("only a named directive with a reason exempts the next line", () => {
   const directive = "oxlint-disable-next-line dashframe/no-type-assertion";
   assert.deepEqual(rules(`// ${directive} -- parsed above\n${line}`), []);
   assert.deepEqual(rules(`f({/* ${directive} -- parsed above */\n${line}`), []);
+  assert.equal(rules(`f("// ${directive} -- text");\n${line}`).length, 1);
   assert.equal(rules(`// ${directive}\n${line}`).length, 1);
   assert.equal(rules(`// ${directive} -- parsed above\n\n${line}`).length, 1);
   assert.equal(
