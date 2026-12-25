@@ -73,6 +73,7 @@ export async function publishMaterialization(
     fieldIds: [...frame.fieldIds],
     rowCount: frame.rowCount,
     schema: frame.schema.map(({ id, name, type }) => ({ id, name, type })),
+    ...(frame.lineage ? { lineage: frame.lineage } : {}),
   });
   const provenanceMetadata = (
     provenance: PublishMaterialization["provenance"],

@@ -3,10 +3,12 @@ import { OverlayScrollArea, WorkbenchPaneHeader } from "@dashframe/ui";
 import { cn } from "@wystack/ui-react";
 import type { ReactNode } from "react";
 import {
+  affectedArtifacts,
   draftStatus,
   type DraftReview,
   type DraftSummary,
 } from "./draft-review";
+import { DraftFeedback } from "./DraftFeedback";
 
 const DATE_TIME = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium",
@@ -54,17 +56,22 @@ export interface DraftConfigPaneProps {
  * it can publish. Only facts that change the decision to publish are shown.
  */
 export function DraftConfigPane({ draft, review }: DraftConfigPaneProps) {
-  const status = review ? draftStatus(review) : null;
+  const status = review ? draftStatus(review, draft.openFeedbackCount) : null;
   const created = formatTime(draft.createdAt);
   const updated = formatTime(draft.updatedAt);
-  const diff = review?.diff as PreviewDiff | undefined;
-  const affected = diff?.affectedDownstream.length ?? 0;
+  const affected = review
+    ? affectedArtifacts(review.diff as PreviewDiff).length
+    : 0;
 
   return (
     <div className="flex h-full flex-col bg-neutral-bg text-xs">
       <WorkbenchPaneHeader title="Draft">{null}</WorkbenchPaneHeader>
       <OverlayScrollArea className="min-h-0 flex-1">
         <dl className="space-y-4 px-3.5 pb-4">
+          {draft.intent && (
+            <Setting label="What it's for">{draft.intent}</Setting>
+          )}
+
           {status && (
             <Setting label="Status">
               <span
@@ -102,10 +109,12 @@ export function DraftConfigPane({ draft, review }: DraftConfigPaneProps) {
 
           {affected > 0 && (
             <Setting label="Also affected">
-              {affected} item{affected === 1 ? "" : "s"} downstream
+              {affected} item{affected === 1 ? "" : "s"}
             </Setting>
           )}
         </dl>
+        {/* Remount per draft so a half-written comment never moves to another. */}
+        <DraftFeedback key={draft.draftId} draftId={draft.draftId} />
       </OverlayScrollArea>
     </div>
   );

@@ -220,6 +220,86 @@ function ChartPresentationPreview(
   );
 }
 
+/**
+ * Draws a chart from definitions that may not be saved, such as the ones a
+ * draft proposes, as a dashboard will draw them. The result is computed for
+ * this view only and never becomes the insight's saved result.
+ */
+export function UnsavedVisualizationPreview(props: {
+  visualization: Visualization;
+  insight: Insight;
+  dataTable: DataTable | undefined;
+  /** Name a metric's column in axis titles, joined tables' fields included. */
+  metricLabelFields: Field[];
+  height: number;
+  fallback: React.ReactNode;
+}) {
+  const { visualization, insight, fallback } = props;
+  return (
+    <VisualizationErrorBoundary
+      resetKey={JSON.stringify([visualization, insight])}
+      fallback={fallback}
+    >
+      <UnsavedVisualizationPreviewContent {...props} />
+    </VisualizationErrorBoundary>
+  );
+}
+
+function UnsavedVisualizationPreviewContent({
+  visualization: definition,
+  insight,
+  dataTable,
+  metricLabelFields,
+  height,
+  fallback,
+}: Parameters<typeof UnsavedVisualizationPreview>[0]) {
+  const visualization = useMemo(
+    () => ({
+      ...definition,
+      encoding: reportEncoding(
+        definition.encoding ?? {},
+        insight,
+        undefined,
+        dataTable?.fields ?? [],
+        definition.visualizationType,
+      ),
+    }),
+    [definition, insight, dataTable?.fields],
+  );
+  const presentation = useMemo(
+    () =>
+      buildChartPresentation(
+        insight,
+        visualization.encoding,
+        visualization.visualizationType,
+      ),
+    [insight, visualization],
+  );
+  const result = useInsightPagination({
+    insight,
+    showModelPreview: true,
+    presentation,
+  });
+  return (
+    <ResolvedVisualizationPreview
+      visualization={visualization}
+      height={height}
+      fallback={fallback}
+      thumbnail={false}
+      columnDisplayNames={result.columnDisplayNames}
+      metricLabelFields={metricLabelFields}
+      insight={insight}
+      dataTable={dataTable}
+      instanceAwareFields={result.resolvedFields}
+      viewName={result.dataFrameId}
+      isReady={result.isReady}
+      error={result.error}
+      isLoadingInsight={false}
+      presentationApplied={Boolean(presentation)}
+    />
+  );
+}
+
 function VisualizationPreviewContent({
   visualization,
   height = PREVIEW_HEIGHT,

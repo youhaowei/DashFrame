@@ -140,7 +140,12 @@ async function flushCleanup(ctx: HostContext) {
 /** Fence uncertain HTTP outcomes before releasing any staged credentials. */
 export async function executeHostCommandBatch(
   ctx: HostContext,
-  input: { commands: unknown; operationId?: string; draftId?: string },
+  input: {
+    commands: unknown;
+    operationId?: string;
+    draftId?: string;
+    intent?: string;
+  },
   mode: "commit" | "draft",
 ) {
   const commands = commandsInput.parse(
@@ -156,6 +161,7 @@ export async function executeHostCommandBatch(
           commands: redactCredentialSlots(commands),
           mode,
           draftId: input.draftId,
+          intent: input.intent,
         }),
       )
       .digest("hex"),
@@ -183,6 +189,7 @@ export async function executeHostCommandBatch(
         mode,
         stagedRefs,
         ...(input.draftId ? { draftId: input.draftId } : {}),
+        ...(input.intent ? { intent: input.intent } : {}),
       });
     }
     gateHostBatchStatus(prior.status, identity.operationId);

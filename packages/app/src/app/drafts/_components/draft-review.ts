@@ -43,6 +43,14 @@ export type DraftChange =
       lateBound: LateBoundEntry[];
     };
 
+/**
+ * What else the draft reaches, in things a reviewer knows. Cached results are
+ * internal, so they are never listed or counted.
+ */
+export function affectedArtifacts(diff: PreviewDiff): PreviewDownstreamNode[] {
+  return diff.affectedDownstream.filter(({ kind }) => kind !== "dataFrame");
+}
+
 export function draftChanges(review: DraftReview): DraftChange[] {
   const diff = review.diff as PreviewDiff;
   const lateBound = review.lateBound as LateBoundEntry[];
@@ -58,7 +66,7 @@ export function draftChanges(review: DraftReview): DraftChange[] {
       lateBound: lateBound.filter((entry) =>
         commandIndexes.includes(entry.commandIndex),
       ),
-      downstream: diff.affectedDownstream.filter(
+      downstream: affectedArtifacts(diff).filter(
         (entry) => entry.via.kind === node.kind && entry.via.id === node.nodeId,
       ),
     };
@@ -126,8 +134,15 @@ export type DraftStatus =
   | { tone: "ready"; label: string }
   | { tone: "blocked"; label: string };
 
-/** Whether the draft can publish, and if not, the one reason that decides it. */
-export function draftStatus(review: DraftReview): DraftStatus {
+/**
+ * Whether the draft can publish, and if not, the one reason that decides it.
+ * A draft sent back can still publish, but it is not what the reviewer asked
+ * for until its author answers.
+ */
+export function draftStatus(
+  review: DraftReview,
+  openFeedbackCount: number,
+): DraftStatus {
   const unbound = review.lateBound.length;
   if (review.commandCount === 0)
     return { tone: "blocked", label: "No changes yet" };
@@ -144,6 +159,8 @@ export function draftStatus(review: DraftReview): DraftStatus {
       tone: "blocked",
       label: `${unbound} value${unbound === 1 ? "" : "s"} to fill in`,
     };
+  if (openFeedbackCount > 0)
+    return { tone: "blocked", label: "Sent back for changes" };
   return { tone: "ready", label: "Ready to publish" };
 }
 
