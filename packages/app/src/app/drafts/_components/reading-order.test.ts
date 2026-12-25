@@ -27,6 +27,8 @@ describe("inReadingOrder", () => {
       sorts: [{ field: REGION, direction: "desc" as const }],
     };
     expect(inReadingOrder(sorted)).toBe(sorted);
+    // A chart's monthly rows can't follow an order meant for single days.
+    expect(inReadingOrder(sorted, true).sorts).toHaveLength(2);
     const limited = { ...INSIGHT, reporting: { limit: 10 } };
     expect(inReadingOrder(limited)).toBe(limited);
   });
@@ -49,6 +51,22 @@ describe("orderRows", () => {
       [1, "West"],
       [1, null],
       [2, "East"],
+    ]);
+    const ordered = (values: string[]) =>
+      orderRows(
+        values.map((value) => ({ value })),
+        ["value"],
+      ).map(({ value }) => value);
+    expect(ordered(["April", "January", "March"])).toEqual([
+      "January",
+      "March",
+      "April",
+    ]);
+    // Text that only happens to hold month names stays alphabetical.
+    expect(ordered(["September", "P", "October"])).toEqual([
+      "October",
+      "P",
+      "September",
     ]);
   });
 });

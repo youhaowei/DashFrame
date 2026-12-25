@@ -7,10 +7,21 @@ import {
   metricIdToColumnAlias,
   reportMeasureFormats,
 } from "@dashframe/engine";
-import type { ColumnType, Insight } from "@dashframe/types";
+import type {
+  ColumnType,
+  Insight,
+  InsightPresentation,
+} from "@dashframe/types";
 import { Button, Spinner, cn } from "@wystack/ui-react";
 import { useMemo, type ReactNode } from "react";
-import { inReadingOrder, orderRows } from "./reading-order";
+import {
+  groupGrain,
+  groupName,
+  groupedPresentation,
+  periodNames,
+  type DateGroups,
+} from "./chart-dates";
+import { inReadingOrder, orderRows, readingColumns } from "./reading-order";
 import {
   compareResults,
   comparisonSummary,
@@ -36,6 +47,7 @@ function readColumns(
   insight: Insight,
   schema: readonly { id: string; type: string }[],
   labels: Readonly<Record<string, string>>,
+  presentation: InsightPresentation | undefined,
 ): ReadColumn[] {
   const formats = reportMeasureFormats(insight);
   const formatted = new Set(
@@ -49,22 +61,34 @@ function readColumns(
       grain,
     ]),
   );
+  const groups = new Map(
+    Object.entries(presentation?.transforms ?? {}).map(([id, group]) => [
+      fieldIdToColumnAlias(id),
+      group,
+    ]),
+  );
   return schema
     .filter(({ id }) => id !== "__report_grouping")
     .map(({ id, type }) => {
       const metric = METRIC_COLUMN.test(id);
-      const grain = grains.get(id);
+      const group = groups.get(id);
+      const grain = group ? groupGrain(group) : grains.get(id);
+      const quarter =
+        group?.kind === "categorical" && group.groupBy === "quarter";
       return {
         id,
         label: labels[id] ?? id,
         metric,
-        grain,
+        // The host groups by the insight's own periods first: a year's total put
+        // in January is not January's, so both groupings must match.
+        grain: group ? `${grains.get(id) ?? ""}:${groupName(group)}` : grain,
         format: (value) => {
           if (metric)
             return formatted.has(id)
               ? formatMeasureValue(value, formats[id])
               : formatMetricValue(value, type as ColumnType);
           if (value === null || value === undefined) return "(empty)";
+          if (quarter) return `Q${String(value)}`;
           return (
             (grain ? formatDateGrainLabel(value, grain) : null) ??
             formatCellValue(value, type as ColumnType)
@@ -74,27 +98,35 @@ function readColumns(
     });
 }
 
-function useResult(definition: Insight | undefined) {
+function useResult(definition: Insight | undefined, dateGroups: DateGroups) {
+  const presentation =
+    definition && groupedPresentation(definition, dateGroups);
+  const grouped = presentation !== undefined;
   const insight = useMemo(
-    () => definition && inReadingOrder(definition),
-    [definition],
+    () => definition && inReadingOrder(definition, grouped),
+    [definition, grouped],
   );
   const result = useInsightPagination({
     insight,
+    presentation,
     showModelPreview: true,
     enabled: insight !== undefined,
   });
   const { schema, sampleRows, totalCount, columnDisplayNames } = result;
   const columns = useMemo(
-    () => (insight ? readColumns(insight, schema, columnDisplayNames) : []),
-    [insight, schema, columnDisplayNames],
+    () =>
+      insight
+        ? readColumns(insight, schema, columnDisplayNames, presentation)
+        : [],
+    // oxlint-disable-next-line react-hooks-js/exhaustive-deps -- presentation is rebuilt each render from these.
+    [insight, schema, columnDisplayNames, dateGroups],
   );
   const rows = useMemo(
     () =>
-      insight && insight !== definition
-        ? orderRows(sampleRows, insight.sorts?.map(({ field }) => field) ?? [])
+      insight && (grouped || insight !== definition)
+        ? orderRows(sampleRows, readingColumns(insight))
         : sampleRows,
-    [insight, definition, sampleRows],
+    [insight, definition, grouped, sampleRows],
   );
   // Total rows are left out of the sample but counted, so an insight with
   // totals is never taken as loaded whole.
@@ -106,6 +138,7 @@ function useResult(definition: Insight | undefined) {
   return {
     columns,
     data,
+    presentation,
     totalCount,
     isReady: result.isReady,
     error: result.error,
@@ -117,12 +150,15 @@ function useResult(definition: Insight | undefined) {
 export function InsightNumbers({
   before,
   after,
+  dateGroups,
 }: {
   before: Insight | undefined;
   after: Insight | undefined;
+  /** How the charts on this insight group its dates; both sides follow it. */
+  dateGroups: DateGroups;
 }) {
-  const prior = useResult(before);
-  const next = useResult(after);
+  const prior = useResult(before, dateGroups);
+  const next = useResult(after, dateGroups);
   const sides = [
     { label: "Before", insight: before, result: prior },
     { label: "After", insight: after, result: next },
@@ -158,6 +194,7 @@ export function InsightNumbers({
     return (
       <ComparedTable
         rows={compared}
+        presentation={next.presentation}
         columns={[
           ...next.columns,
           ...prior.columns.filter(
@@ -178,6 +215,7 @@ export function InsightNumbers({
             title={sides.length > 1 || label === "Before" ? label : undefined}
             columns={result.columns}
             rowCount={result.totalCount}
+            presentation={result.presentation}
           >
             {result.data.rows.slice(0, MAX_ROWS).map((row, index) => (
               <tr key={index}>
@@ -197,9 +235,11 @@ export function InsightNumbers({
 
 function ComparedTable({
   rows,
+  presentation,
   columns,
 }: {
   rows: ComparedRow[];
+  presentation: InsightPresentation | undefined;
   columns: ReadColumn[];
 }) {
   // A long table leads with what the reviewer came for.
@@ -214,6 +254,7 @@ function ComparedTable({
       title={comparisonSummary(rows)}
       columns={columns}
       rowCount={rows.length}
+      presentation={presentation}
     >
       {ordered.slice(0, MAX_ROWS).map((row) => (
         <tr key={row.key}>
@@ -305,11 +346,13 @@ function ResultTable({
   title,
   columns,
   rowCount,
+  presentation,
   children,
 }: {
   title: string | undefined;
   columns: ReadColumn[];
   rowCount: number;
+  presentation: InsightPresentation | undefined;
   children: ReactNode;
 }) {
   return (
@@ -346,6 +389,11 @@ function ResultTable({
       {rowCount > MAX_ROWS && (
         <p className="px-2 pt-1 text-[11px] text-neutral-fg-subtle tabular-nums">
           {`Showing ${MAX_ROWS} of ${rowCount.toLocaleString("en-US")} rows`}
+        </p>
+      )}
+      {presentation && (
+        <p className="px-2 pt-1 text-[11px] text-neutral-fg-subtle">
+          {`Grouped by ${periodNames(presentation)}, like the chart.`}
         </p>
       )}
     </figure>
