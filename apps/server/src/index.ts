@@ -597,7 +597,7 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
 
   closeOnSignal(project, server, engine);
   // A wildcard bind address is not one every system can connect to.
-  const port = Number(new URL(server.url).port);
+  const port = Number(new URL(server.url).port || 80);
   const { origin } = new URL(
     mcpEndpoint(opts.hostname ?? "127.0.0.1", port, undefined),
   );
