@@ -18,7 +18,8 @@
  * decode the same bytes in transport with `arrowIpcToJsonRows`.
  *
  * `registerArrowTable` accepts an Arrow IPC stream buffer, decodes it with
- * apache-arrow, and ingests it into a DuckDB table via the typed Appender API.
+ * apache-arrow, and ingests it into a DuckDB table through an Appender, a
+ * vector at a time (`arrow-append.ts`).
  * The host creates no row-shaped staging file on ingest. The default `:memory:`
  * database has no persistent database file, though an unsandboxed DuckDB may
  * spill temporary data to disk under memory pressure. Tables persist for the
@@ -29,37 +30,23 @@
  * They share the wire format but NOT JS value semantics (`.get()` differs per
  * type — Date32/64 is the known case, #95). The knowledge of what a type means
  * on each side is not here: it lives in `@dashframe/engine`'s type-translation
- * contract, which this module reads for the DDL type and the value
- * conversions. What stays here is the `apache-arrow` and DuckDB Appender API
- * calls the contract cannot make without those dependencies. When adding an
+ * contract, which `arrow-append.ts` reads for the DDL type and the value
+ * conversions. What stays there is the `apache-arrow` and DuckDB calls the
+ * contract cannot make without those dependencies. When adding an
  * Arrow type, add it to the contract and pin a value-equality check across the
  * seam (`arrow-roundtrip.test.ts`).
  */
+import { quoteIdentifier, type QueryEngine } from "@dashframe/engine";
 import {
-  arrowDateToDuckDBDays,
-  DEFAULT_DUCKDB_INGEST_TYPE,
-  DUCKDB_INGEST_TYPE_BY_ARROW_TYPE,
-  quoteIdentifier,
-  type IngestibleArrowTypeName,
-  type QueryEngine,
-} from "@dashframe/engine";
-import {
-  DuckDBDateValue,
   DuckDBInstance,
-  DuckDBTimestampValue,
   JsonDuckDBValueConverter,
   type DuckDBConnection as Connection,
   type DuckDBAppender,
   type DuckDBValue,
 } from "@duckdb/node-api";
-import {
-  RecordBatchReader,
-  Type as ArrowType,
-  tableFromIPC,
-  type Field,
-  type RecordBatch,
-} from "apache-arrow";
+import { RecordBatchReader, tableFromIPC, type Field } from "apache-arrow";
 
+import { appendArrowBatches, arrowFieldToDuckDBType } from "./arrow-append";
 import { duckdbColumnsToArrowIpc, type ResultColumn } from "./arrow-encode";
 import { tableKey } from "./table-identity";
 
@@ -136,7 +123,6 @@ export interface NativeDuckDBEngineOptions {
   restrictFileAccess?: boolean;
 }
 
-type BatchSignals = readonly (AbortSignal | undefined)[];
 type RunBatchNative = <T>(operation: () => Promise<T>) => Promise<T>;
 
 /**
@@ -675,7 +661,7 @@ export class NativeDuckDBEngine implements QueryEngine {
           connection,
           name,
           batches,
-          [operationSignal],
+          operationSignal,
           (operation) => operation(),
         );
         this._registeredTables.set(tableKey(name), name);
@@ -740,27 +726,11 @@ export class NativeDuckDBEngine implements QueryEngine {
         // round-trip. An unsandboxed DuckDB may still spill internally.
         const appender = await conn.createAppender(stagingName);
         try {
-          const columns = fields.map((f) => ({
-            field: f,
-            vector: arrowTable.getChild(f.name),
-          }));
-          const rowCount = arrowTable.numRows;
-          for (let i = 0; i < rowCount; i++) {
-            // A large buffer spends nearly all of this operation inside this
-            // loop, and a caller that gave up should not wait out the whole
-            // ingest. Checking `aborted` alone would not achieve that: the
-            // loop is synchronous, so a timer- or socket-driven abort could
-            // not even run until it finished. Yielding to the event loop
-            // first is what makes the check able to see anything.
-            if ((i & 0x3ff) === 0) {
-              await yieldToEventLoop();
-              throwIfAborted(operationSignal);
-            }
-            for (const col of columns) {
-              appendArrowValue(appender, col.field, col.vector?.get(i));
-            }
-            appender.endRow();
-          }
+          await appendArrowBatches(
+            appender,
+            arrowTable.batches,
+            operationSignal,
+          );
           throwIfAborted(operationSignal);
           appender.flushSync();
         } catch (err) {
@@ -853,8 +823,8 @@ export class NativeDuckDBEngine implements QueryEngine {
           throw new Error("Arrow batch schema does not match the first batch");
         }
 
-        await appendArrowRows(appender, batch, fields, [operationSignal]);
-        appender!.flushSync();
+        await appendArrowBatches(appender, [batch], operationSignal);
+        appender.flushSync();
       }
       throwIfAborted(operationSignal);
       appender.closeSync();
@@ -996,18 +966,6 @@ function normalizeOperationError(error: unknown, signal: AbortSignal): unknown {
   );
 }
 
-/**
- * Hand the event loop one turn. A synchronous ingest loop starves timers and
- * I/O callbacks, so an `AbortSignal` driven by either cannot fire until the
- * loop ends — checking `aborted` without yielding first can only ever observe
- * an abort that had already happened when the loop started.
- */
-function yieldToEventLoop(): Promise<void> {
-  return new Promise((resolve) => {
-    setImmediate(resolve);
-  });
-}
-
 function throwIfAborted(signal?: AbortSignal): void {
   if (signal?.aborted) {
     throw signal.reason instanceof Error
@@ -1112,10 +1070,10 @@ async function replaceArrowTableFromBatches(
   connection: Connection,
   name: string,
   batches: AsyncIterable<Uint8Array>,
-  signals: BatchSignals,
+  signal: AbortSignal,
   runNative: RunBatchNative,
 ): Promise<void> {
-  throwIfAnyAborted(signals);
+  signal.throwIfAborted();
   await runNative(() => connection.run("BEGIN TRANSACTION"));
   let committed = false;
   try {
@@ -1123,20 +1081,20 @@ async function replaceArrowTableFromBatches(
       connection,
       name,
       batches,
-      signals,
+      signal,
       runNative,
     );
-    throwIfAnyAborted(signals);
+    signal.throwIfAborted();
     await runNative(() =>
       connection.run(
         `CREATE OR REPLACE TABLE ${quoteIdentifier(name)} AS SELECT * FROM ${quoteIdentifier(stagingName)}`,
       ),
     );
-    throwIfAnyAborted(signals);
+    signal.throwIfAborted();
     await runNative(() =>
       connection.run(`DROP TABLE ${quoteIdentifier(stagingName)}`),
     );
-    throwIfAnyAborted(signals);
+    signal.throwIfAborted();
     await runNative(() => connection.run("COMMIT"));
     committed = true;
   } finally {
@@ -1154,7 +1112,7 @@ async function stageArrowBatches(
   connection: Connection,
   name: string,
   batches: AsyncIterable<Uint8Array>,
-  signals: BatchSignals,
+  signal: AbortSignal,
   runNative: RunBatchNative,
 ): Promise<string> {
   const stagingName = `__staging_${name}_${nextStagingId()}`;
@@ -1164,13 +1122,13 @@ async function stageArrowBatches(
   let producerDone = false;
   try {
     for (;;) {
-      const next = await nextBatchWithAbort(iterator, signals);
+      const next = await nextBatchWithAbort(iterator, signal);
       if (next.done) {
         producerDone = true;
         break;
       }
       const arrow = next.value;
-      throwIfAnyAborted(signals);
+      signal.throwIfAborted();
       const table = tableFromIPC(arrow);
       const fields = table.schema.fields;
       if (fields.length === 0) {
@@ -1195,17 +1153,17 @@ async function stageArrowBatches(
             `CREATE TABLE ${quoteIdentifier(stagingName)} (${columnDefs})`,
           ),
         );
-        throwIfAnyAborted(signals);
+        signal.throwIfAborted();
         appender = await runNative(() =>
           connection.createAppender(stagingName),
         );
       }
-      await appendArrowRows(appender, table, fields, signals);
+      await appendArrowBatches(appender, table.batches, signal);
     }
     if (!appender) {
       throw new Error(`Arrow batch stream for table "${name}" is empty`);
     }
-    throwIfAnyAborted(signals);
+    signal.throwIfAborted();
     appender.flushSync();
     appender.closeSync();
     appender = null;
@@ -1226,45 +1184,15 @@ async function stageArrowBatches(
   }
 }
 
-async function appendArrowRows(
-  appender: DuckDBAppender,
-  table: Pick<RecordBatch, "getChild" | "numRows">,
-  fields: readonly Field[],
-  signals: BatchSignals,
-): Promise<void> {
-  const columns = fields.map((field) => ({
-    field,
-    vector: table.getChild(field.name),
-  }));
-  for (let row = 0; row < table.numRows; row++) {
-    if ((row & 2047) === 0) {
-      await new Promise<void>((resolve) => {
-        setImmediate(resolve);
-      });
-      throwIfAnyAborted(signals);
-    }
-    for (const column of columns) {
-      appendArrowValue(appender, column.field, column.vector?.get(row));
-    }
-    appender.endRow();
-  }
-}
-
-function throwIfAnyAborted(signals: BatchSignals): void {
-  for (const signal of signals) signal?.throwIfAborted();
-}
-
 function nextBatchWithAbort(
   iterator: AsyncIterator<Uint8Array>,
-  signals: BatchSignals,
+  signal: AbortSignal,
 ): Promise<IteratorResult<Uint8Array>> {
-  throwIfAnyAborted(signals);
+  signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     let settled = false;
     const cleanup = () => {
-      for (const signal of signals) {
-        signal?.removeEventListener("abort", onAbort);
-      }
+      signal.removeEventListener("abort", onAbort);
     };
     const settle = (
       callback: typeof resolve | typeof reject,
@@ -1278,16 +1206,14 @@ function nextBatchWithAbort(
     const onAbort = () => {
       iterator.return?.().catch(() => {});
       try {
-        throwIfAnyAborted(signals);
+        signal.throwIfAborted();
       } catch (error) {
         settle(reject, error);
       }
     };
-    for (const signal of signals) {
-      signal?.addEventListener("abort", onAbort, { once: true });
-    }
+    signal.addEventListener("abort", onAbort, { once: true });
     try {
-      throwIfAnyAborted(signals);
+      signal.throwIfAborted();
     } catch (error) {
       settle(reject, error);
       return;
@@ -1297,121 +1223,4 @@ function nextBatchWithAbort(
       (error: unknown) => settle(reject, error),
     );
   });
-}
-
-/**
- * Arrow -> DuckDB ingest: the DDL type and the Appender call for one field.
- *
- * Which DuckDB type an Arrow type becomes is the shared contract's decision
- * (`DUCKDB_INGEST_TYPE_BY_ARROW_TYPE` in `@dashframe/engine`); the Appender
- * method that carries a value there is this module's, because only this side
- * has `@duckdb/node-api`. Pairing them in one table keeps a type from being
- * declared one way and appended another.
- *
- * The renderer's producer (`createArrowIPCBufferFromRows` in engine-browser)
- * emits exactly four Arrow types — Float64, Bool, TimestampMillisecond, Utf8 —
- * which map losslessly. Int/Date are covered for robustness against other
- * producers; anything else degrades to VARCHAR via String().
- */
-type ArrowValueAppender = (appender: DuckDBAppender, value: unknown) => void;
-
-type ArrowTypeAdapter = {
-  duckdbType: string;
-  append: ArrowValueAppender;
-};
-
-const APPEND_AS_VARCHAR: ArrowValueAppender = (appender, value) =>
-  appender.appendVarchar(String(value));
-
-/**
- * How each Arrow type the contract names is handed to the DuckDB Appender.
- *
- * apache-arrow's `.get()` normalizes values per logical type: Timestamp and
- * Date come back as epoch milliseconds (number), Int64 as bigint, the rest as
- * their natural JS primitives. The millis -> day conversion is the contract's
- * (`arrowDateToDuckDBDays`); the millis -> micros factor below is local,
- * because it belongs to the DuckDB Appender call it sits in.
- */
-const ARROW_VALUE_APPENDERS: Record<
-  IngestibleArrowTypeName,
-  ArrowValueAppender
-> = {
-  Bool: (appender, value) => appender.appendBoolean(Boolean(value)),
-  Int: (appender, value) =>
-    appender.appendBigInt(
-      typeof value === "bigint" ? value : BigInt(Math.trunc(Number(value))),
-    ),
-  Float: (appender, value) => appender.appendDouble(Number(value)),
-  // Arrow JS yields epoch millis; DuckDB TIMESTAMP stores micros.
-  Timestamp: (appender, value) =>
-    appender.appendTimestamp(
-      new DuckDBTimestampValue(BigInt(Math.round(Number(value))) * 1000n),
-    ),
-  Date: (appender, value) =>
-    appender.appendDate(new DuckDBDateValue(arrowDateToDuckDBDays(value))),
-  Utf8: APPEND_AS_VARCHAR,
-  LargeUtf8: APPEND_AS_VARCHAR,
-};
-
-/** Where an Arrow type the contract does not name lands. */
-const FALLBACK_ARROW_ADAPTER: ArrowTypeAdapter = {
-  duckdbType: DEFAULT_DUCKDB_INGEST_TYPE,
-  append: APPEND_AS_VARCHAR,
-};
-
-/**
- * Compile-time proof that every Arrow type name the contract lists is a real
- * `Type` member. The contract cannot import apache-arrow, so a typo there
- * would otherwise resolve to `undefined` and quietly send that type to the
- * VARCHAR fallback instead of failing.
- */
-const CONTRACT_NAMES_RESOLVE: Record<IngestibleArrowTypeName, number> =
-  ArrowType;
-
-/**
- * The contract names Arrow types; `ArrowType` (apache-arrow's own `Type` enum)
- * turns a name into the id a field actually carries. Resolving here rather
- * than copying enum values into the shared module keeps one table and one
- * place a name is checked.
- */
-const ARROW_TYPE_ADAPTERS = new Map<number, ArrowTypeAdapter>(
-  Object.entries(DUCKDB_INGEST_TYPE_BY_ARROW_TYPE).map(([name, duckdbType]) => [
-    CONTRACT_NAMES_RESOLVE[name as IngestibleArrowTypeName],
-    {
-      duckdbType,
-      append: ARROW_VALUE_APPENDERS[name as IngestibleArrowTypeName],
-    },
-  ]),
-);
-
-function arrowTypeAdapter(field: Field): ArrowTypeAdapter {
-  return (
-    ARROW_TYPE_ADAPTERS.get(field.type.typeId as number) ??
-    FALLBACK_ARROW_ADAPTER
-  );
-}
-
-function arrowFieldToDuckDBType(field: Field): string {
-  return arrowTypeAdapter(field).duckdbType;
-}
-
-/**
- * Append one Arrow value to a DuckDB Appender using the typed append method
- * matching the column type chosen by `arrowFieldToDuckDBType`.
- *
- * Date32 (DAY) and Date64 (MILLISECOND) share one adapter: apache-arrow (v21)
- * normalizes both units to epoch millis through the Date visitor on `.get()`,
- * so both go through the contract's single millis -> days conversion. The
- * cross-library round-trip test pins that for both.
- */
-function appendArrowValue(
-  appender: DuckDBAppender,
-  field: Field,
-  value: unknown,
-): void {
-  if (value === null || value === undefined) {
-    appender.appendNull();
-    return;
-  }
-  arrowTypeAdapter(field).append(appender, value);
 }

@@ -1,4 +1,8 @@
-import { DuckDBConnection, DuckDBInstance } from "@duckdb/node-api";
+import {
+  DuckDBAppender,
+  DuckDBConnection,
+  DuckDBInstance,
+} from "@duckdb/node-api";
 import {
   Bool,
   Float64,
@@ -944,22 +948,25 @@ describe("NativeDuckDBEngine — real native DuckDB", () => {
         ),
       }),
     );
-    // Calibrate against this machine rather than a fixed millisecond budget:
-    // an uninterrupted ingest of the same buffer is the baseline, and an abort
-    // fired early in the loop has to land in a fraction of it. Without the
-    // yield the rejection still happens — at the post-loop check, after paying
-    // for the whole ingest — so only the elapsed time can tell the two apart.
-    const baselineStart = performance.now();
-    await engine.registerArrowTable("df_baseline", arrow);
-    const baseline = performance.now() - baselineStart;
-
+    // Without the yield the rejection still happens, at the check after the
+    // loop, so what tells the two apart is how much was written before it.
+    // The timer starts at the first write: any earlier, and an abort seen
+    // before the loop would pass too.
     const controller = new AbortController();
-    setTimeout(() => controller.abort(), 2);
-    const abortedStart = performance.now();
+    const append = DuckDBAppender.prototype.appendDataChunk;
+    const writes = vi
+      .spyOn(DuckDBAppender.prototype, "appendDataChunk")
+      .mockImplementation(function (this: DuckDBAppender, chunk) {
+        if (writes.mock.calls.length === 1)
+          setTimeout(() => controller.abort(), 0);
+        append.call(this, chunk);
+      });
     await expect(
       engine.registerArrowTable("df_timed_out", arrow, controller.signal),
     ).rejects.toMatchObject({ name: "AbortError" });
-    expect(performance.now() - abortedStart).toBeLessThan(baseline / 2);
+    expect(writes).toHaveBeenCalled();
+    expect(writes.mock.calls.length).toBeLessThan(400_000 / 2_048 / 2);
+    writes.mockRestore();
     expect(engine.hasTable("df_timed_out")).toBe(false);
   });
 

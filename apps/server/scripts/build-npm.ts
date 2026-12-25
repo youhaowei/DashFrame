@@ -70,7 +70,7 @@ const { metafile } = await build({
   format: "esm",
   target: "node20.19",
   conditions: ["bun"],
-  external: ["@duckdb/node-api", "convex", "convex/*"],
+  external: ["@duckdb/node-api", "@duckdb/node-bindings", "convex", "convex/*"],
   // Only the package's own entry runs; the source entries are inlined modules.
   define: { "import.meta.main": "false" },
   // Bundled CommonJS packages call require() for Node's built-in modules.
@@ -127,6 +127,10 @@ await writeFile(
       dependencies: {
         "@duckdb/node-api": await installedVersion(
           "@duckdb/node-api",
+          path.join(root, "packages/engine-server"),
+        ),
+        "@duckdb/node-bindings": await installedVersion(
+          "@duckdb/node-bindings",
           path.join(root, "packages/engine-server"),
         ),
         convex: await installedVersion("convex", server),
