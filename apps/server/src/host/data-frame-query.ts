@@ -78,6 +78,7 @@ export async function ensureRegistered(
   // Every bound runtime can register: the engine interface is total.
   if (!runtime || !storage) throw new Error("TARGET_NOT_READY");
   if (!(await storage.exists(id))) throw new Error("FRAME_UNAVAILABLE");
+  // A frame id always names the same bytes, so a loaded table never goes stale.
   await loadTableOnce(
     runtime,
     runtime.coalescingIdentity ?? runtime,
@@ -134,6 +135,23 @@ async function revokedDuringRegistration(
   return true;
 }
 
+/** Loads a frame the project owns. False, with no table left, once it is gone. */
+async function loadOwnedFrame(
+  ctx: HostContext,
+  id: UUID,
+  name: string,
+): Promise<boolean> {
+  try {
+    await ensureRegistered(ctx, id, name);
+  } catch (error) {
+    if (await revokedDuringRegistration(ctx, id, name)) return false;
+    throw error;
+  }
+  if (await frameIsOwned(ctx, id)) return true;
+  await ctx.dataPlaneRuntime?.unregisterTable(name);
+  return false;
+}
+
 /**
  * Loads a frame and reads it, but only for as long as the project owns it.
  * Loading and reading both cross asynchronous boundaries where the frame can
@@ -146,25 +164,16 @@ export async function readOwnedFrame<T>(
   read: (table: string) => Promise<T>,
 ): Promise<{ value: T } | undefined> {
   const name = frameTableName(id);
-  try {
-    await ensureRegistered(ctx, id, name);
-  } catch (error) {
-    if (await revokedDuringRegistration(ctx, id, name)) return undefined;
-    throw error;
-  }
-  if (!(await frameIsOwned(ctx, id))) {
-    await ctx.dataPlaneRuntime?.unregisterTable(name);
-    return undefined;
-  }
+  if (!(await loadOwnedFrame(ctx, id, name))) return undefined;
   let value: T;
   try {
     value = await read(name);
   } catch (error) {
-    // Cleanup can drop a loaded table just before it is read. Load it again
-    // and retry once; any other failure surfaces unchanged.
-    if (ctx.dataPlaneRuntime!.hasTable(name) || !(await frameIsOwned(ctx, id)))
-      throw error;
-    await ensureRegistered(ctx, id, name);
+    // Cleanup can drop a loaded table just before the read. Load it again and
+    // retry once; a closed engine or any other failure surfaces unchanged.
+    const runtime = ctx.dataPlaneRuntime!;
+    if (!runtime.isReady() || runtime.hasTable(name)) throw error;
+    if (!(await loadOwnedFrame(ctx, id, name))) return undefined;
     value = await read(name);
   }
   // Never return what was read unless the project still owns the frame.
