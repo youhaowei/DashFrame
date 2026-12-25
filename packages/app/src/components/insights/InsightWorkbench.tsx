@@ -113,12 +113,14 @@ export const MAX_DOT_ROW_COUNT = CHART_MARK_LIMITS.dot!.limit;
 function useInsightEncodingMetadata(
   insight: Insight,
   enabled: boolean,
-  runtime?: InsightRuntimeInput,
+  runtime: InsightRuntimeInput | undefined,
+  sampleOnly: boolean,
 ) {
   return useInsightPagination({
     insight,
     showModelPreview: false,
     enabled,
+    sampleOnly,
     ...(runtime ? { runtime } : {}),
   });
 }
@@ -561,10 +563,18 @@ export function InsightWorkbench({
     updateWebMCPInsight(insightId, { activeView });
   }, [activeView, insightId, updateWebMCPInsight]);
 
+  // An untouched chart's result is its whole table, and the starter shows only
+  // the first rows. With nothing to suggest, the canvas pages the full result.
+  const [fullResultFor, setFullResultFor] = useState<UUID>();
   const savedInsightResult = useInsightEncodingMetadata(
     insight,
     true,
     viewerRuntime,
+    !!starter &&
+      fullResultFor !== insightId &&
+      activeView.kind !== "visualization" &&
+      insight.selectedFields.length === 0 &&
+      (insight.metrics ?? []).length === 0,
   );
   const {
     options: pivotSortOptions,
@@ -679,6 +689,8 @@ export function InsightWorkbench({
       analysis: encodingColumnAnalysis,
     },
   });
+  if (sample && starterSuggestions.length === 0 && fullResultFor !== insightId)
+    setFullResultFor(insightId);
   const sourceRevision = useMemo(
     () => buildInsightSourceRevision(insight, allDataTables, allInsights),
     [allDataTables, allInsights, insight],

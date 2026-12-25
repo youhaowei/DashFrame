@@ -853,7 +853,7 @@ export class NativeDuckDBEngine implements QueryEngine {
           throw new Error("Arrow batch schema does not match the first batch");
         }
 
-        appendArrowBatch(appender, fields, batch, operationSignal);
+        await appendArrowRows(appender, batch, fields, [operationSignal]);
         appender!.flushSync();
       }
       throwIfAborted(operationSignal);
@@ -1082,25 +1082,6 @@ function sameArrowFields(
   );
 }
 
-function appendArrowBatch(
-  appender: DuckDBAppender,
-  fields: readonly Field[],
-  batch: RecordBatch,
-  signal: AbortSignal,
-): void {
-  const columns = fields.map((field) => ({
-    field,
-    vector: batch.getChild(field.name),
-  }));
-  for (let row = 0; row < batch.numRows; row++) {
-    throwIfAborted(signal);
-    for (const column of columns) {
-      appendArrowValue(appender, column.field, column.vector?.get(row));
-    }
-    appender.endRow();
-  }
-}
-
 /**
  * Monotonic counter for unique staging-table names. A process-local counter is
  * sufficient — more than sufficient, now that a staging table is visible only
@@ -1247,7 +1228,7 @@ async function stageArrowBatches(
 
 async function appendArrowRows(
   appender: DuckDBAppender,
-  table: Awaited<ReturnType<typeof tableFromIPC>>,
+  table: Pick<RecordBatch, "getChild" | "numRows">,
   fields: readonly Field[],
   signals: BatchSignals,
 ): Promise<void> {

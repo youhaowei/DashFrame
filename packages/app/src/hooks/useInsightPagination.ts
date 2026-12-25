@@ -63,6 +63,19 @@ export interface UseInsightPaginationOptions {
   enabled?: boolean;
   runtime?: InsightRuntimeInput;
   presentation?: InsightPresentation;
+  /**
+   * The caller shows the first rows and the row count, never further pages:
+   * the host then keeps a sample instead of copying the whole result.
+   */
+  sampleOnly?: boolean;
+}
+
+/** A sampled frame holds fewer rows than its result; the host counted them. */
+function wholeRowCount(
+  frame: { rowCount?: number; totalRowCount?: number },
+  inFrame: number,
+) {
+  return frame.totalRowCount ?? inFrame;
 }
 
 function toFetchDefinition(insight: Insight): InsightFetchDefinition {
@@ -254,6 +267,7 @@ export function useInsightPagination({
   enabled = true,
   runtime,
   presentation,
+  sampleOnly = false,
 }: UseInsightPaginationOptions) {
   const dataTablesQuery = queryStatus(
     useArtifactList({ query: api.app.listDataTables, args: {} }),
@@ -311,6 +325,7 @@ export function useInsightPagination({
     activeDataFrameId.current = dataFrameId;
   }, [dataFrameId]);
 
+  const sampleLimit = sampleOnly ? SUGGESTION_SAMPLE_SIZE : undefined;
   const runtimeKey = JSON.stringify(runtime ?? null);
   const presentationKey = JSON.stringify(presentation ?? null);
   const insightKey = JSON.stringify(
@@ -328,6 +343,7 @@ export function useInsightPagination({
     runtimeKey,
     presentationKey,
     showModelPreview,
+    sampleOnly,
     sourcesReady,
   ]);
   // oxlint-disable-next-line react-hooks-js/exhaustive-deps -- runtimeKey is the stable structural dependency.
@@ -438,6 +454,7 @@ export function useInsightPagination({
           insightId: activeInsight.id,
           ...(stableRuntime ? { runtime: stableRuntime } : {}),
           ...(presentation ? { presentation } : {}),
+          sampleRows: sampleLimit,
         });
     let completedOwnFailure = false;
     let completedSourceGenerations:
@@ -504,7 +521,7 @@ export function useInsightPagination({
             requestIdentity,
             sourceRevision: activeRequest.sourceRevision,
           };
-          setTotalCount(page.totalCount);
+          setTotalCount(wholeRowCount(resultFrame, page.totalCount));
           setColumns(nextColumns);
           setSchema(page.schema);
           setSampleRows(
@@ -598,6 +615,7 @@ export function useInsightPagination({
     presentationKey,
     requestIdentity,
     showModelPreview,
+    sampleLimit,
     sourceRevision,
     sourceRetry,
     sourcesReady,
