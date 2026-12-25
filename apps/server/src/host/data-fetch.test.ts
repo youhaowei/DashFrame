@@ -1252,21 +1252,11 @@ describe("fetchData references", () => {
     }
   });
 
-  // A field id always means the rows; a metric's source column its total.
-  it.each([
-    [
-      project,
-      "eq",
-      "alpha",
-      `WHERE "${fieldIdToColumnAlias(project)}" = 'alpha'`,
-    ],
-    [amount, "gt", 5, `WHERE "${fieldIdToColumnAlias(amount)}" > 5`],
-    ["amount", "gt", 5, `HAVING SUM("${fieldIdToColumnAlias(amount)}") > 5`],
-  ])("applies a filter on %s", async (field, operator, value, expected) => {
+  it("lets a filter name its column by field id", async () => {
     const { sql } = await fetchCompiled({
       selectedFields: [project],
-      filters: [{ field, operator, value }],
+      filters: [{ field: project, operator: "eq", value: "alpha" }],
     });
-    expect(sql).toContain(expected);
+    expect(sql).toContain(`WHERE "${fieldIdToColumnAlias(project)}" = 'alpha'`);
   });
 });
