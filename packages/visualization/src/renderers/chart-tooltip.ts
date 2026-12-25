@@ -109,7 +109,8 @@ export function tipGroups(
   const [baseAxis, valueAxis] =
     type === "barX" ? (["y", "x"] as const) : (["x", "y"] as const);
   const isDot = type === "dot";
-  const stacks = type !== "line" && !isDot;
+  const isBar = type === "barX" || type === "barY";
+  const stacks = isBar || type === "areaY";
   const base = axisOf(config, baseAxis);
   const value = axisOf(config, valueAxis);
   const bases = columns[baseAxis] ?? [];
@@ -121,7 +122,8 @@ export function tipGroups(
   for (let index = 0; index < length; index++) {
     const at = bases[index];
     const raw = values[index];
-    if (at == null || raw == null) continue;
+    // A bar chart draws a bar for the missing category; no other mark does.
+    if (at === undefined || (at === null && !isBar) || raw == null) continue;
     const key = isDot ? index : keyOf(at);
     let group = groups.get(key);
     if (!group) {

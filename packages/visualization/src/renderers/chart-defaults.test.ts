@@ -928,6 +928,19 @@ describe.each(["barY", "barX"] as const)("%s value labels", (type) => {
     expect(tickTexts(shown, axis).length).toBeGreaterThan(0);
   });
 
+  it("label the bar of a missing category", async () => {
+    const svg = await renderChart(
+      [
+        { category: "A", value: 1 },
+        { category: null, value: 2 },
+        { category: "C", value: 3 },
+      ],
+      type,
+      { encoding },
+    );
+    expect(markTexts(svg)).toEqual(["1", "2", "3"]);
+  });
+
   it("show a stack's total only when asked", async () => {
     const stacked = [
       { category: "A", value: 10, series: "First" },
@@ -945,6 +958,36 @@ describe.each(["barY", "barX"] as const)("%s value labels", (type) => {
       ),
     ).toEqual(["30"]);
   });
+});
+
+it("keeps the left margin for dates beside labelled bars", async () => {
+  const rows = [
+    { category: new Date("2026-01-01"), value: 1 },
+    { category: new Date("2026-02-01"), value: 2 },
+  ];
+  const svg = await renderChart(rows, "barX", {
+    encoding: { x: "value", y: "category" },
+  });
+  expect(markTexts(svg)).toEqual(["1", "2"]);
+  expect(bounds(bars(svg)[0]!).x).toBeGreaterThan(50);
+});
+
+it("leaves room for the legend when thinning labels beside bars", async () => {
+  const rows = Array.from({ length: 12 }, (_, i) => ({
+    category: `Item ${i}`,
+    value: i + 1,
+    series: "Only",
+  }));
+  const svg = await renderChart(rows, "barX", {
+    height: 220,
+    encoding: {
+      x: "value",
+      y: "category",
+      color: "series",
+      valueLabels: "show",
+    },
+  });
+  expect(markTexts(svg)).toHaveLength(6);
 });
 
 describe("line names", () => {

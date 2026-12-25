@@ -89,7 +89,7 @@ function measureMarginCap(width: number) {
 }
 
 /** Left margin of a chart without a measure axis; its title still fits. */
-const AXIS_FREE_MARGIN = 16;
+export const AXIS_FREE_MARGIN = 16;
 
 /** Size the left margin to the widest measure tick (all but barX). */
 function estimateMeasureAxisMargin(
@@ -99,7 +99,8 @@ function estimateMeasureAxisMargin(
   measure: MeasureText,
 ): number {
   const width = Number(instance.getAttribute("width")) || 640;
-  if (instance.hidesMeasureAxis) return AXIS_FREE_MARGIN;
+  // barX has its categories on the left, and its measure axis at the bottom.
+  if (instance.hidesMeasureAxis && type !== "barX") return AXIS_FREE_MARGIN;
   const yValues = type === "barX" ? undefined : instance.column("y");
   if (!yValues) return BASE_MARGIN_LEFT;
   const column = config.encoding.y;

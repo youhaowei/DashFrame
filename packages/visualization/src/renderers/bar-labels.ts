@@ -35,7 +35,8 @@ function barTotals(categories: unknown[], values: unknown[]) {
   categories.forEach((category, index) => {
     const raw = values[index];
     const value = Number(raw);
-    if (category == null || raw == null || !Number.isFinite(value)) return;
+    if (category === undefined || raw == null || !Number.isFinite(value))
+      return;
     const key = category instanceof Date ? category.getTime() : category;
     const bar = bars.get(key) ?? { category, up: 0, down: 0 };
     if (value < 0) bar.down += value;
@@ -61,10 +62,7 @@ function writeLabels(
   size: { width: number; height: number },
   measure: MeasureText,
 ) {
-  // The room outside the bars: the axis titles and category labels.
-  const step = isHorizontal
-    ? (size.height - 52) / totals.length
-    : (size.width - 32) / totals.length;
+  const step = (isHorizontal ? size.height : size.width) / totals.length;
   const write = (decimals: number) => {
     const labels: BarLabel[] = totals.map(({ category, value, end }) => ({
       category,
@@ -130,6 +128,7 @@ function drawLabels(
   return { marks, attributes, replacesAxis };
 }
 
+/** `size` is the area the bars are drawn in, without margins or legend. */
 export function planBarLabels(
   type: "barY" | "barX",
   { columns: { x = [], y = [] } }: ChartData,

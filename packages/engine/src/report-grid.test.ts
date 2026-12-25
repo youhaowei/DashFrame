@@ -98,6 +98,12 @@ describe("canonical report presentation", () => {
     ).toBe("€1,234.50");
     expect(formatMeasureValue(null)).toBe("—");
     expect(formatMeasureValue(0)).toBe("0");
+    expect(formatMeasureValue(0.001)).toBe("0.001");
+    expect(formatMeasureValue(0.0025, { style: "currency" })).toBe("$0.0025");
+    expect(formatMeasureValue(5.6e-17)).toBe("0");
+    expect(formatMeasureValue(0.001, { style: "number", decimals: 2 })).toBe(
+      "0.00",
+    );
   });
 });
 

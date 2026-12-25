@@ -8,7 +8,11 @@ import { chartTypeDraws, type VisualizationType } from "@dashframe/types";
 import "./chart-styles.css";
 import type { ChartData, ChartDataSource } from "../chart-data";
 import type { ChartConfig, ChartRenderer } from "../chart-renderers";
-import { installDataAwareLayout, type PlotSurface } from "./axis-layout";
+import {
+  AXIS_FREE_MARGIN,
+  installDataAwareLayout,
+  type PlotSurface,
+} from "./axis-layout";
 import { planBarLabels } from "./bar-labels";
 import { barCategorySort, barRenderTransform } from "./bar-marks";
 import { createTextMeasurer } from "./category-axis-layout";
@@ -190,8 +194,19 @@ function planLabels(
     width: typeof config.width === "number" ? config.width : DEFAULT_WIDTH,
     height: typeof config.height === "number" ? config.height : DEFAULT_HEIGHT,
   };
-  if (type === "barY" || type === "barX")
-    return { bars: planBarLabels(type, data, config, size, measure) };
+  if (type === "barY" || type === "barX") {
+    const planned = new Map<string, unknown>(buildPlotAttributes(type, config));
+    const number = (name: string, fallback = 0) =>
+      Number(planned.get(name) ?? fallback);
+    const room = {
+      width: size.width - AXIS_FREE_MARGIN - number("marginRight"),
+      height:
+        number("height", size.height) -
+        number("marginTop") -
+        number("marginBottom"),
+    };
+    return { bars: planBarLabels(type, data, config, room, measure) };
+  }
   if (type === "line")
     return { lines: planLineLabels(data, config, size, measure) };
   return {};
