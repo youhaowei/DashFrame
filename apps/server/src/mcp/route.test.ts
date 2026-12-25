@@ -546,6 +546,7 @@ describe("MCP route", () => {
         "list_data_sources",
         "describe_table",
         "query_data",
+        "request_column_review",
         "propose_insight",
         "propose_chart",
         "add_to_dashboard",
@@ -565,7 +566,6 @@ describe("MCP route", () => {
         "list_drafts",
         "read_draft",
         "revise_draft",
-        "request_column_review",
         "draft_batch",
       ]);
       const renderTool = listed.tools.find(

@@ -68,14 +68,40 @@ const CHART = {
   createdAt: 1,
 } as unknown as Visualization;
 
-function setup() {
+/** The same Insight with a second table joined to it. */
+const COST = "44444444-4444-4444-8444-444444444444";
+const JOINED = {
+  table: {
+    ...TABLE,
+    id: "table-2",
+    dataFrameId: "frame-2",
+    fields: [
+      { ...TABLE.fields[0]!, id: "right-region", tableId: "table-2" },
+      {
+        ...TABLE.fields[1]!,
+        id: COST,
+        name: "Cost",
+        columnName: "cost",
+        tableId: "table-2",
+      },
+    ],
+  } as unknown as DataTable,
+  join: {
+    type: "left",
+    rightTableId: "table-2",
+    leftKey: "region",
+    rightKey: "region",
+  },
+};
+
+function setup(insight: object = {}) {
   const stageDraft = vi.fn<SharedToolPort["stageDraft"]>(async () => ({
     draftId: "draft-1",
   }));
   const lists = {
     dataSources: [],
-    dataTables: [TABLE],
-    insights: [INSIGHT],
+    dataTables: [TABLE, JOINED.table],
+    insights: [{ ...INSIGHT, ...insight }],
     visualizations: [CHART],
     dashboards: [],
   };
@@ -84,6 +110,7 @@ function setup() {
     list: async (kind) => lists[kind] as never,
     queryRows: vi.fn(),
     stageDraft,
+    requestColumnReview: vi.fn(),
   };
   const run = (name: string, input: Record<string, unknown>) =>
     PROPOSE_CHANGE_TOOLS.find((tool) => tool.name === name)!.run(port, input);
@@ -125,6 +152,78 @@ describe("propose_insight_change", () => {
       metrics: [INSIGHT.metrics![0], { name: "Orders", aggregation: "count" }],
     });
     expect(result).not.toHaveProperty("warnings");
+  });
+
+  it("aggregates a joined column from the table it belongs to", async () => {
+    const metrics = [{ name: "Cost", aggregation: "sum", fieldId: COST }];
+    const { run, staged } = setup({ joins: [JOINED.join] });
+    await run("propose_insight_change", { insightId: "insight-1", metrics });
+    expect(staged()[0]!.args).toMatchObject({
+      metrics: [{ sourceTable: "table-2", columnName: "cost" }],
+    });
+
+    // The second copy would silently read the first one's values.
+    await expect(
+      setup({ joins: [JOINED.join, JOINED.join] }).run(
+        "propose_insight_change",
+        {
+          insightId: "insight-1",
+          metrics: [{ ...metrics[0], fieldId: `${COST}_j1` }],
+        },
+      ),
+    ).rejects.toThrow("joined more than once");
+  });
+
+  it("clears the old sort before removing the field it uses", async () => {
+    const { run, staged } = setup({
+      selectedFields: [REGION, REVENUE],
+      sorts: [{ field: "revenue", direction: "asc" }],
+    });
+    await run("propose_insight_change", {
+      insightId: "insight-1",
+      selectedFieldIds: [REGION],
+      sort: [{ field: "region", direction: "asc" }],
+    });
+    expect(staged().map(({ path }) => path)).toEqual([
+      "setInsightSort",
+      "selectFields",
+      "setInsightSort",
+    ]);
+    expect(staged()[0]!.args).toMatchObject({ sorts: [] });
+  });
+
+  it("filters on a metric the Insight keeps, not on one it drops", async () => {
+    const filters = [
+      {
+        field: `metric_${TOTAL.replaceAll("-", "_")}`,
+        operator: "gt",
+        value: 10,
+      },
+    ];
+    const { run, staged } = setup();
+    await run("propose_insight_change", {
+      insightId: "insight-1",
+      // By id, as an agent reads it, or by the alias the query uses.
+      filters: [
+        { field: TOTAL, operator: "gt", value: 10 },
+        { field: REGION, operator: "eq", value: "US" },
+        ...filters,
+      ],
+    });
+    expect(staged()[0]!.args).toMatchObject({
+      filters: [
+        ...filters,
+        { id: "f1", field: "region", operator: "eq", value: "US" },
+        ...filters,
+      ],
+    });
+    await expect(
+      run("propose_insight_change", {
+        insightId: "insight-1",
+        metrics: [],
+        filters,
+      }),
+    ).rejects.toThrow("outside this source");
   });
 
   it("names the charts a removed metric would break", async () => {

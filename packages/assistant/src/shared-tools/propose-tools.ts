@@ -25,9 +25,9 @@ import {
 } from "./input.js";
 import {
   assertChartOutput,
-  assertInsightFields,
-  executableFieldReferences,
+  assertSelectable,
   insightOutputFields,
+  resolveColumns,
 } from "./insight-fields.js";
 
 export const CHART_TYPES: VisualizationType[] = [
@@ -130,6 +130,9 @@ export const METRIC_PROPERTIES = {
       "Source column id from describe_table. Required except for count, which counts rows and must omit fieldId. sum and avg require a number field.",
   },
 } as const;
+const COLUMN_REFERENCE =
+  "Field id, or its sourceName from describe_table. To use a metric the Insight already has, give the metric's id.";
+
 export const FILTERS_SCHEMA = {
   description:
     "Grouped dimension filters apply before aggregation. A filter on a metric's source column applies to its aggregate unless that column is also a selected dimension. To filter rows before aggregating that same column, first propose a filtered Insight without metrics, then aggregate it in a second Insight.",
@@ -138,7 +141,7 @@ export const FILTERS_SCHEMA = {
   items: {
     type: "object",
     properties: {
-      field: { type: "string" },
+      field: { type: "string", description: COLUMN_REFERENCE },
       operator: {
         type: "string",
         enum: [
@@ -188,7 +191,7 @@ export const SORT_SCHEMA = {
   items: {
     type: "object",
     properties: {
-      field: { type: "string" },
+      field: { type: "string", description: COLUMN_REFERENCE },
       direction: { type: "string", enum: ["asc", "desc"] },
     },
     required: ["field", "direction"],
@@ -279,26 +282,24 @@ const proposeInsight: SharedTool = {
       input,
       "selectedFieldIds",
     ) as UUID[];
-    const filters = parseFilters(input.filters);
-    const sorts = parseSorts(input.sort);
     const sourceFields = (
       input.sourceType === "dataTable"
         ? (source as DataTable).fields
         : insightOutputFields(source as Insight, tables, insights)
     ).filter((field) => !field.name.startsWith("_"));
-    const selectableIds = new Set(sourceFields.map((field) => field.id));
-    if (selectedFieldIds.some((field) => !selectableIds.has(field)))
-      throw new Error("selectedFieldIds contains a field outside this source.");
+    assertSelectable(selectedFieldIds, sourceFields);
     const metrics = parseMetrics(input.metrics, sourceId, sourceFields);
-    const filterReferences = executableFieldReferences(sourceFields);
     const resultFields = sourceFields.filter((field) =>
       selectedFieldIds.length
         ? selectedFieldIds.includes(field.id)
         : metrics.length === 0,
     );
-    const sortReferences = executableFieldReferences(resultFields);
-    assertInsightFields([], filters, [], filterReferences);
-    assertInsightFields([], [], sorts, sortReferences);
+    const filters = resolveColumns(
+      "filters",
+      parseFilters(input.filters),
+      sourceFields,
+    );
+    const sorts = resolveColumns("sort", parseSorts(input.sort), resultFields);
     const id = crypto.randomUUID() as UUID;
     const commands: Command[] = [
       cmd("CreateInsight", {

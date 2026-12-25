@@ -30,5 +30,8 @@ export function pageBusy(doc: Document): string | null {
     )
   )
     return "The person is writing on this page. Ask them to finish, then try again.";
+  // Text stays unsaved after the focus moves elsewhere.
+  if ([...doc.querySelectorAll("textarea")].some(({ value }) => value.trim()))
+    return "The person has unsaved text on this page. Ask them to save or clear it, then try again.";
   return null;
 }

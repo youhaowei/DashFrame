@@ -24,10 +24,10 @@ import {
 } from "./input.js";
 import {
   assertChartOutput,
-  assertInsightFields,
-  executableFieldReferences,
+  assertSelectable,
   insightAvailableFields,
   insightOutputFields,
+  resolveColumns,
 } from "./insight-fields.js";
 import {
   CHANNEL_PROPERTIES,
@@ -75,9 +75,11 @@ function nextMetrics(
 function nextFilters(
   value: unknown,
   current: readonly InsightFilter[],
+  columns: readonly Field[],
 ): InsightFilter[] {
   const unused = [...current];
-  return parseFilters(value).map((filter) => {
+  const filters = resolveColumns("filters", parseFilters(value), columns);
+  return filters.map((filter) => {
     const index = unused.findIndex(
       ({ field, operator }) =>
         field === filter.field && operator === filter.operator,
@@ -196,7 +198,15 @@ const proposeInsightChange: SharedTool = {
       commands.push(cmd("RenameNode", { id, name }));
       changed.push("name");
     }
-    // Metrics go first: a selection or sort may rely on them.
+    // Each command is checked against the sort of that moment, so an old sort
+    // must not outlive the field it uses.
+    if (
+      input.sort !== undefined &&
+      insight.sorts?.length &&
+      (input.metrics !== undefined || input.selectedFieldIds !== undefined)
+    )
+      commands.push(cmd("SetInsightSort", { id, sorts: [] }));
+    // Metrics go before the filters and sort that may rely on them.
     if (input.metrics !== undefined) {
       next.metrics = nextMetrics(input.metrics, insight, fields);
       commands.push(cmd("SetInsightMetrics", { id, metrics: next.metrics }));
@@ -204,37 +214,29 @@ const proposeInsightChange: SharedTool = {
     }
     if (input.selectedFieldIds !== undefined) {
       const fieldIds = requiredStringArray(input, "selectedFieldIds") as UUID[];
-      assertInsightFields(
-        fieldIds,
-        [],
-        [],
-        new Set(fields.map((field) => field.id)),
-      );
+      assertSelectable(fieldIds, fields);
       next.selectedFields = fieldIds;
       commands.push(cmd("SelectFields", { id, fieldIds }));
       changed.push("fields");
     }
+    const output = insightOutputFields(next, tables, insights);
+    const outputIds = new Set<string>(output.map((field) => field.id));
+    const metricColumns = output.filter((column) =>
+      next.metrics?.some((metric) => metric.id === column.id),
+    );
     if (input.filters !== undefined) {
-      const filters = nextFilters(input.filters, insight.filters ?? []);
-      assertInsightFields([], filters, [], executableFieldReferences(fields));
+      const filters = nextFilters(input.filters, insight.filters ?? [], [
+        ...fields,
+        ...metricColumns,
+      ]);
       commands.push(cmd("SetInsightFilter", { id, filters }));
       changed.push("filters");
     }
-    const output = insightOutputFields(next, tables, insights);
-    const outputIds = new Set<string>(output.map((field) => field.id));
     if (input.sort !== undefined) {
-      const sorts = parseSorts(input.sort);
-      assertInsightFields(
-        [],
-        [],
-        sorts,
-        new Set([
-          ...executableFieldReferences(output),
-          ...executableFieldReferences(
-            fields.filter((field) => outputIds.has(field.id)),
-          ),
-        ]),
-      );
+      const sorts = resolveColumns("sort", parseSorts(input.sort), [
+        ...fields.filter((field) => outputIds.has(field.id)),
+        ...metricColumns,
+      ]);
       commands.push(cmd("SetInsightSort", { id, sorts }));
       changed.push("sort");
     }

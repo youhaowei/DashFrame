@@ -38,6 +38,7 @@ export interface WebMCPToolDependencies {
       draftId?: string,
       intent?: string,
     ) => Promise<{ draftId: string }>;
+    requestColumnReview: SharedToolPort["requestColumnReview"];
   };
 }
 
@@ -67,6 +68,7 @@ const LIST_LABELS: Record<keyof ProjectLists, string> = {
 /** Backs the shared tools with what this page has already loaded. */
 function pagePort({ read, mutations }: WebMCPToolDependencies): SharedToolPort {
   return {
+    appOrigin: window.location.origin,
     listConnectors: async () =>
       requireLoaded(read.getData().connectors, "Connectors"),
     list: async <K extends keyof ProjectLists>(kind: K, draftId?: string) =>
@@ -77,6 +79,7 @@ function pagePort({ read, mutations }: WebMCPToolDependencies): SharedToolPort {
           )
         : read.getDraftList(kind, draftId),
     queryRows: queryDataFrame,
+    requestColumnReview: mutations.requestColumnReview,
     stageDraft: ({ commands, draftId, intent }) =>
       mutations.stageDraft(commands, draftId, intent),
   };
@@ -85,9 +88,11 @@ function pagePort({ read, mutations }: WebMCPToolDependencies): SharedToolPort {
 export function createWebMCPTools(
   dependencies: WebMCPToolDependencies,
 ): WebMCPToolDefinition[] {
-  const mutationNames = Object.keys(dependencies.mutations);
-  if (mutationNames.length !== 1 || mutationNames[0] !== "stageDraft")
-    throw new Error("WebMCP tools may reach only the draft staging mutation.");
+  const mutationNames = Object.keys(dependencies.mutations).sort().join();
+  if (mutationNames !== "requestColumnReview,stageDraft")
+    throw new Error(
+      "WebMCP tools may only stage drafts and ask for column reviews.",
+    );
   const port = pagePort(dependencies);
   return SHARED_TOOLS.map(({ run, ...tool }) => ({
     ...tool,
