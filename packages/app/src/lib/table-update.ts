@@ -70,6 +70,7 @@ function columnWarning(
   if (before.type !== after.type)
     return `Was ${before.type}, now ${after.type}.`;
   if (newValues.length === 0) return "No values in the file.";
+  if (oldValues.length === 0) return "No earlier values to compare with.";
   if (after.type === "number" || after.type === "date")
     return rangeMoved(after.type, raw.before, raw.after)
       ? "The values are in a different range than before."

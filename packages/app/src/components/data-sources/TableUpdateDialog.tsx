@@ -1,7 +1,7 @@
 import { ColumnAccessRow } from "@/components/column-reviews/ColumnAccessRow";
 import { useTableUpdateStore } from "@/lib/stores";
 import type { TableUpdateRequest } from "@/lib/stores/table-update-store";
-import type { TableUpdatePlan } from "@/lib/table-update";
+import type { ReadableColumn, TableUpdatePlan } from "@/lib/table-update";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -42,7 +42,7 @@ function UpdateForm({ request }: { request: TableUpdateRequest }) {
   const answer = useTableUpdateStore((state) => state.answer);
   const [choices, setChoices] = useState<Record<string, boolean>>({});
   const readable = plans.flatMap((plan) => plan.readable);
-  const isKept = ({ field, warning }: TableUpdatePlan["readable"][number]) =>
+  const isKept = ({ field, warning }: ReadableColumn) =>
     choices[field.id] ?? warning === undefined;
 
   return (
@@ -63,30 +63,19 @@ function UpdateForm({ request }: { request: TableUpdateRequest }) {
             showName={plans.length > 1}
           />
         ))}
-        {readable.length > 0 && (
-          <section aria-labelledby="table-update-access">
-            <h3 id="table-update-access" className="px-2 font-medium">
-              Agents may keep reading
-            </h3>
-            <ul className="mt-1">
-              {readable.map((column) => (
-                <ColumnAccessRow
-                  key={column.field.id}
-                  field={column.field}
-                  values={column.values}
-                  warning={column.warning}
-                  allowed={isKept(column)}
-                  onAllowedChange={(allowed) =>
-                    setChoices((current) => ({
-                      ...current,
-                      [column.field.id]: allowed,
-                    }))
-                  }
-                />
-              ))}
-            </ul>
-          </section>
-        )}
+        {plans
+          .filter((plan) => plan.readable.length > 0)
+          .map((plan) => (
+            <ReadableColumns
+              key={plan.table.id}
+              plan={plan}
+              showName={plans.length > 1}
+              isKept={isKept}
+              onKeptChange={(fieldId, kept) =>
+                setChoices((current) => ({ ...current, [fieldId]: kept }))
+              }
+            />
+          ))}
       </div>
       <AlertDialogFooter className="gap-2 sm:space-x-0">
         <Button label="Cancel" variant="outline" onClick={() => answer(null)} />
@@ -110,6 +99,39 @@ function UpdateForm({ request }: { request: TableUpdateRequest }) {
         />
       </AlertDialogFooter>
     </>
+  );
+}
+
+function ReadableColumns({
+  plan: { table, readable },
+  showName,
+  isKept,
+  onKeptChange,
+}: {
+  plan: TableUpdatePlan;
+  showName: boolean;
+  isKept: (column: ReadableColumn) => boolean;
+  onKeptChange: (fieldId: string, kept: boolean) => void;
+}) {
+  const headingId = `table-update-access-${table.id}`;
+  return (
+    <section aria-labelledby={headingId}>
+      <h3 id={headingId} className="px-2 font-medium">
+        Agents may keep reading{showName && ` in ${table.name}`}
+      </h3>
+      <ul className="mt-1">
+        {readable.map((column) => (
+          <ColumnAccessRow
+            key={column.field.id}
+            field={column.field}
+            values={column.values}
+            warning={column.warning}
+            allowed={isKept(column)}
+            onAllowedChange={(kept) => onKeptChange(column.field.id, kept)}
+          />
+        ))}
+      </ul>
+    </section>
   );
 }
 

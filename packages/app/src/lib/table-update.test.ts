@@ -27,6 +27,7 @@ describe("planTableUpdate", () => {
         field("phone", number),
         field("amount", number),
         field("day", date),
+        field("blank", number),
         field("gone"),
       ],
     };
@@ -42,6 +43,7 @@ describe("planTableUpdate", () => {
           field("phone", number),
           field("amount", number),
           field("day", date),
+          field("blank", number),
           field("extra"),
         ],
         columnValues: {
@@ -51,6 +53,7 @@ describe("planTableUpdate", () => {
           code: [1, 2],
           phone: [4155550101, 4155550102],
           amount: [12, 31],
+          blank: [4],
           day: [Date.UTC(2026, 6, 1)],
         },
       },
@@ -81,6 +84,7 @@ describe("planTableUpdate", () => {
       ["phone", "The values are in a different range than before."],
       ["amount", undefined],
       ["day", undefined],
+      ["blank", "No earlier values to compare with."],
     ]);
     expect(plan).toMatchObject({ missing: ["gone"], added: ["extra"] });
   });

@@ -610,6 +610,10 @@ describe("DataPickerContent file replacement", () => {
 
     // Real pointer events, through the picker the dialog is stacked on.
     const user = userEvent.setup();
+    // No earlier values are stored, so keeping access takes a decision.
+    await user.click(
+      screen.getByRole("checkbox", { name: "Let agents read amount" }),
+    );
     await user.click(screen.getByRole("button", { name: "Update table" }));
 
     await waitFor(() => {
