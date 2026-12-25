@@ -1,9 +1,8 @@
-import { AccessCredentialsDialog } from "@/components/access-credentials/AccessCredentialsDialog";
+import { ConnectAgentDialog } from "@/components/connect-agent/ConnectAgentDialog";
 import {
   importErrorMessage,
   useFileTableImport,
 } from "@/components/data-sources/useFileTableImport";
-import { useAccessCapabilities } from "@/data";
 import {
   getConnectorById,
   useRegistryVersion,
@@ -138,7 +137,6 @@ export function useWelcomeSession({
 export function WorkspaceWelcome({ session }: { session: WelcomeSession }) {
   const navigate = useNavigate();
   useRegistryVersion();
-  const capabilities = useAccessCapabilities();
   const inputRef = useRef<HTMLInputElement>(null);
   // Entering a child fires dragenter before the parent's dragleave, so a
   // depth count, not a boolean, says whether the pointer is still inside.
@@ -150,16 +148,6 @@ export function WorkspaceWelcome({ session }: { session: WelcomeSession }) {
   const endDrag = () => {
     dragDepth.current = 0;
     setDragging(false);
-  };
-
-  // Credentials need a host that can store and verify them; when it cannot,
-  // Settings says why and what to change.
-  const setUpAgent = () => {
-    if (capabilities.data?.canManageCredentials) {
-      setAgentOpen(true);
-      return;
-    }
-    navigate({ to: "/settings", hash: "settings-credentials" } as never);
   };
 
   let zoneLabel = "Drop a CSV or JSON file";
@@ -284,12 +272,8 @@ export function WorkspaceWelcome({ session }: { session: WelcomeSession }) {
             variant="outline"
             color="secondary"
             label="Set up"
-            // Until the host says what it can do, a click would guess wrong.
-            disabled={capabilities.isLoading}
-            aria-haspopup={
-              capabilities.data?.canManageCredentials ? "dialog" : undefined
-            }
-            onClick={setUpAgent}
+            aria-haspopup="dialog"
+            onClick={() => setAgentOpen(true)}
             className="shrink-0 gap-1.5 border-transparent bg-[var(--access-art-tile)] text-access-art-ink shadow-[0_1px_3px_var(--access-art-shadow),0_0_0_1px_var(--access-art-line)] hover:bg-[var(--access-art-tile)] hover:opacity-90"
           >
             Set up
@@ -309,7 +293,7 @@ export function WorkspaceWelcome({ session }: { session: WelcomeSession }) {
       </div>
 
       {agentOpen && (
-        <AccessCredentialsDialog open={agentOpen} onOpenChange={setAgentOpen} />
+        <ConnectAgentDialog open={agentOpen} onOpenChange={setAgentOpen} />
       )}
     </div>
   );

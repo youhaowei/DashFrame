@@ -136,13 +136,18 @@ function responseError(
 
 export function useHostQuery<K extends HostOperationName>(
   operation: K,
-  options?: { args?: HostOperationArgs<K>; skip?: boolean },
+  options?: {
+    args?: HostOperationArgs<K>;
+    skip?: boolean;
+    refetchInterval?: number;
+  },
 ) {
   const args = options?.args ?? ({} as HostOperationArgs<K>);
   return useQuery({
     queryKey: ["host", operation, args],
     queryFn: () => requestHost(operation, args),
     enabled: !options?.skip,
+    refetchInterval: options?.refetchInterval,
   });
 }
 
