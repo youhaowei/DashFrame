@@ -176,7 +176,14 @@ function gitWith(env, root, ...args) {
 
 function mergeBase(root, ref) {
   // CI sets GITHUB_BASE_REF on pull requests; a stacked PR's base is not main.
-  const target = ref ?? `origin/${process.env.GITHUB_BASE_REF || "main"}`;
+  // To check a stacked branch locally as its PR will, set it or pass the ref.
+  // After a merge, origin/main is HEAD itself, so main compares with the commit
+  // before (each pull request is squashed into one).
+  const target =
+    ref ??
+    (process.env.GITHUB_EVENT_NAME === "push"
+      ? "HEAD^"
+      : `origin/${process.env.GITHUB_BASE_REF || "main"}`);
   const result = git(root, "merge-base", "HEAD", target);
   return result.ok ? { target, base: result.stdout.trim() } : { target };
 }
@@ -234,7 +241,9 @@ function main() {
   const files = changedFiles(root, base);
   let failures = 0;
   for (const { from, to } of files) {
-    const old = from ? git(root, "show", `${base}:${from}`).stdout : "";
+    // A test moved into source starts at zero: its hits were never held.
+    const held = from && inScope(from);
+    const old = held ? git(root, "show", `${base}:${from}`).stdout : "";
     const results = newHits(
       findHits(old, from),
       findHits(readFileSync(join(root, to), "utf8"), to),
