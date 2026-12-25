@@ -234,6 +234,22 @@ describe("suggestChartStarters", () => {
     expect(swapped.suggest()[0]).toBe("barY count() by Channel");
   });
 
+  it("never sums a percentage or a rate", () => {
+    const { suggest } = table(
+      [
+        { name: "Region", type: "string" },
+        { name: "Discount %", type: "number" },
+        { name: "tax_rate", type: "number" },
+        { name: "winRate", type: "number" },
+      ],
+      [
+        ["West", 0.1, 0.07, 0.4],
+        ["East", 0.2, 0.08, 0.6],
+      ],
+    );
+    expect(suggest()).toEqual(["barY count() by Region"]);
+  });
+
   it("never suggests an identifier column", () => {
     const withIds = table(
       [
