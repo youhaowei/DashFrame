@@ -1,9 +1,8 @@
 import type { api } from "@dashframe/convex-backend/api";
 import {
   cmd,
+  suggestSensitivityFromName,
   suggestSensitivityFromValues,
-  suggestSensitivityReasons,
-  type ColumnAnalysis,
   type Command,
   type Field,
   type FieldSensitivityUpdate,
@@ -19,13 +18,12 @@ import type { FunctionReturnType } from "convex/server";
 export function columnWarnings(
   field: Field,
   values: readonly string[],
-  analysis?: ColumnAnalysis,
 ): { likelySensitive: string[]; unsampled: boolean } {
   // A column whose type was not recognized, such as an empty one, may be text.
   const isText = field.type === "string" || field.type === "unknown";
   return {
     likelySensitive: [
-      ...suggestSensitivityReasons({ name: field.name, analysis }),
+      ...suggestSensitivityFromName(field.name),
       ...(isText ? suggestSensitivityFromValues(values) : []),
     ],
     unsampled: isText && values.length === 0,
