@@ -9,7 +9,7 @@ import {
   verifyBackendBinary,
 } from "@dashframe/convex-local";
 import { randomBytes } from "node:crypto";
-import { access, mkdir, readdir, writeFile } from "node:fs/promises";
+import { access, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { EnvHttpProxyAgent, fetch as proxiedFetch } from "undici";
 
@@ -20,6 +20,32 @@ export interface InstalledApp {
   port: number;
   webRoot: string;
   functionsDirectory: string;
+}
+
+/**
+ * npm installs without a word when DuckDB's file for this computer could not be
+ * downloaded, and npx then keeps using that incomplete copy. Removes the copy,
+ * so that the next run downloads it again. `installedPath` is inside it.
+ */
+export async function ensureComplete(
+  installedPath: string,
+  loadDuckDB: () => Promise<unknown> = () => import("@dashframe/engine-server"),
+): Promise<void> {
+  try {
+    await loadDuckDB();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "MODULE_NOT_FOUND")
+      throw error;
+    const npxCopy = /^.*[\\/]_npx[\\/][0-9a-f]+(?=[\\/]node_modules[\\/])/.exec(
+      installedPath,
+    )?.[0];
+    if (npxCopy) await rm(npxCopy, { recursive: true, force: true });
+    const next = npxCopy ? "run the command again" : "install it again";
+    throw new Error(
+      `DashFrame was not downloaded completely. Check the connection and ${next}.`,
+      { cause: error },
+    );
+  }
 }
 
 /** One updating line in a terminal; elsewhere, such as in a log, a line per tenth. */

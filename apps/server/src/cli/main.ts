@@ -68,6 +68,10 @@ async function installedMain(
       return;
     }
   }
+  if (!options.help) {
+    const { ensureComplete } = await import("./installed");
+    await ensureComplete(installed.webRoot);
+  }
   const url = await main(args, installed);
   if (open && url) processIo.openUrl(url);
 }
