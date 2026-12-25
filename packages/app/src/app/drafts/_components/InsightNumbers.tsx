@@ -16,6 +16,7 @@ import { Button, Spinner, cn } from "@wystack/ui-react";
 import { useMemo, type ReactNode } from "react";
 import {
   groupGrain,
+  groupName,
   groupedPresentation,
   periodNames,
   type DateGroups,
@@ -80,7 +81,7 @@ function readColumns(
         metric,
         // The host groups by the insight's own periods first: a year's total put
         // in January is not January's, so both groupings must match.
-        grain: group ? JSON.stringify([grains.get(id), group]) : grain,
+        grain: group ? `${grains.get(id) ?? ""}:${groupName(group)}` : grain,
         format: (value) => {
           if (metric)
             return formatted.has(id)

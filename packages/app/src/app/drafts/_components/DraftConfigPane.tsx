@@ -89,7 +89,7 @@ export function DraftConfigPane({ draft, review }: DraftConfigPaneProps) {
           )}
 
           <Setting label="Made by">
-            {draft.agent ?? "An agent that gave no name"}
+            {draft.agent ?? "No name given"}
             <span className="block text-neutral-fg-subtle">
               {ORIGIN_COPY[draft.createdBy]}
             </span>

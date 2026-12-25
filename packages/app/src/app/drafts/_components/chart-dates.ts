@@ -10,6 +10,11 @@ import type {
 /** How an insight's charts group its dates, by field id. */
 export type DateGroups = Readonly<Record<string, DateTransform>>;
 
+/** The one word that tells groupings apart, whatever else is stored with them. */
+export function groupName(group: DateTransform): string {
+  return group.kind === "temporal" ? group.aggregation : group.groupBy;
+}
+
 function chartPresentation(insight: Insight, chart: Visualization) {
   try {
     return buildChartPresentation(
@@ -41,7 +46,8 @@ export function chartDateGroups(
       const group = shown?.transforms?.[id] ?? null;
       const known = groups.get(id);
       const agreed =
-        known === undefined || JSON.stringify(known) === JSON.stringify(group);
+        known === undefined ||
+        (known && groupName(known)) === (group && groupName(group));
       groups.set(id, agreed ? group : null);
     }
   }
@@ -65,12 +71,7 @@ const FITS_INTO: Readonly<Record<DateGrain, readonly string[] | "any">> = {
 
 function fitsInto(grain: DateGrain | undefined, group: DateTransform): boolean {
   const allowed = grain ? FITS_INTO[grain] : "any";
-  return (
-    allowed === "any" ||
-    allowed.includes(
-      group.kind === "temporal" ? group.aggregation : group.groupBy,
-    )
-  );
+  return allowed === "any" || allowed.includes(groupName(group));
 }
 
 /** Asks the host for every group of the insight, with its dates grouped. */

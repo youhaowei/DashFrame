@@ -52,11 +52,21 @@ describe("orderRows", () => {
       [1, null],
       [2, "East"],
     ]);
-    expect(
+    const ordered = (values: string[]) =>
       orderRows(
-        ["April", "January", "March"].map((month) => ({ month })),
-        ["month"],
-      ).map(({ month }) => month),
-    ).toEqual(["January", "March", "April"]);
+        values.map((value) => ({ value })),
+        ["value"],
+      ).map(({ value }) => value);
+    expect(ordered(["April", "January", "March"])).toEqual([
+      "January",
+      "March",
+      "April",
+    ]);
+    // Text that only happens to hold month names stays alphabetical.
+    expect(ordered(["September", "P", "October"])).toEqual([
+      "October",
+      "P",
+      "September",
+    ]);
   });
 });

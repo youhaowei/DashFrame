@@ -37,15 +37,29 @@ const CALENDAR = [
   "Monday Tuesday Wednesday Thursday Friday Saturday Sunday",
 ].map((names) => names.split(" "));
 
-function calendarOrder(a: unknown, b: unknown): number | undefined {
-  for (const names of CALENDAR) {
-    const [left, right] = [names.indexOf(String(a)), names.indexOf(String(b))];
-    if (left >= 0 && right >= 0) return left - right;
-  }
-  return undefined;
-}
-
 type Row = Record<string, unknown>;
+
+/**
+ * What a column's values are ordered by: their place in the calendar when all
+ * of them are month or weekday names, else the values themselves. One rule per
+ * column, because mixing the two gives no order at all.
+ */
+function orderKey(rows: readonly Row[], column: string) {
+  const names = CALENDAR.find((calendar) =>
+    rows.every(
+      ({ [column]: value }) =>
+        value === null ||
+        value === undefined ||
+        calendar.includes(String(value)),
+    ),
+  );
+  return (row: Row): unknown => {
+    const value = row[column];
+    return names && value !== null && value !== undefined
+      ? names.indexOf(String(value))
+      : value;
+  };
+}
 
 function compare(a: unknown, b: unknown): number {
   const [left, right] = [a ?? null, b ?? null];
@@ -53,8 +67,6 @@ function compare(a: unknown, b: unknown): number {
   // An empty group reads last, as the host returns it.
   if (left === null) return 1;
   if (right === null) return -1;
-  const calendar = calendarOrder(left, right);
-  if (calendar !== undefined) return calendar;
   if (left < right) return -1;
   return left > right ? 1 : 0;
 }
@@ -67,9 +79,10 @@ export function orderRows(
   rows: readonly Row[],
   columns: readonly string[],
 ): Row[] {
+  const keys = columns.map((column) => orderKey(rows, column));
   return rows.toSorted((a, b) => {
-    for (const column of columns) {
-      const order = compare(a[column], b[column]);
+    for (const key of keys) {
+      const order = compare(key(a), key(b));
       if (order !== 0) return order;
     }
     return 0;
