@@ -98,6 +98,7 @@
       },
       "dependencies": {
         "@dashframe/assistant": "workspace:*",
+        "@dashframe/connector-bigquery": "workspace:*",
         "@dashframe/connector-convex": "workspace:*",
         "@dashframe/connector-ga4": "workspace:*",
         "@dashframe/connector-notion": "workspace:*",
@@ -426,6 +427,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@dashframe/assistant": "workspace:*",
+        "@dashframe/connector-bigquery": "workspace:*",
         "@dashframe/connector-ga4": "workspace:*",
         "@dashframe/connector-local": "workspace:*",
         "@dashframe/connector-notion": "workspace:*",
@@ -490,6 +492,20 @@
         "typescript": "5.7.2",
         "vite-plus": "catalog:",
         "vitest": "catalog:",
+      },
+    },
+    "packages/connector-bigquery": {
+      "name": "@dashframe/connector-bigquery",
+      "version": "0.1.0",
+      "dependencies": {
+        "@dashframe/engine": "workspace:*",
+        "@dashframe/types": "workspace:*",
+        "apache-arrow": "^21.1.0",
+      },
+      "devDependencies": {
+        "typescript": "5.7.2",
+        "vite": "catalog:",
+        "vite-plus": "catalog:",
       },
     },
     "packages/connector-convex": {
@@ -992,6 +1008,8 @@
     "@dashframe/app": ["@dashframe/app@workspace:packages/app"],
 
     "@dashframe/assistant": ["@dashframe/assistant@workspace:packages/assistant"],
+
+    "@dashframe/connector-bigquery": ["@dashframe/connector-bigquery@workspace:packages/connector-bigquery"],
 
     "@dashframe/connector-convex": ["@dashframe/connector-convex@workspace:packages/connector-convex"],
 

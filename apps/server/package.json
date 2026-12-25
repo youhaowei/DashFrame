@@ -36,6 +36,7 @@
   },
   "dependencies": {
     "@dashframe/assistant": "workspace:*",
+    "@dashframe/connector-bigquery": "workspace:*",
     "@dashframe/connector-ga4": "workspace:*",
     "@dashframe/connector-notion": "workspace:*",
     "@dashframe/connector-postgres": "workspace:*",
