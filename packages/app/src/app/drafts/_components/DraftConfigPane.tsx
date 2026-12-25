@@ -34,16 +34,17 @@ function Setting({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /**
- * The channel the draft arrived through; it does not name who drove it.
+ * The channel the draft arrived through, in the reader's words; it does not
+ * name who drove it.
  * - `user`: an agent using the page's WebMCP tools, the only app code that
  *   opens drafts, or an older local draft written before channel tagging.
  * - `host`: host API or MCP (unauthenticated loopback or primary host token).
  * - `service`: authenticated MCP / API client (access key or OAuth grant).
  */
 const ORIGIN_COPY: Record<DraftSummary["createdBy"], string> = {
-  user: "An agent in your browser, or an earlier local session",
-  host: "MCP or the host API",
-  service: "MCP or the API (authenticated client)",
+  user: "In your browser",
+  host: "Through an app connected to DashFrame",
+  service: "Through an app you gave access to",
 };
 
 export interface DraftConfigPaneProps {
@@ -87,8 +88,12 @@ export function DraftConfigPane({ draft, review }: DraftConfigPaneProps) {
             </Setting>
           )}
 
-          {draft.agent && <Setting label="Made by">{draft.agent}</Setting>}
-          <Setting label="Made through">{ORIGIN_COPY[draft.createdBy]}</Setting>
+          <Setting label="Made by">
+            {draft.agent ?? "An agent that gave no name"}
+            <span className="block text-neutral-fg-subtle">
+              {ORIGIN_COPY[draft.createdBy]}
+            </span>
+          </Setting>
 
           {created && (
             <Setting label="Created">

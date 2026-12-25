@@ -13,6 +13,7 @@ import {
   type ArtifactSet,
   type DraftArtifacts,
 } from "./draft-artifacts";
+import { chartDateGroups } from "./chart-dates";
 import type { DraftChange } from "./draft-review";
 import { ChartSide } from "./ChartSide";
 import { proposedLayout } from "./dashboard-layout";
@@ -114,13 +115,22 @@ function ComputedResult({
   const charts = deleted
     ? []
     : downstream.filter(({ kind }) => kind === "visualization");
+  const [shown, set] = after
+    ? [after, artifacts.after]
+    : [before, artifacts.before];
   const more = charts.length - MAX_REDRAWN_CHARTS;
   return (
     <>
       {after && draftChangesSource(after, artifacts.after, diff) ? (
         <SourceChangesToo />
       ) : (
-        <InsightNumbers before={before} after={after} />
+        <InsightNumbers
+          before={before}
+          after={after}
+          dateGroups={
+            shown ? chartDateGroups(shown, set.visualizations.values()) : {}
+          }
+        />
       )}
       {charts.slice(0, MAX_REDRAWN_CHARTS).map(({ nodeId, name }) => (
         <section key={nodeId} aria-label={name} className="space-y-1.5">
