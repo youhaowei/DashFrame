@@ -1009,6 +1009,18 @@ describe("line names", () => {
   it.each([
     ["the ends crowd together", lines([100, 100.1, 100.2, 100.3, 0]), {}],
     ["a line stops early", lines([100, 0]).slice(0, 3), {}],
+    [
+      "the last date has no values",
+      [
+        ...lines([100, 0]),
+        ...["S0", "S1"].map((series) => ({
+          category: new Date("2026-03-01"),
+          value: null,
+          series,
+        })),
+      ],
+      {},
+    ],
     ["the legend is asked for", lines([100, 0]), { legend: "show" as const }],
   ])("leave the legend when %s", async (_, rows, setting) => {
     const svg = await renderChart(rows, "line", {

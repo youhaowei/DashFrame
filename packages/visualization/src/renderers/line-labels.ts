@@ -31,8 +31,9 @@ function lineEnds({ columns, length }: ChartData): LineEnd[] | undefined {
     const series = color[index];
     if (typeof series !== "string" && typeof series !== "boolean")
       return undefined;
-    if (y[index] == null) continue;
+    // The axis runs to the last date, even one where no line has a value.
     last = Math.max(last, Number(at));
+    if (y[index] == null) continue;
     const end = ends.get(series);
     if (!end || Number(at) >= Number(end.x))
       ends.set(series, { series, x: at, y: Number(y[index]) });
