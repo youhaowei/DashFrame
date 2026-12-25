@@ -83,6 +83,18 @@ export function planSampleDashboard(
   return {
     dashboardId,
     publish: [
+      // Nobody is behind these rows, so an agent may read them straight away.
+      // Marked here, not at import: refilling a table drops earlier marks.
+      ...table.fields.map((field) =>
+        cmd("UpdateField", {
+          nodeId: table.id,
+          fieldId: field.id,
+          updates: {
+            sensitivity: "cleared",
+            sensitivityReason: "Made-up sample data",
+          },
+        }),
+      ),
       cmd("CreateInsight", {
         id: monthInsightId,
         name: "Revenue by month",
@@ -201,19 +213,9 @@ export async function createSampleDashboard(
     new File([csv], SAMPLE_FILE_NAME, { type: "text/csv" }),
     SAMPLE_TABLE_ID,
   );
-  await handleFileConnectorResult(
-    SAMPLE_FILE_NAME,
-    {
-      ...parsed,
-      // Nobody is behind these rows, so an agent may read them straight away.
-      fields: parsed.fields.map((field) => ({
-        ...field,
-        sensitivity: "cleared" as const,
-        sensitivityReason: "Made-up sample data",
-      })),
-    },
-    { overrideTableId: SAMPLE_TABLE_ID },
-  );
+  await handleFileConnectorResult(SAMPLE_FILE_NAME, parsed, {
+    overrideTableId: SAMPLE_TABLE_ID,
+  });
   const table = await getDataTable(SAMPLE_TABLE_ID);
   if (!table) throw new Error("The sample table is missing after its import");
 

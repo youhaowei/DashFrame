@@ -9,7 +9,6 @@ import {
   useRegistryVersion,
 } from "@/lib/connectors/registry";
 import { matchesFileAccept } from "@/lib/file-accept";
-import { useToastStore } from "@/lib/stores";
 import { createSampleDashboard } from "@/lib/reports/sample-dashboard";
 import type { FileSourceConnector } from "@dashframe/engine";
 import { useNavigate } from "@tanstack/react-router";
@@ -39,27 +38,22 @@ export type WelcomeSession = ReturnType<typeof useWelcomeSession>;
  * What the welcome is doing, held by the reports page rather than the welcome
  * itself. A first import creates Local Files before its table is stored, so the
  * project stops being empty mid-import; the page keeps the welcome up while
- * `held`, and the progress and any failure survive that flip. One synchronous
+ * `held`, and the progress and any failure survive that flip. The sample goes
+ * further: its dashboard is listed, and taken back if its draft fails, before
+ * it settles, so the session must outlive the empty state itself. One synchronous
  * lock covers every way off the welcome — a file, the sample, a blank
  * dashboard — since a second action can land before the first re-renders.
  */
 export function useWelcomeSession({
   isCreating,
   onCreateBlank,
-  onSampleReady,
 }: {
   /** A report is being created elsewhere on the page. */
   isCreating: boolean;
   onCreateBlank: () => Promise<unknown>;
-  /**
-   * The page opens the sample, not this session: the dashboard is listed
-   * before its draft is saved, which takes the welcome off the page.
-   */
-  onSampleReady: (dashboardId: string) => void;
 }) {
   const navigate = useNavigate();
   const importFile = useFileTableImport();
-  const { showError } = useToastStore();
   const lockRef = useRef(false);
   // An import that settles after the reader left must not pull them back.
   const activeRef = useRef(true);
@@ -139,12 +133,12 @@ export function useWelcomeSession({
     setError(null);
     setLoadingSample(true);
     try {
-      onSampleReady(await createSampleDashboard(connector));
+      const dashboardId = await createSampleDashboard(connector);
+      if (activeRef.current)
+        navigate({ to: `/dashboards/${dashboardId}` } as never);
     } catch (err) {
       console.error("[WorkspaceWelcome] sample dashboard failed:", err);
-      const message = "Couldn't load the sample data. Try again.";
-      if (activeRef.current) setError(message);
-      else showError(message);
+      setError("Couldn't load the sample data. Try again.");
     } finally {
       lockRef.current = false;
       setLoadingSample(false);
