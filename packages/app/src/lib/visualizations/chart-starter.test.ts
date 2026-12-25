@@ -239,11 +239,12 @@ describe("suggestChartStarters", () => {
       [
         { name: "Region", type: "string" },
         { name: "Discount %", type: "number" },
-        { name: "Tax rate", type: "number" },
+        { name: "tax_rate", type: "number" },
+        { name: "winRate", type: "number" },
       ],
       [
-        ["West", 0.1, 0.07],
-        ["East", 0.2, 0.08],
+        ["West", 0.1, 0.07, 0.4],
+        ["East", 0.2, 0.08, 0.6],
       ],
     );
     expect(suggest()).toEqual(["barY count() by Region"]);

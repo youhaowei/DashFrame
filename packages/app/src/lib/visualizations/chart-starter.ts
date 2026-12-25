@@ -92,7 +92,14 @@ export function starterColumnFieldId(columnName: string): string {
 }
 
 /** Rates do not add up, and every suggested measure is a sum. */
-const RATE_NAME = /%|\b(?:percent(?:age)?|pct|rate|ratio)\b/i;
+const RATE_WORD = /%|\b(?:percent(?:age)?|pct|rate|ratio)\b/i;
+
+/** Splits `tax_rate` and `taxRate` into words first. */
+function isRate(name: string): boolean {
+  return RATE_WORD.test(
+    name.replace(/_/g, " ").replace(/([a-z\d])([A-Z])/g, "$1 $2"),
+  );
+}
 
 function isIdentifier(field: Field): boolean {
   return (
@@ -126,7 +133,7 @@ function candidatesFor(
   const numbers = columns.filter(
     (column) =>
       column.analysis.dataType === "number" &&
-      !RATE_NAME.test(column.field.name) &&
+      !isRate(column.field.name) &&
       canSum(column.field),
   );
   const texts = columns.filter(

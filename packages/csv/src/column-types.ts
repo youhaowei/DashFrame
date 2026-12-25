@@ -322,12 +322,12 @@ export function readingHints(
   );
   const decimalComma =
     delimiter !== "," &&
-    all.some((values) =>
-      values.some(
-        (raw) =>
-          /,(?:\d{1,2}|\d{4,})\D*$/.test(raw) &&
-          readWrittenNumber(raw, true) !== undefined,
-      ),
+    // Only a column of such numbers counts; `1,2` in a notes column does not.
+    all.some(
+      (values) =>
+        values.some((raw) => /,(?:\d{1,2}|\d{4,})\D*$/.test(raw)) &&
+        values.every((raw) => readWrittenNumber(raw, true) !== undefined) &&
+        sharesOneUnit(values),
     );
   const fits = (values: string[], shape: DateShape) =>
     values.length > 0 &&

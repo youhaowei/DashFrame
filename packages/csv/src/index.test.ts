@@ -202,6 +202,11 @@ describe("values as exports write them", () => {
     );
   });
 
+  it("does not take a decimal comma from a text column", async () => {
+    const result = await column(["1.250", "2.500"], EU, ["1,2", "foo"]);
+    expect(result).toEqual({ type: "number", values: [1.25, 2.5] });
+  });
+
   const MAR_4 = Date.UTC(2026, 2, 4);
   const APR_3 = Date.UTC(2026, 3, 3);
   it.each<[string, string[], number[] | null, boolean?, string[]?]>([
