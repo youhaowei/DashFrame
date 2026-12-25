@@ -229,8 +229,8 @@ export async function createDashframeServer(
     );
     const serverState: {
       endpoint?: string;
-      mcpEndpoint?: string;
-      lastClient?: AccessConnectionInfo["lastClient"];
+      /** Set once the server listens and its address is known. */
+      connection?: AccessConnectionInfo;
     } = {};
     cleanup = new HostResourceCleanup(
       {
@@ -256,13 +256,7 @@ export async function createDashframeServer(
       vault: options.vault,
       accessCredentials: options.accessCredentials,
       getServerEndpoint: () => serverState.endpoint,
-      accessConnectionInfo: serverState.mcpEndpoint
-        ? {
-            endpoint: serverState.mcpEndpoint,
-            authentication: auth.authToken || auth.authRef ? "Bearer" : "none",
-            lastClient: serverState.lastClient,
-          }
-        : undefined,
+      accessConnectionInfo: serverState.connection,
       dataFrameStorage: options.dataFrameStorage,
       dataPlaneRuntime: native?.engine,
       googleOAuth: options.googleOAuth ?? readOptionalGoogleOAuthConfig(),
@@ -437,7 +431,8 @@ export async function createDashframeServer(
       statefulSessionTtlMs: options.mcpStatefulSessionTtlMs,
       now: options.mcpSessionNow,
       onClientConnected: (name) => {
-        serverState.lastClient = { name, connectedAt: Date.now() };
+        if (serverState.connection)
+          serverState.connection.lastClient = { name, connectedAt: Date.now() };
       },
       resolveContext,
     });
@@ -493,34 +488,20 @@ export async function createDashframeServer(
       connectorCallbackApplication,
     );
     await sweepConnectorSetup(metadata.connectorSetup, new Date(), 0);
-    const listen = (requestedPort: number) =>
-      new Promise<{ server: ReturnType<typeof nodeServe>; port: number }>(
-        (resolve, reject) => {
-          const server = nodeServe(
-            { fetch: app.fetch, hostname, port: requestedPort },
-            (info) => resolve({ server, port: info.port }),
-          );
-          server.on("error", reject);
-          server.on("connection", (socket) => {
-            sockets.add(socket);
-            socket.on("close", () => sockets.delete(socket));
-          });
-        },
-      );
-    const { server, port } =
-      options.preferredPort === undefined
-        ? await listen(options.port ?? 0)
-        : await listen(options.preferredPort).catch((error: unknown) => {
-            if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE")
-              throw error;
-            return listen(0);
-          });
+    const { server, port } = await listen(app.fetch, hostname, options);
+    server.on("connection", (socket) => {
+      sockets.add(socket);
+      socket.on("close", () => sockets.delete(socket));
+    });
     injectWebSocket(server);
     cleanup.start();
     const address = hostname.includes(":") ? `[${hostname}]` : hostname;
     const url = `http://${address}:${port}`;
     serverState.endpoint = `${url}/api`;
-    serverState.mcpEndpoint = mcpEndpoint(hostname, port, publicOrigin);
+    serverState.connection = {
+      endpoint: mcpEndpoint(hostname, port, publicOrigin),
+      authentication: requiredAuthentication(auth),
+    };
     let stopping: Promise<void> | undefined;
     stop = () =>
       (stopping ??= (async () => {
@@ -540,6 +521,41 @@ export async function createDashframeServer(
     native?.close();
     await convex.stop();
     throw error;
+  }
+}
+
+/** Only a loopback host may start without a credential. */
+function requiredAuthentication(auth: {
+  authToken?: string;
+  authRef?: SecretRef;
+}): AccessConnectionInfo["authentication"] {
+  return auth.authToken || auth.authRef ? "Bearer" : "none";
+}
+
+/** Binds `port`, or `preferredPort` with any free port as its fallback. */
+async function listen(
+  fetch: Hono["fetch"],
+  hostname: string,
+  {
+    port,
+    preferredPort,
+  }: Pick<DashframeServerOptions, "port" | "preferredPort">,
+) {
+  const bind = (requested: number) =>
+    new Promise<{ server: ReturnType<typeof nodeServe>; port: number }>(
+      (resolve, reject) => {
+        const server = nodeServe({ fetch, hostname, port: requested }, (info) =>
+          resolve({ server, port: info.port }),
+        );
+        server.on("error", reject);
+      },
+    );
+  if (preferredPort === undefined) return bind(port ?? 0);
+  try {
+    return await bind(preferredPort);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;
+    return bind(0);
   }
 }
 
