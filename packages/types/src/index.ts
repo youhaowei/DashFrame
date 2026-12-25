@@ -171,6 +171,7 @@ export type {
   CreateItemInput,
   Dashboard,
   DashboardControl,
+  OutdatedNoteChart,
   DashboardItem,
   DashboardEmbedMessage,
   DashboardItemOverridePatch,
