@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { resolveDataDir } from "../data-dir";
 import { isServe, UsageError } from "./args";
-import { readEndpoint } from "./endpoint";
+import { readEndpoint, readEndpoints } from "./endpoint";
 import type { InstalledApp } from "./installed";
 import { BUILT_IN_HELP, processIo, runCommand, takeGlobalOptions } from "./run";
 
@@ -53,12 +53,12 @@ async function installedMain(
   const open = args.length === 0;
   const { main, parseArgs, resolveProjectDirectory } = await import("../index");
   const options = parseArgs(args);
-  const running = readEndpoint(resolveDataDir(options));
-  // Another project may run beside this one.
-  if (
-    running?.project === path.resolve(resolveProjectDirectory(options)) &&
-    !options.help
-  ) {
+  // Other projects may run beside this one.
+  const project = path.resolve(resolveProjectDirectory(options));
+  const running = readEndpoints(resolveDataDir(options)).find(
+    (endpoint) => endpoint.project === project,
+  );
+  if (running && !options.help) {
     const { isDashframe } = await import("./installed");
     if (await isDashframe(running.url)) {
       const message = `DashFrame is already running at ${running.url}`;

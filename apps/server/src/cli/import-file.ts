@@ -181,20 +181,19 @@ export async function importFile(
         { id: tableId, dataSourceId, name, table: fileName },
         parsed,
       );
-  // Someone may have marked a column while the file uploaded.
+  // Someone may have marked a column while the file uploaded, so columns are
+  // left out when the saved table can't be read.
   const saved = await readTable(connection, tableId).catch(() => undefined);
   return {
     dataSourceId,
     tableId,
     name,
     rowCount,
-    columns: (saved?.fields ?? fields).map(
-      ({ id, name: column, type, sensitivity }) => ({
-        id,
-        name: column,
-        type,
-        sensitivity: sensitivity ?? "unclassified",
-      }),
-    ),
+    columns: saved?.fields.map(({ id, name: column, type, sensitivity }) => ({
+      id,
+      name: column,
+      type,
+      sensitivity: sensitivity ?? "unclassified",
+    })),
   };
 }
