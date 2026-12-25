@@ -40,7 +40,8 @@ const DOCS = new Set([
 
 // Written by the release tooling: pending changesets and changelogs.
 const GENERATED = /^\.changeset\/|(?:^|\/)CHANGELOG\.md$/u;
-const LINK = /\]\((?!#|[a-z]+:)([^)#\s]+)/gu;
+// `](path)` and `[name]: path`, each with or without angle brackets.
+const LINK = /(?:\]\(|^\[[^\]]+\]:\s*)<?(?!#|[a-z]+:)([^)>#\s]+)/gmu;
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const files = execFileSync(

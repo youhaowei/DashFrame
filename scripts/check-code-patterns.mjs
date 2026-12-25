@@ -14,7 +14,8 @@
 // Exit code: 0 = no new hits, 1 = new hits, 78 = no base to compare with.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
@@ -159,8 +160,13 @@ export function newHits(before, after) {
 }
 
 function git(root, ...args) {
+  return gitWith({}, root, ...args);
+}
+
+function gitWith(env, root, ...args) {
   const run = spawnSync("git", args, {
     cwd: root,
+    env: { ...process.env, ...env },
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
   });
@@ -175,17 +181,34 @@ function mergeBase(root, ref) {
   return result.ok ? { target, base: result.stdout.trim() } : { target };
 }
 
-/** Files added, changed or renamed since `base`, committed or not. */
+/**
+ * Files added, changed or renamed since `base`, committed or not. The working
+ * tree is staged into a scratch index, so git also pairs a rename that was not
+ * staged yet; the real index is left alone.
+ */
 function changedFiles(root, base) {
-  const diff = git(
-    root,
-    "diff",
-    "-z",
-    "--name-status",
-    "-M",
-    "--diff-filter=AMR",
-    base,
-  );
+  const scratch = mkdtempSync(join(tmpdir(), "code-patterns-"));
+  const env = { GIT_INDEX_FILE: join(scratch, "index") };
+  let diff;
+  try {
+    const staged =
+      gitWith(env, root, "read-tree", "HEAD").ok &&
+      gitWith(env, root, "add", "--all", "--", "apps", "packages").ok;
+    if (!staged) throw new Error("could not read the working tree with git");
+    diff = gitWith(
+      env,
+      root,
+      "diff",
+      "--cached",
+      "-z",
+      "--name-status",
+      "-M",
+      "--diff-filter=AMR",
+      base,
+    );
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
   if (!diff.ok) throw new Error(`git diff against ${base} failed`);
   const fields = diff.stdout.split("\0");
   const files = [];
@@ -195,15 +218,7 @@ function changedFiles(root, base) {
     files.push({ from: fields[i] === "A" ? undefined : fields[i + 1], to });
     i += renamed ? 3 : 2;
   }
-  const untracked = git(
-    root,
-    "ls-files",
-    "-z",
-    "--others",
-    "--exclude-standard",
-  );
-  for (const to of untracked.stdout.split("\0")) if (to) files.push({ to });
-  return files.filter(({ to }) => inScope(to) && existsSync(join(root, to)));
+  return files.filter(({ to }) => inScope(to));
 }
 
 function main() {
