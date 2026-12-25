@@ -8,7 +8,6 @@ import {
   type ReactNode,
 } from "react";
 import type { ChartRenderer } from "./chart-renderers";
-import { createVgplotRenderer } from "./renderers";
 
 /**
  * Mosaic types - using dynamic import to avoid SSR issues.
@@ -82,7 +81,7 @@ export interface VisualizationProviderProps {
 // ============================================================================
 
 /**
- * VisualizationProvider — Mosaic vgplot on the server DuckDB engine.
+ * VisualizationProvider — charts on the server DuckDB engine.
  *
  * Both hosts pass a connector that posts chart SQL to the Arrow IPC path.
  *
@@ -108,7 +107,13 @@ export function VisualizationProvider(props: VisualizationProviderProps) {
 
     (async () => {
       try {
-        const vg = await import("@uwdata/vgplot");
+        // Loaded on demand: the chart libraries are large.
+        const [vg, { createChartRenderer }, { createChartDataSource }] =
+          await Promise.all([
+            import("@uwdata/vgplot"),
+            import("./renderers"),
+            import("./chart-data"),
+          ]);
 
         if (cancelled) return;
 
@@ -128,7 +133,10 @@ export function VisualizationProvider(props: VisualizationProviderProps) {
 
         if (cancelled) return;
 
-        const renderer = createVgplotRenderer(api);
+        const renderer = createChartRenderer(
+          createChartDataSource(connector),
+          api,
+        );
 
         setState({
           coordinator,
@@ -171,24 +179,6 @@ export function VisualizationProvider(props: VisualizationProviderProps) {
  * Hook to access the visualization context.
  *
  * @returns Visualization context with api, isReady, and error
- *
- * @example
- * ```tsx
- * function MyChart({ tableName, encoding }) {
- *   const { api, isReady, error } = useVisualization();
- *
- *   if (error) return <ErrorDisplay error={error} />;
- *   if (!isReady) return <Loading />;
- *
- *   // Use api to build chart
- *   const chart = api.plot(
- *     api.barY(api.from(tableName), {
- *       x: encoding.x,
- *       y: encoding.y,
- *     })
- *   );
- * }
- * ```
  */
 export function useVisualization() {
   return useContext(VisualizationContext);
