@@ -1,54 +1,71 @@
-import { FUNCTIONS_DIGEST_FILE } from "@dashframe/convex-local";
-import { createHash } from "node:crypto";
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { PUSH_REQUEST_FILE } from "@dashframe/convex-local";
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import { build } from "esbuild";
+import { promisify } from "node:util";
 
-/** Bundles the Convex functions into a directory the Convex CLI can deploy. */
+/** Lets the pinned Convex CLI prepare the deployment an installed app sends. */
 export async function stageConvexFunctions(functions: string): Promise<void> {
   const require = createRequire(import.meta.url);
   const source = path.dirname(
     require.resolve("@dashframe/convex-backend/package.json"),
   );
-  await mkdir(functions, { recursive: true });
-  await writeFile(
-    path.join(functions, "package.json"),
-    JSON.stringify({
-      name: "dashframe-convex-functions",
-      private: true,
-      type: "module",
-      dependencies: { convex: "1.37.0" },
-    }),
+  const cli = path.join(
+    path.dirname(require.resolve("convex/package.json")),
+    "bin/main.js",
   );
-  await writeFile(
-    path.join(functions, "convex.json"),
-    await readFile(path.join(source, "convex.json")),
-  );
-  const entries = (await readdir(path.join(source, "convex")))
-    .filter((file) => file.endsWith(".ts") && !file.endsWith(".d.ts"))
-    .map((file) => path.join(source, "convex", file));
-  const { outputFiles } = await build({
-    entryPoints: entries,
-    outdir: path.join(functions, "convex"),
-    bundle: true,
-    format: "esm",
-    platform: "neutral",
-    mainFields: ["module", "main"],
-    conditions: ["import", "default"],
-    external: ["convex/*"],
-    sourcemap: false,
-    write: false,
-  });
-  const hash = createHash("sha256");
-  await mkdir(path.join(functions, "convex"));
-  for (const { path: file, contents } of outputFiles) {
-    hash.update(path.basename(file)).update(contents);
-    await writeFile(file, contents);
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    CONVEX_AGENT_MODE: "anonymous",
+    CONVEX_DISABLE_TELEMETRY: "1",
+  };
+  // These would win over the env file below and name a real deployment.
+  for (const key of [
+    "CONVEX_DEPLOYMENT",
+    "CONVEX_DEPLOY_KEY",
+    "CONVEX_SELF_HOSTED_URL",
+    "CONVEX_SELF_HOSTED_ADMIN_KEY",
+  ])
+    delete env[key];
+  const temporary = await mkdtemp(path.join(tmpdir(), "dashframe-push-"));
+  try {
+    // The CLI wants a deployment to name, but contacts none here.
+    const envFile = path.join(temporary, "deploy.env");
+    await writeFile(
+      envFile,
+      "CONVEX_SELF_HOSTED_URL=http://127.0.0.1:9\nCONVEX_SELF_HOSTED_ADMIN_KEY=none\n",
+    );
+    await promisify(execFile)(
+      "node",
+      [
+        cli,
+        "deploy",
+        "--env-file",
+        envFile,
+        "--typecheck",
+        "disable",
+        "--codegen",
+        "disable",
+        "--push-all-modules",
+        "--write-push-request",
+        path.join(temporary, "push"),
+      ],
+      {
+        cwd: source,
+        env,
+      },
+    );
+    const { adminKey: _, ...request } = JSON.parse(
+      await readFile(path.join(temporary, "push.json"), "utf8"),
+    ) as Record<string, unknown>;
+    await mkdir(functions, { recursive: true });
+    await writeFile(
+      path.join(functions, PUSH_REQUEST_FILE),
+      JSON.stringify(request),
+    );
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
   }
-  // Lets a start that finds these functions already deployed skip deploying.
-  await writeFile(
-    path.join(functions, FUNCTIONS_DIGEST_FILE),
-    `${hash.digest("hex")}\n`,
-  );
 }

@@ -19,16 +19,10 @@ async function fixture() {
     "app/desktop/dist/main.js",
     "app/desktop/dist/preload.cjs",
     "app/renderer/dist/index.html",
-    "app/node_modules/convex/bin/main.js",
+    "app/node_modules/convex/package.json",
     "convex/convex-local-backend",
     "convex/LICENSE.md",
-    "convex/functions/convex.json",
-    "convex/functions/package.json",
-    "convex/functions/node_modules/convex/package.json",
-    "convex/functions/convex/app.js",
-    "convex/functions/convex/host.js",
-    "convex/functions/convex/schema.js",
-    "convex/functions/convex/auth.config.js",
+    "convex/functions/push.json",
   ]) {
     await mkdir(path.dirname(path.join(resources, file)), { recursive: true });
     await writeFile(path.join(resources, file), "fixture");

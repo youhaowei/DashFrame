@@ -2,7 +2,7 @@
  * Builds the publishable `dashframe` npm package into apps/server/dist/npm.
  *
  * The server is bundled for Node, so installing it brings only what cannot be
- * bundled: DuckDB's native addon and the Convex CLI. Build @wystack/* and the
+ * bundled: DuckDB's native addon. Build @wystack/* and the
  * web app first; `bun run build:npm` at the repository root does all of it.
  */
 import { build } from "esbuild";
@@ -70,7 +70,7 @@ const { metafile } = await build({
   format: "esm",
   target: "node20.19",
   conditions: ["bun"],
-  external: ["@duckdb/node-api", "@duckdb/node-bindings", "convex", "convex/*"],
+  external: ["@duckdb/node-api", "@duckdb/node-bindings"],
   // Only the package's own entry runs; the source entries are inlined modules.
   define: { "import.meta.main": "false" },
   // Bundled CommonJS packages call require() for Node's built-in modules.
@@ -133,7 +133,6 @@ await writeFile(
           "@duckdb/node-bindings",
           path.join(root, "packages/engine-server"),
         ),
-        convex: await installedVersion("convex", server),
       },
     },
     null,
