@@ -5,7 +5,6 @@ import {
   chmod,
   mkdir,
   open,
-  readFile,
   rename,
   rm,
   writeFile,
@@ -187,7 +186,7 @@ async function download(
   { fetch: fetchImpl = fetch, onProgress }: DownloadOptions = {},
 ): Promise<Buffer> {
   const url = `https://github.com/get-convex/convex-backend/releases/download/${BACKEND_VERSION}/${file}`;
-  const output = await open(partial, "a", 0o600);
+  const output = await open(partial, "a+", 0o600);
   try {
     let { size: received } = await output.stat();
     /** Returns whether the file is complete. */
@@ -234,10 +233,17 @@ async function download(
         await delay(1_000);
       }
     }
+    // Through the same handle, so these are the bytes written above.
+    const chunks: Buffer[] = [];
+    for await (const chunk of output.createReadStream({
+      start: 0,
+      autoClose: false,
+    }))
+      chunks.push(chunk as Buffer);
+    return Buffer.concat(chunks);
   } finally {
     await output.close();
   }
-  return readFile(partial);
 }
 
 /** A partial file is kept after a lost connection, never after a bad digest. */
