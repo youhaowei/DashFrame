@@ -44,6 +44,15 @@ function inputTypeForColumnType(type: CombinedField["type"]): FilterInputType {
   return "text";
 }
 
+/** The kind of value a control takes; text when its field is unknown. */
+export function controlInputType(
+  control: DashboardControl,
+  fieldsByName: ReadonlyMap<string, CombinedField>,
+): FilterInputType {
+  const field = fieldsByName.get(control.field);
+  return field ? inputTypeForColumnType(field.type) : "text";
+}
+
 /** "" is the unset value: Base UI shows the placeholder, which reads "Include all". */
 const BOOLEAN_ITEMS = [
   { value: "", label: "Include all" },
@@ -142,10 +151,7 @@ function ControlInput({
   transientValues,
   onTransientChange,
 }: ControlInputProps) {
-  const field = fieldsByName.get(control.field);
-  const inputType: FilterInputType = field
-    ? inputTypeForColumnType(field.type)
-    : "text";
+  const inputType = controlInputType(control, fieldsByName);
 
   const currentValue = resolveControlValue(control, transientValues);
   const displayValue =

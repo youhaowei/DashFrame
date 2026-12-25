@@ -10,10 +10,11 @@ import {
   useQuery_experimental as useQuery,
   type ConvexReactClient,
 } from "convex/react";
-import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
+import { useRouterState } from "@tanstack/react-router";
 import { useMemo, type ReactNode } from "react";
-import { useWebMCPHighlightController } from "./highlight";
+import { createPageTools } from "./page-tools";
 import { createWebMCPTools, defineWebMCPToolDependencies } from "./tools";
+import { useWebMCPPageActions } from "./use-page-actions";
 import { useWebMCPTools } from "./webmcp";
 
 type DraftLists = {
@@ -41,33 +42,38 @@ const BROWSER_AGENT = "Browser agent";
  */
 export function WebMCPProvider({ children }: { children: ReactNode }) {
   const route = useRouterState({ select: (state) => state.location.pathname });
-  const navigate = useNavigate();
   const client = useConvex();
-  const router = useRouter();
-  const highlight = useWebMCPHighlightController(document);
+  const pageActions = useWebMCPPageActions();
   const connectors = useConnectorCatalog().data;
-  const dataSources = queryStatus(
+  const dataSourcesList = queryStatus(
     useArtifactList({ query: api.app.listDataSources, args: {} }),
-  ).data;
-  const dataTables = queryStatus(
+  );
+  const dataSources = dataSourcesList.data;
+  const dataTablesList = queryStatus(
     useArtifactList({ query: api.app.listDataTables, args: {} }),
-  ).data;
-  const insights = queryStatus(
+  );
+  const dataTables = dataTablesList.data;
+  const insightsList = queryStatus(
     useArtifactList({ query: api.app.listInsights, args: {} }),
-  ).data;
-  const visualizations = queryStatus(
+  );
+  const insights = insightsList.data;
+  const visualizationsList = queryStatus(
     useArtifactList({ query: api.app.listVisualizations, args: {} }),
-  ).data;
-  const dashboards = queryStatus(
+  );
+  const visualizations = visualizationsList.data;
+  const dashboardsList = queryStatus(
     useArtifactList({ query: api.app.listDashboards, args: {} }),
-  ).data;
-  const drafts = queryStatus(
+  );
+  const dashboards = dashboardsList.data;
+  const draftsList = queryStatus(
     useQuery({ query: api.app.listDrafts, args: {} }),
-  ).data;
+  );
+  const drafts = draftsList.data;
   const draftBatch = useMutation(api.app.draftBatch);
+  const amendDraft = useMutation(api.app.amendDraft);
   const requestColumnReview = useMutation(api.columnReviews.request);
 
-  const tools = useMemo(
+  const projectTools = useMemo(
     () =>
       createWebMCPTools(
         defineWebMCPToolDependencies({
@@ -81,33 +87,24 @@ export function WebMCPProvider({ children }: { children: ReactNode }) {
               insights,
               visualizations,
               dashboards,
-              drafts,
-              route,
             }),
           },
           mutations: {
             requestColumnReview,
-            stageDraft: async (commands: readonly Command[], draftId, intent) =>
-              draftBatch({
+            stageDraft: async (
+              commands: readonly Command[],
+              draftId,
+              intent,
+            ) => {
+              const staged = await draftBatch({
                 commands: [...commands],
                 agent: BROWSER_AGENT,
                 ...(draftId ? { draftId } : {}),
                 ...(intent ? { intent } : {}),
-              }),
-          },
-          ui: {
-            navigateToDraft: async (draftId) => {
-              const location = router.buildLocation({
-                to: "/drafts/$draftId",
-                params: { draftId },
               });
-              await navigate({
-                to: "/drafts/$draftId",
-                params: { draftId },
-              });
-              return { route: location.pathname };
+              pageActions.announceDraft(staged.draftId);
+              return staged;
             },
-            highlight: highlight.highlight,
           },
         }),
       ),
@@ -118,17 +115,56 @@ export function WebMCPProvider({ children }: { children: ReactNode }) {
       dataSources,
       dataTables,
       draftBatch,
-      drafts,
-      highlight,
       insights,
-      navigate,
+      pageActions,
       requestColumnReview,
-      route,
-      router,
       visualizations,
     ],
   );
-  useWebMCPTools(tools);
+  const pageTools = useMemo(
+    () =>
+      createPageTools({
+        getData: () => ({
+          dataTables,
+          insights,
+          visualizations,
+          dashboards,
+          drafts,
+          route,
+        }),
+        readDraft: (draftId) => client.query(api.app.getDraft, { draftId }),
+        // Unlike the reviewer's `reviseDraft`, this reaches only the caller's
+        // own drafts and never publishes.
+        amendDraft: (revision) =>
+          amendDraft({ ...revision, replacements: [], commands: [] }),
+        ui: pageActions,
+      }),
+    [
+      amendDraft,
+      client,
+      dashboards,
+      dataTables,
+      drafts,
+      insights,
+      pageActions,
+      route,
+      visualizations,
+    ],
+  );
+  const tools = useMemo(
+    () => [...projectTools, ...pageTools],
+    [projectTools, pageTools],
+  );
+  // A list that failed to load is settled too: its tools say so when called.
+  const ready = [
+    dataSourcesList,
+    dataTablesList,
+    insightsList,
+    visualizationsList,
+    dashboardsList,
+    draftsList,
+  ].every((list) => !list.isLoading);
+  useWebMCPTools(tools, ready);
 
   return children;
 }

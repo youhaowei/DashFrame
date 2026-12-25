@@ -41,6 +41,7 @@ import {
 } from "@/lib/column-sensitivity";
 import { PerfStage, withPerfAsync } from "@/lib/perf";
 import { useConfirmDialogStore } from "@/lib/stores/confirm-dialog-store";
+import { useWebMCPTable } from "@/lib/stores/webmcp-page-store";
 import { api } from "@dashframe/convex-backend/api";
 import type {
   DataSource,
@@ -236,6 +237,8 @@ export default function DataSourcePageContent({
       ? (selectedTable.fields.find((field) => field.id === selection.fieldId) ??
         null)
       : null;
+
+  useWebMCPTable(showTable, selectedTable, selectedField);
 
   const connector = dataSource ? getConnectorById(dataSource.type) : null;
   const isFileSource = connector?.sourceType === "file";

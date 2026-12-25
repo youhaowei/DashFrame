@@ -574,6 +574,8 @@ describe("MCP route", () => {
         "propose_chart",
         "add_to_dashboard",
         "propose_dashboard",
+        "propose_insight_change",
+        "propose_chart_change",
         "read_neighborhood",
         "read_graph",
         "find_nodes",

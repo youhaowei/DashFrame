@@ -35,12 +35,13 @@ function Setting({ label, children }: { label: string; children: ReactNode }) {
 
 /**
  * The channel the draft arrived through; it does not name who drove it.
- * - `user`: browser UI or an older local draft written before channel tagging.
+ * - `user`: an agent using the page's WebMCP tools, the only app code that
+ *   opens drafts, or an older local draft written before channel tagging.
  * - `host`: host API or MCP (unauthenticated loopback or primary host token).
  * - `service`: authenticated MCP / API client (access key or OAuth grant).
  */
 const ORIGIN_COPY: Record<DraftSummary["createdBy"], string> = {
-  user: "This app or an earlier local session",
+  user: "An agent in your browser, or an earlier local session",
   host: "MCP or the host API",
   service: "MCP or the API (authenticated client)",
 };

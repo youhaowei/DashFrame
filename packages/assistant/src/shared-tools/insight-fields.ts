@@ -8,30 +8,17 @@ import type {
   DataTable,
   Field,
   Insight,
-  InsightFilter,
   InsightMetric,
-  InsightSort,
   VisualizationType,
 } from "@dashframe/types";
 
-export function executableFieldReferences(
-  fields: readonly Field[],
-): Set<string> {
-  return new Set(
-    fields.flatMap((field) => [
-      field.columnName ?? field.name,
-      fieldIdToColumnAlias(field.id),
-    ]),
-  );
-}
-
-export function insightOutputFields(
+/** Every field an Insight can select: its source's, and its joins'. */
+export function insightAvailableFields(
   insight: Insight,
   tables: readonly DataTable[],
   insights: readonly Insight[],
   seen = new Set<string>(),
 ): Field[] {
-  if (seen.has(insight.id)) return [];
   const nextSeen = new Set(seen).add(insight.id);
   const upstream =
     insight.source.sourceType === "insight"
@@ -57,12 +44,23 @@ export function insightOutputFields(
     dataFrameId: insight.source.sourceId,
     createdAt: insight.createdAt,
   };
-  const joinedFields =
+  return (
     buildInsightAvailableFields(
       syntheticBase,
       new Map(tables.map((table) => [table.id, table])),
       insight,
-    ) ?? [];
+    ) ?? []
+  );
+}
+
+export function insightOutputFields(
+  insight: Insight,
+  tables: readonly DataTable[],
+  insights: readonly Insight[],
+  seen = new Set<string>(),
+): Field[] {
+  if (seen.has(insight.id)) return [];
+  const joinedFields = insightAvailableFields(insight, tables, insights, seen);
   const selected = insight.selectedFields ?? [];
   const metrics = insight.metrics ?? [];
   return [
@@ -100,18 +98,40 @@ function metricType(
   return source?.type ?? "number";
 }
 
-export function assertInsightFields(
+export function assertSelectable(
   selectedFieldIds: readonly string[],
-  filters: readonly InsightFilter[],
-  sorts: readonly InsightSort[],
-  references: ReadonlySet<string>,
+  fields: readonly Field[],
 ): void {
-  if (selectedFieldIds.some((field) => !references.has(field)))
+  if (selectedFieldIds.some((id) => !fields.some((field) => field.id === id)))
     throw new Error("selectedFieldIds contains a field outside this source.");
-  if (filters.some((filter) => !references.has(filter.field)))
-    throw new Error("filters contains a field outside this source.");
-  if (sorts.some((sort) => !references.has(sort.field)))
-    throw new Error("sort contains a field outside this source.");
+}
+
+/**
+ * Turns the columns a filter or sort names into the references a query
+ * accepts. An agent may name one by id, as everywhere else, or by column name.
+ */
+export function resolveColumns<T extends { field: string }>(
+  part: "filters" | "sort",
+  items: readonly T[],
+  columns: readonly Field[],
+): T[] {
+  const references = new Map<string, string>();
+  for (const column of columns) {
+    const name = column.columnName ?? column.name;
+    const alias = fieldIdToColumnAlias(column.id);
+    // A joined table can repeat a name; only the alias tells the two apart.
+    references.set(column.id, references.has(name) ? alias : name);
+    references.set(alias, alias);
+    if (!references.has(name)) references.set(name, name);
+  }
+  return items.map((item) => {
+    const field = references.get(item.field);
+    if (field === undefined)
+      throw new Error(
+        `${part} contains a field outside this source: “${item.field}”. Give the id of a field${part === "sort" ? " the result shows" : ""}, or the id of a metric the Insight already has.`,
+      );
+    return { ...item, field };
+  });
 }
 
 /** The axis that shows the aggregated value, for charts that need one. */
