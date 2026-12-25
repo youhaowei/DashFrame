@@ -34,16 +34,47 @@ export interface TableUpdatePlan {
   readable: ReadableColumn[];
 }
 
+/**
+ * Whether numbers or dates look like something else entirely. New figures and
+ * later dates are what an update is for, so only a range that shares nothing
+ * with the old one counts, and a date range only when it went back in time.
+ */
+function rangeMoved(
+  type: Field["type"],
+  oldValues: readonly unknown[],
+  newValues: readonly unknown[],
+): boolean {
+  const range = (values: readonly unknown[]) =>
+    values.reduce<[number, number]>(
+      ([low, high], value) => {
+        const at = value instanceof Date ? value.getTime() : Number(value);
+        return value !== null && Number.isFinite(at)
+          ? [Math.min(low, at), Math.max(high, at)]
+          : [low, high];
+      },
+      [Infinity, -Infinity],
+    );
+  const [oldLow, oldHigh] = range(oldValues);
+  const [newLow, newHigh] = range(newValues);
+  if (oldLow > oldHigh || newLow > newHigh) return false;
+  return newHigh < oldLow || (type === "number" && newLow > oldHigh);
+}
+
 function columnWarning(
   before: Field,
   after: Field,
   oldValues: string[],
   newValues: string[],
+  raw: { before: readonly unknown[]; after: readonly unknown[] },
 ): string | undefined {
   if (before.type !== after.type)
     return `Was ${before.type}, now ${after.type}.`;
-  if (after.type !== "string" && after.type !== "unknown") return undefined;
   if (newValues.length === 0) return "No values in the file.";
+  if (after.type === "number" || after.type === "date")
+    return rangeMoved(after.type, raw.before, raw.after)
+      ? "The values are in a different range than before."
+      : undefined;
+  if (after.type === "boolean") return undefined;
   const known = suggestSensitivityFromValues(oldValues);
   const suggested = suggestSensitivityFromValues(newValues).find(
     (reason) => !known.includes(reason),
@@ -68,8 +99,9 @@ export function planTableUpdate(
     const after = inFile.get(fieldColumnName(field));
     if (!after || getFieldSensitivity(field) !== "cleared") return [];
     const column = fieldColumnName(after);
+    const fileValues = file.columnValues?.[column] ?? [];
     const values = sampleColumnValues(
-      (file.columnValues?.[column] ?? []).map((value) => ({ [column]: value })),
+      fileValues.map((value) => ({ [column]: value })),
       after,
       COMPARED_VALUES,
     );
@@ -78,6 +110,10 @@ export function planTableUpdate(
       after,
       sampleColumnValues(stored.rows, field, COMPARED_VALUES),
       values,
+      {
+        before: stored.rows.map((row) => row[column]),
+        after: fileValues,
+      },
     );
     return [
       {
@@ -117,7 +153,11 @@ export function findTableWithColumns(
     .sort((a, b) => (b.lastFetchedAt ?? 0) - (a.lastFetchedAt ?? 0))[0];
 }
 
-/** The part of a file that updates `table`: its only table, or its own sheet. */
+/**
+ * The part of a file that updates `table`: its only table, or its own sheet.
+ * A sheet's table is named after the workbook too, so next month's workbook
+ * matches on the sheet alone.
+ */
 export function tableForUpdate(
   tables: readonly FileTable[],
   table: DataTable,
@@ -125,7 +165,10 @@ export function tableForUpdate(
   const match =
     tables.length === 1
       ? tables[0]
-      : tables.find(({ name }) => name === table.name);
+      : (tables.find(({ name }) => name === table.name) ??
+        tables.find(
+          ({ sheet }) => sheet && table.name.endsWith(` - ${sheet}`),
+        ));
   if (!match)
     throw new Error(
       `This file has ${tables.length} sheets and none is named "${table.name}". Import it as a new file, or keep only the sheet you need.`,
