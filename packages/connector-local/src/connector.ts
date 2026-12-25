@@ -1,5 +1,6 @@
 /**
- * Local File Connector - Unified file uploader for local files (CSV, JSON).
+ * Local File Connector - Unified file uploader for local files (CSV, TSV,
+ * Excel, JSON).
  *
  * This connector handles local file uploads and delegates to format-specific
  * parsers based on file extension. It's the single entry point for all local
@@ -7,24 +8,33 @@
  *
  * Architecture:
  * - connector-local: Handles file upload UI and orchestration
- * - @dashframe/csv: CSV parsing utilities
+ * - @dashframe/csv: delimited text parsing and type inference
+ * - ./excel: workbook reading, which then follows the delimited path
  * - @dashframe/json: JSON parsing utilities
  */
 
-import { csvToDataFrame, parseCSV } from "@dashframe/csv";
 import {
+  csvToDataFrame,
+  decodeText,
+  detectDelimiter,
+  parseCSV,
+} from "@dashframe/csv";
+import {
+  LOCAL_FILE_ACCEPT,
   LOCAL_FILE_HELPER_TEXT,
   LOCAL_FILE_SOURCE_LIMIT_MB,
   FileSourceConnector,
   type FileParseResult,
+  type FileTable,
   type FormField,
   type UUID,
   type ValidationResult,
 } from "@dashframe/engine";
 import { jsonToDataFrame, type JSONData } from "@dashframe/json";
+import { readWorkbook } from "./excel";
 
 /** Supported file extensions */
-const SUPPORTED_EXTENSIONS = ["csv", "json"] as const;
+const SUPPORTED_EXTENSIONS = ["csv", "tsv", "xlsx", "json"] as const;
 type SupportedExtension = (typeof SUPPORTED_EXTENSIONS)[number];
 
 /**
@@ -46,7 +56,7 @@ function isSupportedExtension(ext: string): ext is SupportedExtension {
 /**
  * LocalFileConnector - Unified connector for local file uploads.
  *
- * Handles both CSV and JSON files through a single file input.
+ * Handles CSV, TSV, Excel and JSON files through a single file input.
  * Automatically detects format by file extension and delegates
  * to the appropriate parser.
  *
@@ -57,16 +67,17 @@ function isSupportedExtension(ext: string): ext is SupportedExtension {
  * // In connector registry
  * const connectors = [localFileConnector, notionConnector];
  *
- * // Parse a file (works with both CSV and JSON)
+ * // Parse a file of any supported format
  * const result = await localFileConnector.parse(file, tableId);
  * ```
  */
 export class LocalFileConnector extends FileSourceConnector {
   readonly id = "local";
   readonly name = "Local Files";
-  readonly description = "Upload a CSV or JSON file from your computer.";
+  readonly description =
+    "Upload a CSV, TSV, Excel or JSON file from your computer.";
   readonly icon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="M9 15l3-3 3 3"/></svg>`;
-  readonly accept = ".csv,.json,text/csv,application/json";
+  readonly accept = LOCAL_FILE_ACCEPT;
   readonly maxSizeMB = LOCAL_FILE_SOURCE_LIMIT_MB;
   readonly helperText = LOCAL_FILE_HELPER_TEXT;
 
@@ -80,7 +91,13 @@ export class LocalFileConnector extends FileSourceConnector {
     return { valid: true };
   }
 
+  /** The first table in the file; `openTables` gives all of a workbook. */
   async parse(file: File, tableId: UUID): Promise<FileParseResult> {
+    const [table] = await this.openTables(file);
+    return table!.parse(tableId);
+  }
+
+  override async openTables(file: File): Promise<FileTable[]> {
     // Validate file size
     if (this.maxSizeMB && file.size > this.maxSizeMB * 1024 * 1024) {
       throw new Error(`File size exceeds ${this.maxSizeMB}MB limit.`);
@@ -88,34 +105,50 @@ export class LocalFileConnector extends FileSourceConnector {
 
     // Detect format by extension
     const extension = getFileExtension(file.name);
-
+    if (extension === "xls") {
+      throw new Error(
+        "This is an older Excel file (.xls). Save it as .xlsx, then import it again.",
+      );
+    }
     if (!isSupportedExtension(extension)) {
       throw new Error(
         `Unsupported file format: .${extension}. Supported formats: ${SUPPORTED_EXTENSIONS.join(", ")}`,
       );
     }
 
-    // Read file content
-    const text = await file.text();
-
-    // Delegate to format-specific parser
+    const name = file.name.slice(0, -(extension.length + 1));
     switch (extension) {
       case "csv":
-        return this.parseCSVFile(text, tableId);
-      case "json":
-        return this.parseJSONFile(text, tableId);
+      case "tsv": {
+        const text = decodeText(new Uint8Array(await file.arrayBuffer()));
+        return [{ name, parse: (id) => this.parseDelimited(text, id) }];
+      }
+      case "xlsx": {
+        const sheets = await readWorkbook(await file.arrayBuffer());
+        if (sheets.length === 0)
+          throw new Error("This Excel file has no rows to import.");
+        return sheets.map((sheet) => ({
+          name: sheets.length === 1 ? name : `${name} - ${sheet.name}`,
+          parse: (id) => csvToDataFrame(sheet.rows, id),
+        }));
+      }
+      case "json": {
+        const text = await file.text();
+        return [{ name, parse: (id) => this.parseJSONFile(text, id) }];
+      }
     }
   }
 
   /**
-   * Parse CSV file content.
+   * Parse delimited text. The separator comes from the content: a `.csv` is
+   * often separated by semicolons where a comma is the decimal mark.
    */
-  private async parseCSVFile(
+  private async parseDelimited(
     text: string,
     tableId: UUID,
   ): Promise<FileParseResult> {
-    // Parse CSV text into 2D array
-    const data = parseCSV(text);
+    const delimiter = detectDelimiter(text);
+    const data = parseCSV(text, delimiter);
 
     if (data.length === 0) {
       throw new Error("CSV file is empty");
@@ -125,7 +158,7 @@ export class LocalFileConnector extends FileSourceConnector {
       throw new Error("CSV file has no data rows (only headers found)");
     }
 
-    return csvToDataFrame(data, tableId);
+    return csvToDataFrame(data, tableId, { delimiter });
   }
 
   /**

@@ -416,7 +416,7 @@ describe("DataPickerContent file replacement", () => {
     expect(mockHandleFileConnectorResult).toHaveBeenCalledWith(
       "sales.csv",
       PARSE_RESULT,
-      { overrideTableId: NEW_TABLE_ID },
+      { overrideTableId: NEW_TABLE_ID, tableName: "sales" },
     );
   });
 
@@ -531,7 +531,7 @@ describe("DataPickerContent file replacement", () => {
     expect(mockHandleFileConnectorResult).toHaveBeenCalledWith(
       "sales.csv",
       PARSE_RESULT,
-      { overrideTableId: NEW_TABLE_ID },
+      { overrideTableId: NEW_TABLE_ID, tableName: "sales" },
     );
   });
 
@@ -590,7 +590,7 @@ describe("DataPickerContent file replacement", () => {
     expect(mockHandleFileConnectorResult).toHaveBeenCalledWith(
       "sales.csv",
       PARSE_RESULT,
-      { overrideTableId: FILE_TABLE_ID },
+      { overrideTableId: FILE_TABLE_ID, tableName: "sales" },
     );
   });
 
@@ -679,7 +679,7 @@ describe("DataPickerContent file replacement", () => {
     expect(mockHandleFileConnectorResult).toHaveBeenCalledWith(
       "sales.csv",
       PARSE_RESULT,
-      { overrideTableId: FILE_TABLE_ID },
+      { overrideTableId: FILE_TABLE_ID, tableName: "sales" },
     );
   });
 
@@ -723,7 +723,7 @@ describe("DataPickerContent file replacement", () => {
     expect(mockHandleFileConnectorResult).toHaveBeenCalledWith(
       "sales.csv",
       PARSE_RESULT,
-      { overrideTableId: FILE_TABLE_ID },
+      { overrideTableId: FILE_TABLE_ID, tableName: "sales" },
     );
   });
 
@@ -766,7 +766,7 @@ describe("DataPickerContent file replacement", () => {
       expect(mockHandleFileConnectorResult).toHaveBeenCalledWith(
         "sales.csv",
         PARSE_RESULT,
-        { overrideTableId: NEW_TABLE_ID },
+        { overrideTableId: NEW_TABLE_ID, tableName: "sales" },
       );
       expect(onClose).toHaveBeenCalledOnce();
     });

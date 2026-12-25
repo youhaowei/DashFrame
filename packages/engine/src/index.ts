@@ -62,6 +62,7 @@ export type {
   DefinitionCompatibility,
   DefinitionQueryOptions,
   FileParseResult,
+  FileTable,
   FormField,
   FormFieldType,
   QueryOptions,

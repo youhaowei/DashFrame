@@ -8,11 +8,13 @@
  * - JSON parsing delegation
  * - Error handling for invalid content
  */
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { LocalFileConnector } from "./connector";
 
 // Mock the format converters to isolate connector dispatch.
-vi.mock("@dashframe/csv", () => ({
+vi.mock("@dashframe/csv", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@dashframe/csv")>()),
   parseCSV: vi.fn((text: string) => {
     // Simple mock implementation
     const lines = text.split("\n").filter((line) => line.trim());
@@ -74,7 +76,7 @@ describe("LocalFileConnector", () => {
       await expect(
         parse("some content", "document.txt", "text/plain"),
       ).rejects.toThrow(
-        "Unsupported file format: .txt. Supported formats: csv, json",
+        "Unsupported file format: .txt. Supported formats: csv, tsv, xlsx, json",
       );
     });
   });
@@ -103,6 +105,36 @@ describe("LocalFileConnector", () => {
       await expect(
         parse("name,value,count", "headers-only.csv", "text/csv"),
       ).rejects.toThrow("only headers found");
+    });
+  });
+
+  describe("workbooks", () => {
+    it("opens each sheet that holds a table, without what surrounds it", async () => {
+      const bytes = readFileSync(
+        new URL("./fixtures/workbook.xlsx", import.meta.url),
+      );
+      const tables = await connector.openTables(new File([bytes], "Q1.xlsx"));
+      expect(tables.map(({ name }) => name)).toEqual([
+        "Q1 - Orders",
+        "Q1 - Regions",
+      ]);
+
+      const { csvToDataFrame } = await import("@dashframe/csv");
+      await tables[0]!.parse("test-uuid" as TableId);
+      expect(vi.mocked(csvToDataFrame).mock.calls[0]![0]).toEqual([
+        ["Order", "Placed", "Amount", "Share", "Postcode", "Paid"],
+        ["1", "2026-03-14", "1240.5", "0.07", "00123", "true"],
+        ["2", "2026-03-15T09:30:00.000Z", "", "0.5", "94110", "false"],
+      ]);
+    });
+
+    it("says what to do with a file that is not a readable workbook", async () => {
+      await expect(parse("nope", "locked.xlsx", "")).rejects.toThrow(
+        /Couldn't read this Excel file/,
+      );
+      await expect(parse("nope", "old.xls", "")).rejects.toThrow(
+        /Save it as \.xlsx/,
+      );
     });
   });
 

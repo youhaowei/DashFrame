@@ -10,6 +10,7 @@ import {
 } from "@/lib/connectors/registry";
 import { matchesFileAccept } from "@/lib/file-accept";
 import type { FileSourceConnector } from "@dashframe/engine";
+import { LOCAL_FILE_ACCEPT } from "@dashframe/types";
 import { useNavigate } from "@tanstack/react-router";
 import { Button, cn } from "@wystack/ui-react";
 import { AlertCircleIcon, ArrowRightIcon } from "@wystack/ui-react/icons";
@@ -17,7 +18,6 @@ import { type DragEvent, useEffect, useRef, useState } from "react";
 
 /** The one file-backed connector; its catalog entry says what it accepts. */
 const LOCAL_FILES_CONNECTOR_ID = "local";
-const FILE_ACCEPT = ".csv,.json,text/csv,application/json";
 
 function localFilesConnector(): FileSourceConnector | undefined {
   const connector = getConnectorById(LOCAL_FILES_CONNECTOR_ID);
@@ -68,7 +68,7 @@ export function useWelcomeSession({
   const importOne = async (files: FileList | null | undefined) => {
     if (lockRef.current || isCreating) return;
     if (!files || files.length === 0) {
-      setError("Drop a CSV or JSON file from your computer.");
+      setError("Drop a CSV, Excel or JSON file from your computer.");
       return;
     }
     if (files.length > 1) {
@@ -76,8 +76,10 @@ export function useWelcomeSession({
       return;
     }
     const file = files[0]!;
-    if (!matchesFileAccept(file, FILE_ACCEPT)) {
-      setError(`"${file.name}" isn't a CSV or JSON file.`);
+    if (!matchesFileAccept(file, LOCAL_FILE_ACCEPT)) {
+      setError(
+        `"${file.name}" can't be imported. Use a CSV, TSV, Excel (.xlsx) or JSON file.`,
+      );
       return;
     }
     const connector = localFilesConnector();
@@ -162,7 +164,7 @@ export function WorkspaceWelcome({ session }: { session: WelcomeSession }) {
     navigate({ to: "/settings", hash: "settings-credentials" } as never);
   };
 
-  let zoneLabel = "Drop a CSV or JSON file";
+  let zoneLabel = "Drop a CSV, Excel or JSON file";
   if (importing) zoneLabel = `Importing ${importing}…`;
   else if (dragging) zoneLabel = "Drop to import";
 
@@ -240,8 +242,8 @@ export function WorkspaceWelcome({ session }: { session: WelcomeSession }) {
           <input
             ref={inputRef}
             type="file"
-            accept={FILE_ACCEPT}
-            aria-label="Choose a CSV or JSON file to import"
+            accept={LOCAL_FILE_ACCEPT}
+            aria-label="Choose a CSV, Excel or JSON file to import"
             className="sr-only"
             tabIndex={-1}
             disabled={busy}
