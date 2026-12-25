@@ -119,6 +119,9 @@ const SETTING_LABELS: Record<string, Record<string, string>> = {
     yTransform: "Y axis date grouping",
     seriesOrder: "Category order",
     seriesColors: "Category colors",
+    valueLabels: "Value labels",
+    legend: "Legend",
+    areaFill: "Area fill",
   },
   reporting: {
     dateRange: "Period",

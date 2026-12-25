@@ -7,7 +7,13 @@ import type {
   Visualization,
 } from "@dashframe/types";
 import { fieldEncoding, metricEncoding } from "@dashframe/types";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 vi.mock("@/components/visualizations/AxisSelectField", () => ({
@@ -128,6 +134,36 @@ describe("VisualizationConfigPanel", () => {
         },
       }),
     );
+  });
+
+  it("saves an appearance setting, and removes it when set back to auto", async () => {
+    const updateVisualization = vi.fn().mockResolvedValue(undefined);
+    render(
+      <VisualizationConfigPanel
+        activeChartType="barY"
+        availableChartTypes={new Set(["barY"])}
+        activeVisualization={visualization}
+        compiledInsight={compiledInsight}
+        dataTable={table}
+        availableFields={[field]}
+        availableColumns={[{ name: fieldAlias, type: "number" }]}
+        columnDisplayNames={{ [fieldAlias]: "Revenue" }}
+        columnAnalysis={analysis}
+        updateVisualization={updateVisualization}
+      />,
+    );
+    const values = within(screen.getByRole("radiogroup", { name: "Values" }));
+    // A chart without a color has no legend to set.
+    expect(screen.queryByRole("radiogroup", { name: "Legend" })).toBeNull();
+    fireEvent.click(values.getByRole("radio", { name: "Hide" }));
+    fireEvent.click(values.getByRole("radio", { name: "Auto" }));
+    await waitFor(() => expect(updateVisualization).toHaveBeenCalledTimes(2));
+    expect(
+      updateVisualization.mock.calls.map(([{ updates }]) => updates.encoding),
+    ).toEqual([
+      { ...visualization.encoding, valueLabels: "hide" },
+      visualization.encoding,
+    ]);
   });
 
   it("uses a pending bar orientation when editing an axis before its echo", async () => {

@@ -200,6 +200,12 @@ export interface VisualizationEncoding {
   /** Present categories first, from the baseline outward. */
   seriesOrder?: string[];
   seriesColors?: { value: string; color: SeriesColor }[];
+  /** Numbers on bars. Unset, a chart with few enough bars shows them. */
+  valueLabels?: "show" | "hide";
+  /** Unset, a line chart names its lines instead when the names fit. */
+  legend?: "show" | "hide";
+  /** Unset, an area is a light fill under a strong edge. */
+  areaFill?: "solid";
   x?: EncodingValue;
   y?: EncodingValue;
   xType?: AxisType;

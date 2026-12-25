@@ -55,6 +55,8 @@ export type ChartSide =
         size?: Channel;
         seriesOrder?: string[];
         seriesColors?: VisualizationEncoding["seriesColors"];
+        legend?: VisualizationEncoding["legend"];
+        areaFill?: VisualizationEncoding["areaFill"];
       };
       dataFrameId: string;
       rows: Record<string, unknown>[];
@@ -225,6 +227,21 @@ function missingColumn(isHeld: boolean, withheld?: string): ChartSide {
       );
 }
 
+/** The saved choices about how a chart looks, without the unset ones. */
+function chartLook({
+  seriesOrder,
+  seriesColors,
+  legend,
+  areaFill,
+}: VisualizationEncoding) {
+  return {
+    ...(seriesOrder ? { seriesOrder } : {}),
+    ...(seriesColors ? { seriesColors } : {}),
+    ...(legend ? { legend } : {}),
+    ...(areaFill ? { areaFill } : {}),
+  };
+}
+
 /** Loads one chart, or says in words a person can act on why it can't. */
 export async function loadChart(
   app: ApplicationOperations,
@@ -280,7 +297,6 @@ export async function loadChart(
     y: axisInput(encoding, "y", Boolean(presentation)),
   });
   if (tooMany) return unavailable(tooMany);
-  const { seriesOrder, seriesColors } = encoding;
   const { x, y, color, size } = channels;
   const drawn = new Set(
     [x, y, color, size].flatMap((used) => (used ? [used.column] : [])),
@@ -294,8 +310,7 @@ export async function loadChart(
       y,
       ...(color ? { color } : {}),
       ...(size ? { size } : {}),
-      ...(seriesOrder ? { seriesOrder } : {}),
-      ...(seriesColors ? { seriesColors } : {}),
+      ...chartLook(encoding),
     },
     dataFrameId: frame.dataFrameId,
     rows: rows.map((row) =>

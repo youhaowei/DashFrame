@@ -23,6 +23,8 @@ import {
 /** A drawn plot whose attributes can change between renders. */
 export interface PlotSurface {
   element: HTMLElement;
+  /** Set when labels on the marks replace the measure axis. */
+  hidesMeasureAxis?: boolean;
   /** The values the current rows give a channel, if it draws them. */
   column(channel: "x" | "y"): unknown[] | undefined;
   getAttribute(name: string): unknown;
@@ -86,6 +88,9 @@ function measureMarginCap(width: number) {
   return Math.max(40, Math.round(width * 0.3));
 }
 
+/** Left margin of a chart without a measure axis; its title still fits. */
+export const AXIS_FREE_MARGIN = 16;
+
 /** Size the left margin to the widest measure tick (all but barX). */
 function estimateMeasureAxisMargin(
   instance: PlotSurface,
@@ -94,6 +99,8 @@ function estimateMeasureAxisMargin(
   measure: MeasureText,
 ): number {
   const width = Number(instance.getAttribute("width")) || 640;
+  // barX has its categories on the left, and its measure axis at the bottom.
+  if (instance.hidesMeasureAxis && type !== "barX") return AXIS_FREE_MARGIN;
   const yValues = type === "barX" ? undefined : instance.column("y");
   if (!yValues) return BASE_MARGIN_LEFT;
   const column = config.encoding.y;
@@ -295,7 +302,8 @@ function applyDataAwareLayout(
     const dates = instance.column("x");
     if (isDateColumn(dates)) set("xLabel", null);
     const width = Number(instance.getAttribute("width")) || 640;
-    set("xTicks", monthTicks(dates, width - marginLeft));
+    const marginRight = Number(instance.getAttribute("marginRight")) || 0;
+    set("xTicks", monthTicks(dates, width - marginLeft - marginRight));
   }
   if (type !== "barX" && type !== "barY") return undefined;
   const dates = instance.column(type === "barX" ? "y" : "x");

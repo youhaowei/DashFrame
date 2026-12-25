@@ -12,11 +12,17 @@ export function formatMeasureValue(
   const currency = /^[A-Za-z]{3}$/.test(format?.currency ?? "")
     ? format!.currency
     : "USD";
+  const shown = Math.abs(Number(value)) * (style === "percent" ? 100 : 1);
+  // Two decimals would write 0.001, 0.002 and 0.003 all as "0". Anything
+  // smaller still is more likely left over from adding up decimals.
+  const isSmall =
+    format?.decimals === undefined && shown >= 1e-6 && shown < 0.1;
   return new Intl.NumberFormat("en-US", {
     style: style === "number" ? "decimal" : style,
     ...(style === "currency" ? { currency } : {}),
     minimumFractionDigits: format?.decimals ?? (style === "number" ? 0 : 2),
     maximumFractionDigits: format?.decimals ?? 2,
+    ...(isSmall && { maximumSignificantDigits: 3 }),
   }).format(value);
 }
 

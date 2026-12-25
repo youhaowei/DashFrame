@@ -59,6 +59,8 @@ function useViewportOverflow() {
 export function useWorkbenchPaneSections<const T extends string>(
   ids: readonly T[],
   defaultOpen = true,
+  /** The sections on screen now, when some come and go. */
+  visibleIds: readonly T[] = ids,
 ) {
   const [openSections, setOpenSections] = useState<Record<T, boolean>>(
     () =>
@@ -68,7 +70,7 @@ export function useWorkbenchPaneSections<const T extends string>(
       >,
   );
   const sectionRefs = useRef<Partial<Record<T, HTMLDivElement | null>>>({});
-  const allCollapsed = ids.every((id) => !openSections[id]);
+  const allCollapsed = visibleIds.every((id) => !openSections[id]);
   const setSectionOpen = useCallback((id: T, open: boolean) => {
     setOpenSections((current) => ({ ...current, [id]: open }));
   }, []);
@@ -92,7 +94,7 @@ export function useWorkbenchPaneSections<const T extends string>(
   }, []);
   const toggleAll = useCallback(() => {
     if (allCollapsed) {
-      const firstId = ids[0];
+      const firstId = visibleIds[0];
       if (firstId) {
         sectionRefs.current[firstId]
           ?.querySelector<HTMLButtonElement>("[data-workbench-section-trigger]")
@@ -100,13 +102,13 @@ export function useWorkbenchPaneSections<const T extends string>(
       }
     }
     setOpenSections((current) => {
-      const shouldOpen = ids.every((id) => !current[id]);
+      const shouldOpen = visibleIds.every((id) => !current[id]);
       return Object.fromEntries(ids.map((id) => [id, shouldOpen])) as Record<
         T,
         boolean
       >;
     });
-  }, [allCollapsed, ids]);
+  }, [allCollapsed, ids, visibleIds]);
   const registerSection = useCallback(
     (id: T) => (node: HTMLDivElement | null) => {
       sectionRefs.current[id] = node;

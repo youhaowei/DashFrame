@@ -67,3 +67,16 @@ export function orderedCategories(
   const ordered = orderSeries(present, order, String);
   return domain?.some((value) => value == null) ? [...ordered, null] : ordered;
 }
+
+/** Distinct values from low to high, with a missing value last. */
+export function ascendingDomain(values: unknown[]): unknown[] {
+  const distinct = new Map<unknown, unknown>();
+  for (const value of values)
+    distinct.set(value instanceof Date ? value.getTime() : value, value);
+  const present = [...distinct.values()].filter((value) => value != null);
+  present.sort((a, b) => {
+    if (a < b) return -1;
+    return a > b ? 1 : 0;
+  });
+  return present.length < distinct.size ? [...present, null] : present;
+}

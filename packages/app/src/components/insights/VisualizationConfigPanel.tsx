@@ -7,6 +7,7 @@ import {
   getMetricDisplayLabel,
 } from "@dashframe/engine";
 import type {
+  ChartAppearance,
   ColumnAnalysis,
   CompiledInsight,
   DataFrameColumn,
@@ -17,6 +18,7 @@ import type {
   VisualizationType,
 } from "@dashframe/types";
 import {
+  CHART_APPEARANCE,
   CHART_TYPE_METADATA,
   fieldEncoding,
   metricEncoding,
@@ -25,6 +27,7 @@ import {
 import {
   CHART_ICONS,
   OverlayScrollArea,
+  SegmentedControl,
   SelectField,
   WorkbenchJumpBar,
   WorkbenchPaneHeader,
@@ -32,17 +35,42 @@ import {
   useWorkbenchPaneSections,
 } from "@dashframe/ui";
 import { Button, Tooltip, cn } from "@wystack/ui-react";
-import { BarChart3, Crosshair } from "lucide-react";
-import { useCallback, useMemo } from "react";
+import { BarChart3, Crosshair, SlidersHorizontal } from "lucide-react";
+import { Fragment, useCallback, useMemo } from "react";
 import { toast } from "sonner";
 
-const VISUALIZATION_SECTION_IDS = ["chart-type", "encodings"] as const;
+const VISUALIZATION_SECTION_IDS = [
+  "chart-type",
+  "encodings",
+  "appearance",
+] as const;
 type VisualizationSection = (typeof VISUALIZATION_SECTION_IDS)[number];
 
 const VISUALIZATION_SECTIONS = [
   { id: "chart-type", label: "Chart type", icon: BarChart3 },
   { id: "encodings", label: "Encodings", icon: Crosshair },
+  { id: "appearance", label: "Appearance", icon: SlidersHorizontal },
 ] as const;
+
+const APPEARANCE_LABELS: Record<ChartAppearance, string> = {
+  valueLabels: "Values",
+  legend: "Legend",
+  areaFill: "Fill",
+};
+
+/** The appearance settings that change how this chart is drawn. */
+function appearanceSettings(
+  chartType: VisualizationType,
+  hasColor: boolean,
+): ChartAppearance[] {
+  const isBar = chartType === "barY" || chartType === "barX";
+  const settings: ChartAppearance[] = [];
+  if (isBar) settings.push("valueLabels");
+  if (hasColor && CHART_TYPE_METADATA[chartType].channels.includes("color"))
+    settings.push("legend");
+  if (chartType === "areaY") settings.push("areaFill");
+  return settings;
+}
 
 export const INSIGHT_CANVAS_CHART_TYPES: VisualizationType[] = [
   "barY",
@@ -284,6 +312,36 @@ export function VisualizationConfigPanel({
   onPendingVisualizationChange,
   updateVisualization,
 }: VisualizationConfigPanelProps) {
+  const handleEncodingUpdateError = useCallback(
+    () => toast.error("Failed to update chart encodings"),
+    [],
+  );
+  const {
+    changeAppearance,
+    changeEncoding,
+    changeType,
+    effectiveVisualization,
+  } = useVisualizationEncodingChange({
+    visualization: activeVisualization,
+    dataTable,
+    columnAnalysis,
+    compiledInsight,
+    updateVisualization,
+    onUpdateError: handleEncodingUpdateError,
+    onPendingChange: onPendingVisualizationChange,
+    canChangeType: canChangeChartType,
+  });
+  const savedEncoding = effectiveVisualization?.encoding;
+  const appearance = activeVisualization
+    ? appearanceSettings(
+        activeChartType,
+        !!(savedEncoding?.color ?? pivotColor),
+      )
+    : [];
+  const changedCount = appearance.filter((key) => savedEncoding?.[key]).length;
+  const sections = VISUALIZATION_SECTIONS.filter(
+    ({ id }) => id !== "appearance" || appearance.length > 0,
+  );
   const {
     openSections,
     allCollapsed,
@@ -294,22 +352,11 @@ export function VisualizationConfigPanel({
     viewportRef,
     jumpBarRef,
     overflowing,
-  } = useWorkbenchPaneSections(VISUALIZATION_SECTION_IDS);
-  const handleEncodingUpdateError = useCallback(
-    () => toast.error("Failed to update chart encodings"),
-    [],
+  } = useWorkbenchPaneSections(
+    VISUALIZATION_SECTION_IDS,
+    true,
+    sections.map(({ id }) => id),
   );
-  const { changeEncoding, changeType, effectiveVisualization } =
-    useVisualizationEncodingChange({
-      visualization: activeVisualization,
-      dataTable,
-      columnAnalysis,
-      compiledInsight,
-      updateVisualization,
-      onUpdateError: handleEncodingUpdateError,
-      onPendingChange: onPendingVisualizationChange,
-      canChangeType: canChangeChartType,
-    });
   const handleEncodingChange = (
     field: "x" | "y" | "color" | "size",
     value: string,
@@ -437,7 +484,7 @@ export function VisualizationConfigPanel({
       <WorkbenchPaneHeader title="Visualization" jumpBarRef={jumpBarRef}>
         {(overflowing || allCollapsed) && (
           <WorkbenchJumpBar
-            items={VISUALIZATION_SECTIONS}
+            items={sections}
             onJump={(id) => jumpToSection(id as VisualizationSection)}
             allCollapsed={allCollapsed}
             onToggleAll={toggleAll}
@@ -508,6 +555,34 @@ export function VisualizationConfigPanel({
             activeVisualization ? "Editable" : "Read-only",
             encodingContent,
           )}
+          {appearance.length > 0 &&
+            renderSection(
+              "appearance",
+              changedCount > 0 ? `${changedCount} changed` : "Default",
+              <EncodingGrid>
+                {appearance.map((key) => (
+                  <Fragment key={key}>
+                    <span className="leading-7 text-neutral-fg-subtle">
+                      {APPEARANCE_LABELS[key]}
+                    </span>
+                    <SegmentedControl
+                      label={APPEARANCE_LABELS[key]}
+                      className="justify-self-start"
+                      value={savedEncoding?.[key] ?? CHART_APPEARANCE[key][0]}
+                      options={CHART_APPEARANCE[key].map((value) => ({
+                        value,
+                        label: value[0]!.toUpperCase() + value.slice(1),
+                      }))}
+                      onValueChange={(value) => {
+                        changeAppearance(key, value).catch(() =>
+                          toast.error("Failed to update chart appearance"),
+                        );
+                      }}
+                    />
+                  </Fragment>
+                ))}
+              </EncodingGrid>,
+            )}
         </div>
       </OverlayScrollArea>
     </div>

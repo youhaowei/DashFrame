@@ -276,13 +276,41 @@ export function orderSeries<T>(
   );
 }
 
+export const CHART_APPEARANCE_KEYS = [
+  "valueLabels",
+  "legend",
+  "areaFill",
+] as const;
+
+export type ChartAppearance = (typeof CHART_APPEARANCE_KEYS)[number];
+
+/**
+ * Appearance settings and what a caller may set each to. The first value is
+ * the default: it is accepted, and stored as an absent setting.
+ */
+export const CHART_APPEARANCE: Readonly<
+  Record<ChartAppearance, readonly [string, ...string[]]>
+> = {
+  valueLabels: ["auto", "show", "hide"],
+  legend: ["auto", "show", "hide"],
+  areaFill: ["soft", "solid"],
+};
+
 /** Canonicalize validated series settings without altering the original command. */
 export function normalizeVisualizationEncoding(
   encoding: VisualizationEncoding,
 ): VisualizationEncoding {
-  if (!encoding.seriesColors && encoding.seriesOrder?.length !== 0)
+  const defaults = CHART_APPEARANCE_KEYS.filter(
+    (key) => encoding[key] === CHART_APPEARANCE[key][0],
+  );
+  if (
+    !encoding.seriesColors &&
+    encoding.seriesOrder?.length !== 0 &&
+    defaults.length === 0
+  )
     return encoding;
   const result = { ...encoding };
+  for (const key of defaults) delete result[key];
   if (result.seriesOrder?.length === 0) delete result.seriesOrder;
   if (result.seriesColors)
     result.seriesColors = result.seriesColors.map(({ value, color }) => ({
@@ -358,6 +386,13 @@ export function validateVisualizationEncoding(
         return "encoding.seriesColors requires unique string values and solid-1…8, soft-1…8, neutral or #rrggbb";
       seen.add(entry.value);
     }
+  }
+
+  for (const key of CHART_APPEARANCE_KEYS) {
+    const value = encoding[key];
+    const allowed: readonly unknown[] = CHART_APPEARANCE[key];
+    if (value !== undefined && !allowed.includes(value))
+      return `encoding.${key} must be one of ${allowed.map((item) => JSON.stringify(item)).join(", ")} — received ${describeValue(value)}`;
   }
 
   for (const key of ["xType", "yType"] as const) {
@@ -495,6 +530,9 @@ export interface ChartEncoding {
   yType?: AxisType;
   seriesOrder?: string[];
   seriesColors?: VisualizationEncoding["seriesColors"];
+  valueLabels?: VisualizationEncoding["valueLabels"];
+  legend?: VisualizationEncoding["legend"];
+  areaFill?: VisualizationEncoding["areaFill"];
   color?: string;
   size?: string;
 

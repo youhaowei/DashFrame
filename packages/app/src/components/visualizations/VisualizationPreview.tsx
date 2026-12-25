@@ -515,6 +515,9 @@ function ResolvedVisualizationPreview({
       ...resolved,
       seriesOrder: visualization.encoding.seriesOrder,
       seriesColors: visualization.encoding.seriesColors,
+      valueLabels: visualization.encoding.valueLabels,
+      legend: visualization.encoding.legend,
+      areaFill: visualization.encoding.areaFill,
       xType: visualization.encoding.xType,
       yType: visualization.encoding.yType,
       // Pass through date transforms for temporal bar charts

@@ -166,7 +166,7 @@ it.each(["barY", "barX", "areaY"] as const)(
       const expected = seriesOrder ? ["C", "D", "A", "B", null] : ascending;
       expect(scale.domain).toEqual(expected);
       expect(ascending.map((value) => scale.apply!(value))).toEqual(palette);
-      expectStack(svg, type, seriesOrder ? expected : input);
+      expectStack(svg, type, expected);
     }
   },
 );
@@ -473,6 +473,7 @@ it("formats measure axes as report tables do, and leaves categories alone", asyn
   expect(text(dot, "y")).toContain("50.0%");
 
   const bar = await renderChart([{ category: "Chile", value: 4000 }], "barX", {
+    encoding: { x: "value", y: "category", valueLabels: "hide" },
     measureFormats: {
       value: { style: "currency", currency: "USD", decimals: 0 },
     },
@@ -799,7 +800,10 @@ it("refits categories at the 30% measure margin cap and resets it on empty data"
       value: 10,
     })),
     "barY",
-    { width: 320 },
+    {
+      width: 320,
+      encoding: { x: "category", y: "value", valueLabels: "hide" },
+    },
   );
   expect(svg.scale("x")!.range![0]).toBe(96);
   expect(tickTexts(svg, "x")[0]!.querySelector("title")?.textContent).toBe(
@@ -877,4 +881,178 @@ it("preserves the left margin when a non-barX chart has nominal y values", async
   );
   const xRange = svg.scale("x")?.range as [number, number] | undefined;
   expect(xRange?.[0]).toBeGreaterThanOrEqual(56);
+});
+
+const markTexts = (svg: SVGSVGElement) =>
+  [...svg.querySelectorAll('[aria-label="text"] text')].map(
+    (node) => node.textContent,
+  );
+
+describe.each(["barY", "barX"] as const)("%s value labels", (type) => {
+  const axis = type === "barX" ? "x" : "y";
+  const encoding =
+    type === "barX"
+      ? { x: "value", y: "category" }
+      : { x: "category", y: "value" };
+  const measureFormats = {
+    value: { style: "currency", currency: "USD", decimals: 0 },
+  } as const;
+  const rows = [
+    { category: "A", value: 48_210 },
+    { category: "B", value: -900 },
+  ];
+
+  it("replace the measure axis while every bar has room, unless hidden", async () => {
+    const auto = await renderChart(rows, type, { encoding, measureFormats });
+    expect(markTexts(auto)).toEqual(["$48.2K", "-$900"]);
+    expect(tickTexts(auto, axis)).toHaveLength(0);
+
+    const hidden = await renderChart(rows, type, {
+      encoding: { ...encoding, valueLabels: "hide" },
+    });
+    expect(markTexts(hidden)).toEqual([]);
+    expect(tickTexts(hidden, axis).length).toBeGreaterThan(0);
+  });
+
+  it("thin out and keep the axis when asked for on crowded bars", async () => {
+    const many = Array.from({ length: 60 }, (_, i) => ({
+      category: `Item ${i}`,
+      value: 1000 + i,
+    }));
+    expect(markTexts(await renderChart(many, type, { encoding }))).toEqual([]);
+    const shown = await renderChart(many, type, {
+      encoding: { ...encoding, valueLabels: "show" },
+    });
+    expect(markTexts(shown).length).toBeGreaterThan(5);
+    expect(markTexts(shown).length).toBeLessThan(60);
+    expect(tickTexts(shown, axis).length).toBeGreaterThan(0);
+  });
+
+  it("label the bar of a missing category", async () => {
+    const svg = await renderChart(
+      [
+        { category: "A", value: 1 },
+        { category: null, value: 2 },
+        { category: "C", value: 3 },
+      ],
+      type,
+      { encoding },
+    );
+    expect(markTexts(svg)).toEqual(["1", "2", "3"]);
+  });
+
+  it("count the places without a bar when checking for room", async () => {
+    const sparse = Array.from({ length: 40 }, (_, i) => ({
+      category: `Item ${i}`,
+      value: i < 6 ? 123_000 + i : null,
+    }));
+    const svg = await renderChart(sparse, type, { encoding });
+    expect(markTexts(svg)).toEqual([]);
+    expect(tickTexts(svg, axis).length).toBeGreaterThan(0);
+  });
+
+  it("show a stack's total only when asked", async () => {
+    const stacked = [
+      { category: "A", value: 10, series: "First" },
+      { category: "A", value: 20, series: "Second" },
+    ];
+    const color = { ...encoding, color: "series" };
+    expect(
+      markTexts(await renderChart(stacked, type, { encoding: color })),
+    ).toEqual([]);
+    expect(
+      markTexts(
+        await renderChart(stacked, type, {
+          encoding: { ...color, valueLabels: "show" },
+        }),
+      ),
+    ).toEqual(["30"]);
+  });
+});
+
+it("keeps the left margin for dates beside labelled bars", async () => {
+  const rows = [
+    { category: new Date("2026-01-01"), value: 1 },
+    { category: new Date("2026-02-01"), value: 2 },
+  ];
+  const svg = await renderChart(rows, "barX", {
+    encoding: { x: "value", y: "category" },
+  });
+  expect(markTexts(svg)).toEqual(["1", "2"]);
+  expect(bounds(bars(svg)[0]!).x).toBeGreaterThan(50);
+});
+
+it("leaves room for the legend when thinning labels beside bars", async () => {
+  const rows = Array.from({ length: 12 }, (_, i) => ({
+    category: `Item ${i}`,
+    value: i + 1,
+    series: "Only",
+  }));
+  const svg = await renderChart(rows, "barX", {
+    height: 220,
+    encoding: {
+      x: "value",
+      y: "category",
+      color: "series",
+      valueLabels: "show",
+    },
+  });
+  expect(markTexts(svg)).toHaveLength(6);
+});
+
+describe("line names", () => {
+  const encoding = { x: "category", y: "value", color: "series" };
+  const lines = (ends: number[]) =>
+    ends.flatMap((value, i) => [
+      { category: new Date("2026-01-01"), value: i * 10, series: `S${i}` },
+      { category: new Date("2026-02-01"), value, series: `S${i}` },
+    ]);
+  const legendOf = (svg: SVGSVGElement) =>
+    svg.parentElement!.querySelector(".legend");
+
+  it("replace the legend when each fits beside its line", async () => {
+    const svg = await renderChart(lines([100, 0, 50]), "line", { encoding });
+    expect(markTexts(svg)).toEqual(["S0", "S1", "S2"]);
+    expect(legendOf(svg)).toBeNull();
+  });
+
+  it.each([
+    ["the ends crowd together", lines([100, 100.1, 100.2, 100.3, 0]), {}],
+    ["a line stops early", lines([100, 0]).slice(0, 3), {}],
+    [
+      "the last date has no values",
+      [
+        ...lines([100, 0]),
+        ...["S0", "S1"].map((series) => ({
+          category: new Date("2026-03-01"),
+          value: null,
+          series,
+        })),
+      ],
+      {},
+    ],
+    ["the legend is asked for", lines([100, 0]), { legend: "show" as const }],
+  ])("leave the legend when %s", async (_, rows, setting) => {
+    const svg = await renderChart(rows, "line", {
+      encoding: { ...encoding, ...setting },
+    });
+    expect(markTexts(svg)).toEqual([]);
+    expect(legendOf(svg)).not.toBeNull();
+  });
+});
+
+it("draws an area as a light fill with an edge, or solid when asked", async () => {
+  const rows = [
+    { category: "A", value: 1 },
+    { category: "B", value: 2 },
+  ];
+  const encoding = { x: "category", y: "value" };
+  const paths = (svg: SVGSVGElement, mark: string) =>
+    svg.querySelectorAll(`[aria-label="${mark}"] path`).length;
+  const soft = await renderChart(rows, "areaY", { encoding });
+  expect([paths(soft, "area"), paths(soft, "line")]).toEqual([1, 1]);
+  const solid = await renderChart(rows, "areaY", {
+    encoding: { ...encoding, areaFill: "solid" },
+  });
+  expect([paths(solid, "area"), paths(solid, "line")]).toEqual([1, 0]);
 });
