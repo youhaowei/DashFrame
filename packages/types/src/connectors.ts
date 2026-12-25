@@ -43,6 +43,7 @@ export interface ConnectorFormField {
  * Convex source writes its own rows from a live subscription.
  */
 export const REFETCHABLE_SOURCE_KINDS = [
+  "bigquery",
   "googleAnalytics",
   "notion",
   "postgres",
