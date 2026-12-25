@@ -43,6 +43,14 @@ export type DraftChange =
       lateBound: LateBoundEntry[];
     };
 
+/**
+ * What else the draft reaches, in things a reviewer knows. Cached results are
+ * internal, so they are never listed or counted.
+ */
+export function affectedArtifacts(diff: PreviewDiff): PreviewDownstreamNode[] {
+  return diff.affectedDownstream.filter(({ kind }) => kind !== "dataFrame");
+}
+
 export function draftChanges(review: DraftReview): DraftChange[] {
   const diff = review.diff as PreviewDiff;
   const lateBound = review.lateBound as LateBoundEntry[];
@@ -58,7 +66,7 @@ export function draftChanges(review: DraftReview): DraftChange[] {
       lateBound: lateBound.filter((entry) =>
         commandIndexes.includes(entry.commandIndex),
       ),
-      downstream: diff.affectedDownstream.filter(
+      downstream: affectedArtifacts(diff).filter(
         (entry) => entry.via.kind === node.kind && entry.via.id === node.nodeId,
       ),
     };

@@ -23,6 +23,7 @@ Library packages follow [Semantic Versioning 2.0.0](https://semver.org/):
 - `@dashframe/engine-browser`
 - `@dashframe/csv`
 - `@dashframe/json`
+- `@dashframe/connector-bigquery`
 - `@dashframe/connector-ga4`
 - `@dashframe/connector-local`
 - `@dashframe/connector-notion`

@@ -25,8 +25,7 @@ describe("connectRemoteSource", () => {
       },
       addSource,
       removeSource,
-      listNotionDatabases: vi.fn(),
-      listPostgresTables,
+      listResources: listPostgresTables,
     });
 
     expect(addSource).toHaveBeenCalledWith({
@@ -53,10 +52,9 @@ describe("connectRemoteSource", () => {
         credentials: { apiKey: "secret_test" },
         addSource: vi.fn(async () => SOURCE_ID),
         removeSource,
-        listNotionDatabases: vi.fn(async () => {
+        listResources: vi.fn(async () => {
           throw new Error("invalid token");
         }),
-        listPostgresTables: vi.fn(),
       }),
     ).rejects.toThrow("invalid token");
 
@@ -77,10 +75,9 @@ describe("connectRemoteSource", () => {
         removeSource: vi.fn(async () => {
           throw cleanupError;
         }),
-        listNotionDatabases: vi.fn(async () => {
+        listResources: vi.fn(async () => {
           throw probeError;
         }),
-        listPostgresTables: vi.fn(),
       });
     } catch (cause) {
       thrown = cause;

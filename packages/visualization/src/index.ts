@@ -3,68 +3,15 @@
  *
  * Pluggable visualization rendering system for DashFrame.
  *
- * ## Quick Start
- *
- * ```tsx
- * import {
- *   VisualizationProvider,
- *   Chart,
- *   registerRenderer,
- *   createVgplotRenderer,
- *   useVisualization,
- * } from "@dashframe/visualization";
- *
- * // 1. Wrap your app with VisualizationProvider
- * function App({ connector }) {
- *   return (
- *     <VisualizationProvider connector={connector}>
- *       <ChartSetup />
- *       <MyCharts />
- *     </VisualizationProvider>
- *   );
- * }
- *
- * // 2. Register renderers on mount
- * function ChartSetup() {
- *   const { api, isReady } = useVisualization();
- *
- *   useEffect(() => {
- *     if (isReady && api) {
- *       registerRenderer(createVgplotRenderer(api));
- *     }
- *   }, [api, isReady]);
- *
- *   return null;
- * }
- *
- * // 3. Render charts
- * function MyCharts() {
- *   return (
- *     <Chart
- *       tableName="my_table"
- *       visualizationType="bar"
- *       encoding={{ x: "category", y: "value" }}
- *     />
- *   );
- * }
+ * ```
+ * Chart ──► renderer ──┬─► bar, line, area, scatter: chart-data.ts reads
+ *                      │   the rows, Observable Plot draws them
+ *                      └─► hexbin, heatmap, raster: Mosaic vgplot bins in the
+ *                          database and draws
  * ```
  *
- * ## Architecture
- *
- * ```
- * VisualizationProvider (Mosaic coordinator + vgplot API)
- *         │
- *         ▼
- * ChartRenderer Registry (maps types to renderers)
- *         │
- *         ▼
- * Chart (dispatches to renderer)
- *         │
- *    ┌────┴────┐
- *    ▼         ▼
- * VgplotRenderer  CustomRenderer
- * (bar,line,etc)  (sankey,etc)
- * ```
+ * `VisualizationProvider` builds the renderer from the host's connector.
+ * `registerRenderer` adds a renderer for more chart types.
  */
 
 // ============================================================================
@@ -103,12 +50,6 @@ export {
 export { Chart, type ChartProps } from "./components";
 
 export { useChartDensity } from "./useChartDensity";
-
-// ============================================================================
-// Renderers
-// ============================================================================
-
-export { VGPLOT_SUPPORTED_TYPES, createVgplotRenderer } from "./renderers";
 
 // ============================================================================
 // Re-export Types

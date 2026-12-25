@@ -42,8 +42,8 @@ vi.mock("convex/react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("convex/react")>()),
   ...nativeQueryMocks((ref: { _path: string }, options?: { args: unknown }) => {
     if (ref._path === "listDrafts") return mockListDrafts();
-    if (ref._path === "listVisualizations") return { data: [] };
-    if (ref._path === "listDataTables") return { data: [] };
+    if (/^list(Visualizations|Insights|DataTables)$/.test(ref._path))
+      return { data: [] };
     if (ref._path === "draftPublishReview")
       return mockReview((options!.args as { draftId: string }).draftId);
     throw new Error(`Unexpected query: ${ref._path}`);
