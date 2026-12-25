@@ -1,9 +1,14 @@
 import type { AccessCredentialRecord } from "@dashframe/server-core";
-import type { AccessCapabilities, AccessCredential } from "@dashframe/types";
+import type {
+  AccessCapabilities,
+  AccessConnectionInfo,
+  AccessCredential,
+} from "@dashframe/types";
 import { z } from "zod";
 import { LOOPBACK_ANON_USER_ID } from "../permissions";
 import {
   isWorkspaceOwner,
+  requireUser,
   requireWorkspaceOwner,
   type HostContext,
 } from "./context";
@@ -48,16 +53,15 @@ export async function getAccessCapabilities(
   return { canManageCredentials: true };
 }
 
-export async function getAccessConnectionInfo(ctx: HostContext) {
-  credentials(ctx);
-  if (ctx.accessConnectionInfo) return { ...ctx.accessConnectionInfo };
-  const endpoint = ctx.getServerEndpoint();
-  if (!endpoint) throw new Error("Server endpoint is not ready");
-  return {
-    endpoint,
-    transport: "dashframe-http" as const,
-    authentication: "Bearer" as const,
-  };
+export async function getAccessConnectionInfo(
+  ctx: HostContext,
+): Promise<AccessConnectionInfo> {
+  // The address is not a secret, and a host without a secret key still has one:
+  // a loopback host takes agents with no credential at all.
+  requireUser(ctx);
+  if (!ctx.accessConnectionInfo)
+    throw new Error("Server endpoint is not ready");
+  return ctx.accessConnectionInfo;
 }
 
 export async function listAccessCredentials(ctx: HostContext) {

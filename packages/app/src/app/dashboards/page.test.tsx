@@ -384,12 +384,10 @@ describe("DashboardsPage – empty state", () => {
     dataSources = [{ id: "source-1", type: "csv" }],
     failing = [],
     pending = [],
-    canManageCredentials = false,
   }: {
     insights?: unknown[];
     visualizations?: unknown[];
     dataSources?: unknown[];
-    canManageCredentials?: boolean;
     /** Query paths that fail independently. */
     failing?: string[];
     /** Query paths still loading. */
@@ -400,8 +398,14 @@ describe("DashboardsPage – empty state", () => {
         return { isError: true, error: new Error(`${ref._path} failed`) };
       }
       if (pending.includes(ref._path)) return { isLoading: true };
-      if (ref._path === "getAccessCapabilities")
-        return { data: { canManageCredentials }, isLoading: false };
+      if (ref._path === "getAccessConnectionInfo")
+        return {
+          data: {
+            endpoint: "http://127.0.0.1:4000/mcp",
+            authentication: "none",
+          },
+          isLoading: false,
+        };
       const data: Record<string, unknown[]> = {
         listDashboards: [],
         listVisualizations: visualizations,
@@ -780,28 +784,17 @@ describe("DashboardsPage – empty state", () => {
     });
   });
 
-  it.each([
-    [true, "opens the credentials dialog"],
-    [false, "sends the reader to Settings, which says why"],
-  ])(
-    "connecting an agent when the host can manage credentials=%s %s",
-    async (canManageCredentials) => {
-      const user = userEvent.setup();
-      mockProject({ dataSources: [], canManageCredentials });
+  it("connects an agent without a key on a local host", async () => {
+    const user = userEvent.setup();
+    mockProject({ dataSources: [] });
 
-      render(<DashboardsPage />);
-      await user.click(screen.getByRole("button", { name: "Set up" }));
+    render(<DashboardsPage />);
+    await user.click(screen.getByRole("button", { name: "Set up" }));
 
-      if (canManageCredentials) {
-        screen.getByRole("dialog", { name: "Access credentials" });
-        expect(mockNavigate).not.toHaveBeenCalled();
-      } else {
-        expect(screen.queryByRole("dialog")).toBeNull();
-        expect(mockNavigate).toHaveBeenCalledWith({
-          to: "/settings",
-          hash: "settings-credentials",
-        });
-      }
-    },
-  );
+    const dialog = screen.getByRole("dialog", { name: "Connect your agent" });
+    expect(dialog.textContent).toContain(
+      "claude mcp add --scope user --transport http dashframe http://127.0.0.1:4000/mcp",
+    );
+    expect(dialog.textContent).not.toContain("access key");
+  });
 });

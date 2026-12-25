@@ -4,11 +4,14 @@ export type SupportedRemoteConnectorId =
   | "bigquery"
   | "notion"
   | "postgres"
+  | "rest"
   | "googleAnalytics";
 
 export interface RemoteResource {
   id: string;
   title: string;
+  /** What it holds, when the title alone may not say. */
+  description?: string;
 }
 
 interface ConnectRemoteSourceOptions {

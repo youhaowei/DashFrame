@@ -222,6 +222,40 @@ describe.runIf(live)("native host and local Convex integration", () => {
     expect(await upgrade("https://attacker.example")).toBe(403);
   });
 
+  it("gives agents the address they connect at and names the one that did", async () => {
+    const endpoint = `${server.url}/mcp`;
+    expect(await host("getAccessConnectionInfo")).toEqual({
+      endpoint,
+      authentication: "Bearer",
+      lastClient: null,
+    });
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        accept: "application/json, text/event-stream",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-06-18",
+          capabilities: {},
+          clientInfo: {
+            name: "claude-ai (via mcp-remote 0.19.1)",
+            version: "0.1.0",
+          },
+        },
+      }),
+    });
+    expect(response.status).toBe(200);
+    expect(await host("getAccessConnectionInfo")).toMatchObject({
+      lastClient: { name: "Claude Desktop" },
+    });
+  });
+
   it("allows stateful MCP reconnect headers on cross-origin preflights", async () => {
     const response = await fetch(`${server.url}/mcp`, {
       method: "OPTIONS",
