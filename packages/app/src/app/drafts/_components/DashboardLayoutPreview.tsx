@@ -7,6 +7,7 @@ import { readableFilters } from "@/components/preview-diff/readable-values";
 import { computeItemOverrides } from "@/lib/dashboards/controls";
 import type {
   DashboardItemOverrides,
+  Insight,
   PreviewDiff,
   PreviewDirectNode,
 } from "@dashframe/types";
@@ -145,7 +146,8 @@ function Tile({
   if (!chart || !insight) instead = "This chart is no longer available.";
   else if (item.view === "table") instead = "Shown as a table.";
   // The chart's own result is not what this tile shows.
-  else if (overrides) instead = overrideNote(overrides, artifacts);
+  else if (overrides && changesResult(overrides, insight))
+    instead = overrideNote(overrides, artifacts);
   else if (draftChangesSource(insight, after, diff))
     instead = "Its table changes too, so it can't be drawn until you publish.";
   else if (!draw || height < MIN_CHART_HEIGHT) instead = "";
@@ -168,6 +170,25 @@ function Tile({
         <p className="text-[11px] text-neutral-fg-subtle">{instead}</p>
       )}
     </>
+  );
+}
+
+/**
+ * Whether a tile's settings make it differ from its chart. A dashboard filter
+ * nobody has set only lifts the insight's own filter on that field, so without
+ * one there it changes nothing.
+ */
+function changesResult(
+  { filters = [], sorts, limit }: DashboardItemOverrides,
+  insight: Insight,
+): boolean {
+  return (
+    limit !== undefined ||
+    Boolean(sorts?.length) ||
+    filters.some(
+      ({ cleared, field }) =>
+        !cleared || insight.filters?.some((filter) => filter.field === field),
+    )
   );
 }
 
