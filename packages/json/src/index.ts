@@ -8,7 +8,7 @@ import {
   isIsoMonth,
   parsePrimitiveValueByType,
 } from "@dashframe/engine";
-import { createArrowIPCBufferFromRows } from "@dashframe/engine-browser";
+import { createArrowIPCBufferFromColumns } from "@dashframe/engine-browser";
 import {
   extractKeys,
   flattenObjectArray,
@@ -156,28 +156,23 @@ export async function jsonToDataFrame(
 
   const primaryKey = detectPrimaryKeyColumn(userColumns);
 
-  // Create rows with parsed values
-  const rows = flattenedRows.map((flatRow) => {
-    const row: Record<string, unknown> = {};
-    for (const col of userColumns) {
-      row[col.name] = parsePrimitiveValueByType(
-        flatRow[col.name] ?? null,
-        col.type,
-      );
-    }
-    return row;
-  });
-
   const sourceSchema: SourceSchema = createSourceSchema(userColumns);
   const fields: Field[] = createFieldsFromColumns(userColumns, dataTableId);
-  const ipcBuffer = createArrowIPCBufferFromRows(rows, userColumns);
+  const ipcBuffer = createArrowIPCBufferFromColumns(
+    userColumns.map((column) => ({
+      ...column,
+      values: flattenedRows.map((row) =>
+        parsePrimitiveValueByType(row[column.name] ?? null, column.type),
+      ),
+    })),
+  );
 
   return {
     arrowBuffer: ipcBuffer,
     primaryKey,
     fields,
     sourceSchema,
-    rowCount: rows.length,
+    rowCount: flattenedRows.length,
     columnCount: userColumns.length,
   };
 }

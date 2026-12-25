@@ -151,6 +151,8 @@ export default defineConfig(({ mode }) => {
       ),
       "process.env.PORT": JSON.stringify(String(port)),
     },
+    // The file reader loads the Excel reader on demand, which needs ES modules.
+    worker: { format: "es" },
     server: {
       host: env.DASHFRAME_VITE_HOST?.trim() || undefined,
       port,

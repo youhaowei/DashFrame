@@ -10,10 +10,7 @@ import type {
   FileTable,
   UUID,
 } from "@dashframe/engine";
-import {
-  LOCAL_ARROW_LIMIT_MB,
-  localArrowSizeIsAllowed,
-} from "@dashframe/types";
+import { LOCAL_ARROW_LIMIT_MB } from "@dashframe/types";
 import { useCallback, useEffect, useRef } from "react";
 
 const FILE_TABLE_NAME_EXTENSION = /\.(csv|tsv|xlsx?|json)$/i;
@@ -89,10 +86,11 @@ export function useFileTableImport({
   const tablesLoading = dataTablesQuery.isLoading;
   const tablesFailed = dataTablesQuery.isError;
 
-  return useCallback(
+  const importTables = useCallback(
     async (
       connector: FileSourceConnector,
       file: File,
+      reading: AbortSignal,
     ): Promise<ImportedFileTable | null> => {
       // Without both lists the overwrite check below cannot be made.
       if (sourcesLoading)
@@ -116,7 +114,7 @@ export function useFileTableImport({
 
       const sources = dataSources ?? [];
       const fileTables: FileTable[] = connector.openTables
-        ? await connector.openTables(file)
+        ? await connector.openTables(file, reading)
         : [
             {
               name: file.name.replace(FILE_TABLE_NAME_EXTENSION, ""),
@@ -176,14 +174,14 @@ export function useFileTableImport({
         parsed.push({ name: table.name, tableId, result });
       }
 
+      const maxTableMB = connector.maxTableMB ?? LOCAL_ARROW_LIMIT_MB;
       const tooLarge = parsed.find(
         ({ result }) =>
-          parsed.length > 1 &&
-          !localArrowSizeIsAllowed(result.arrowBuffer.byteLength),
+          result.arrowBuffer.byteLength > maxTableMB * 1024 * 1024,
       );
       if (tooLarge)
         throw new Error(
-          `"${tooLarge.name}" is too large to store once imported (limit ${LOCAL_ARROW_LIMIT_MB}MB). Nothing was imported.`,
+          `"${tooLarge.name}" is too large to store once imported (limit ${maxTableMB}MB). Nothing was imported.`,
         );
 
       let first: ImportedFileTable | null = null;
@@ -207,5 +205,17 @@ export function useFileTableImport({
       excludeTableIds,
       confirm,
     ],
+  );
+
+  return useCallback(
+    async (connector: FileSourceConnector, file: File) => {
+      const reading = new AbortController();
+      try {
+        return await importTables(connector, file, reading.signal);
+      } finally {
+        reading.abort();
+      }
+    },
+    [importTables],
   );
 }

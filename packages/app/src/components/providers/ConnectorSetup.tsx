@@ -1,12 +1,13 @@
 import { useConnectorCatalog } from "@/data/connector-catalog";
+import { BackgroundFileConnector } from "@/lib/connectors/background-file-connector";
 import { hydrateConnectorRegistry } from "@/lib/connectors/registry";
 import { makeBigQueryConnector } from "@dashframe/connector-bigquery";
 import { makeGa4Connector } from "@dashframe/connector-ga4";
-import { localFileConnector } from "@dashframe/connector-local";
 import { makeNotionConnector } from "@dashframe/connector-notion";
 import { makePostgresConnector } from "@dashframe/connector-postgres";
 import { makeRestConnector } from "@dashframe/connector-rest";
 import type { AnyConnector } from "@dashframe/engine";
+import type { ConnectorCatalogEntry } from "@dashframe/types";
 import { useEffect } from "react";
 
 // Static-metadata-only instances — connect()/query() are never called from the
@@ -50,8 +51,11 @@ const restConnectorForRegistry = makeRestConnector(
   { endpoint: "" },
 );
 
-const CONNECTOR_FACTORIES: Record<string, () => AnyConnector> = {
-  local: () => localFileConnector,
+const CONNECTOR_FACTORIES: Record<
+  string,
+  (entry: ConnectorCatalogEntry) => AnyConnector
+> = {
+  local: (entry) => new BackgroundFileConnector(entry),
   notion: () => notionConnectorForRegistry,
   postgres: () => postgresConnectorForRegistry,
   googleAnalytics: () => ga4ConnectorForRegistry,

@@ -64,17 +64,23 @@ function buildKey(prefix: string, part: string): string {
 }
 
 /**
- * Flattens an array value into the result object.
+ * Column names come from the file, so rows are built in Maps: assigning a key
+ * like `__proto__` on a plain object would drop the value.
+ */
+type FlatRow = Map<string, JsonPrimitive>;
+
+/**
+ * Flattens an array value into the result row.
  * Elements are keyed by numeric index (e.g., 'items.0', 'items.1').
  */
 function flattenArray(
   value: JsonValue[],
   prefix: string,
-  result: FlattenedObject,
+  result: FlatRow,
   flattenValue: (v: JsonValue, p: string) => void,
 ): void {
   if (value.length === 0) {
-    result[prefix] = JSON.stringify(value);
+    result.set(prefix, JSON.stringify(value));
     return;
   }
 
@@ -85,18 +91,18 @@ function flattenArray(
 }
 
 /**
- * Flattens a plain object value into the result object.
+ * Flattens a plain object value into the result row.
  */
 function flattenPlainObject(
   value: Record<string, JsonValue>,
   prefix: string,
-  result: FlattenedObject,
+  result: FlatRow,
   flattenValue: (v: JsonValue, p: string) => void,
 ): void {
   const keys = Object.keys(value);
 
   if (keys.length === 0) {
-    result[prefix] = JSON.stringify({});
+    result.set(prefix, JSON.stringify({}));
     return;
   }
 
@@ -122,7 +128,7 @@ function flattenPlainObject(
  * ```
  */
 export function flattenObject(obj: JsonValue): FlattenedObject {
-  const result: FlattenedObject = {};
+  const result: FlatRow = new Map();
 
   // Start flattening from root
   if (isPrimitive(obj)) {
@@ -139,7 +145,7 @@ export function flattenObject(obj: JsonValue): FlattenedObject {
 
   function flatten(value: JsonValue, prefix: string): void {
     if (isPrimitive(value)) {
-      result[prefix] = value;
+      result.set(prefix, value);
       return;
     }
 
@@ -153,11 +159,11 @@ export function flattenObject(obj: JsonValue): FlattenedObject {
       return;
     }
 
-    result[prefix] = String(value);
+    result.set(prefix, String(value));
   }
 
   flatten(obj, "");
-  return result;
+  return Object.fromEntries(result);
 }
 
 /**
@@ -196,13 +202,14 @@ export function flattenObjectArray(objects: JsonValue[]): FlattenedObject[] {
 
   // Second pass: ensure all objects have all keys (fill missing with null)
   const sortedKeys = Array.from(allKeys).sort();
-  return flattenedObjects.map((obj) => {
-    const normalized: FlattenedObject = {};
-    for (const key of sortedKeys) {
-      normalized[key] = key in obj ? (obj[key] ?? null) : null;
-    }
-    return normalized;
-  });
+  return flattenedObjects.map((obj) =>
+    Object.fromEntries(
+      sortedKeys.map((key) => [
+        key,
+        Object.hasOwn(obj, key) ? (obj[key] ?? null) : null,
+      ]),
+    ),
+  );
 }
 
 /**

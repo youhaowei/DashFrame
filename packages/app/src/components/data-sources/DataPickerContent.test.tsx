@@ -153,7 +153,9 @@ const REMOTE_SOURCE_ID = "remote-source-id" as UUID;
 const FILE_TABLE_ID = "file-table-id" as UUID;
 const REMOTE_TABLE_ID = "remote-table-id" as UUID;
 const NEW_TABLE_ID = "new-table-id" as UUID;
-const PARSE_RESULT = {} as FileParseResult;
+const PARSE_RESULT = {
+  arrowBuffer: new Uint8Array(8),
+} as FileParseResult;
 
 /** The host creates the connector's data source and returns its id. */
 function hostCreatesSource(id: UUID = REMOTE_SOURCE_ID) {
@@ -594,7 +596,7 @@ describe("DataPickerContent file replacement", () => {
     );
   });
 
-  it("stores no sheet of a workbook when one is too large", async () => {
+  it("stores no sheet of a workbook when one is too large for the host", async () => {
     const sheet = (name: string, byteLength: number) => ({
       name,
       parse: vi.fn(async () => ({
@@ -603,8 +605,10 @@ describe("DataPickerContent file replacement", () => {
       })),
     });
     const sheets = [sheet("Q1 - Orders", 10), sheet("Q1 - Log", 101 << 20)];
-    const workbooks = new TestFileConnector();
-    workbooks.openTables = async () => sheets;
+    const workbooks = Object.assign(new TestFileConnector(), {
+      maxTableMB: 100,
+      openTables: async () => sheets,
+    });
 
     render(<DataPickerContent onTableSelect={vi.fn()} />);
     await act(async () => {

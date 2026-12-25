@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { createArrowDataPath } from "@dashframe/engine-server/arrow-data-path";
-import { MAX_LOCAL_ARROW_BYTES } from "@dashframe/types";
+import { MAX_HOSTED_ARROW_BYTES } from "@dashframe/types";
 import {
   handleConnectorOAuthCallback,
   handleConnectorSetupResume,
@@ -33,7 +33,7 @@ export function mountHostedBrowserRoutes(
       await next();
     });
   }
-  app.use("/data/*", bodyLimit({ maxSize: MAX_LOCAL_ARROW_BYTES }));
+  app.use("/data/*", bodyLimit({ maxSize: MAX_HOSTED_ARROW_BYTES }));
   app.route(
     "/",
     createHostedHttpApplication({

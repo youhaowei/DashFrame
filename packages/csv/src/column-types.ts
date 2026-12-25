@@ -25,10 +25,15 @@ export interface ColumnReader {
 /** What exports write in a number or date column that has no value there. */
 const NO_VALUE = new Set(["n/a", "#n/a", "na", "null", "-", "–", "—"]);
 
+const LONGEST_NO_VALUE = 4;
+
 const isBlank = (raw: string | undefined): boolean =>
   raw === undefined || raw.trim() === "";
-const isNoValue = (raw: string): boolean =>
-  NO_VALUE.has(raw.trim().toLowerCase());
+// Every cell passes here, several times; the length settles nearly all of them.
+const isNoValue = (raw: string): boolean => {
+  const text = raw.trim();
+  return text.length <= LONGEST_NO_VALUE && NO_VALUE.has(text.toLowerCase());
+};
 
 // ---------------------------------------------------------------- numbers
 
@@ -205,12 +210,18 @@ function dateShapes(values: string[], dayFirst: boolean): DateShape[] {
 const ZONELESS_ISO_DATE_TIME =
   /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const ISO_OFFSET = /[+-]\d{2}:?\d{2}$/;
 
 function isValidIsoDate(raw: string): boolean {
   if (!ISO_DATE.test(raw)) return false;
-  const date = new Date(`${raw}T00:00:00Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(raw);
+  const year = Number(raw.slice(0, 4));
+  const month = Number(raw.slice(5, 7));
+  const day = Number(raw.slice(8));
+  const isLeapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days =
+    month === 2 && !isLeapYear ? 28 : (DAYS_IN_MONTH[month - 1] ?? 0);
+  return day >= 1 && day <= days;
 }
 
 function isValidZonelessIsoDateTime(raw: string): boolean {

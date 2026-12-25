@@ -70,6 +70,8 @@ export interface ConnectorCatalogEntry {
   accept?: string;
   /** File connectors only. */
   maxSizeMB?: number;
+  /** File connectors only: the largest imported table this host stores. */
+  maxTableMB?: number;
   /** File connectors only. */
   helperText?: string;
 }

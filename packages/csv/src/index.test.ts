@@ -1,6 +1,6 @@
 import {
-  MAX_LOCAL_ARROW_BYTES,
-  MAX_LOCAL_SOURCE_BYTES,
+  HOSTED_FILE_SOURCE_LIMIT_MB,
+  MAX_HOSTED_ARROW_BYTES,
   type UUID,
 } from "@dashframe/engine";
 import { tableFromIPC } from "apache-arrow";
@@ -288,7 +288,7 @@ describe("decodeText", () => {
 });
 
 describe("CSV Arrow ingestion budget", () => {
-  it("keeps expansion-heavy source uploads below a conservative encoded budget", async () => {
+  it("keeps expansion-heavy uploads to a shared host below a conservative encoded budget", async () => {
     const columnCount = 50;
     const rows = Array.from({ length: 2_000 }, () => [
       "x",
@@ -310,7 +310,7 @@ describe("CSV Arrow ingestion budget", () => {
     const measuredExpansion = result.arrowBuffer.byteLength / sourceBytes;
     expect(measuredExpansion).toBeGreaterThan(3);
     expect(
-      Math.ceil(MAX_LOCAL_SOURCE_BYTES * measuredExpansion),
-    ).toBeLessThanOrEqual(MAX_LOCAL_ARROW_BYTES);
+      Math.ceil(HOSTED_FILE_SOURCE_LIMIT_MB * 1024 * 1024 * measuredExpansion),
+    ).toBeLessThanOrEqual(MAX_HOSTED_ARROW_BYTES);
   });
 });

@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import {
   CONNECTOR_SIGN_IN_EXPIRED,
-  MAX_LOCAL_ARROW_BYTES,
+  MAX_HOSTED_ARROW_BYTES,
 } from "@dashframe/types";
 import type { ApplicationOperations } from "./application";
 import { hostOperationByName } from "./registry";
@@ -50,7 +50,7 @@ export function createHostedAccessRoutes(options: {
 
   app.use(
     "/api/host/*",
-    bodyLimit({ maxSize: MAX_LOCAL_ARROW_BYTES + 1024 * 1024 }),
+    bodyLimit({ maxSize: MAX_HOSTED_ARROW_BYTES + 1024 * 1024 }),
   );
   for (const target of ["runtime", "convex-token", "operation"] as const) {
     app.post(

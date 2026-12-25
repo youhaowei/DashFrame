@@ -12,6 +12,10 @@ import type {
   ConnectorFormField,
 } from "@dashframe/types";
 import {
+  HOSTED_ARROW_LIMIT_MB,
+  HOSTED_FILE_HELPER_TEXT,
+  HOSTED_FILE_SOURCE_LIMIT_MB,
+  LOCAL_ARROW_LIMIT_MB,
   LOCAL_FILE_ACCEPT,
   LOCAL_FILE_HELPER_TEXT,
   LOCAL_FILE_SOURCE_LIMIT_MB,
@@ -59,7 +63,7 @@ function toCatalogEntry(connector: AnyConnector): ConnectorCatalogEntry {
  * (#228)"). Its catalog metadata is plain static data, so it's reproduced
  * literally here instead of importing the class. The literal values below are
  * copied verbatim from packages/connector-local/src/connector.ts (id, name,
- * description, icon, accept, maxSizeMB, helperText). A drift-guard test
+ * description, icon, accept, maxSizeMB, maxTableMB, helperText). A drift-guard test
  * (connector-catalog.test.ts) imports the real class as a
  * devDependency ONLY and asserts these literals still match it.
  */
@@ -73,7 +77,15 @@ export const LOCAL_CATALOG_ENTRY: ConnectorCatalogEntry = Object.freeze({
   formFields: Object.freeze([] as ConnectorFormField[]) as ConnectorFormField[],
   accept: LOCAL_FILE_ACCEPT,
   maxSizeMB: LOCAL_FILE_SOURCE_LIMIT_MB,
+  maxTableMB: LOCAL_ARROW_LIMIT_MB,
   helperText: LOCAL_FILE_HELPER_TEXT,
+});
+
+const HOSTED_LOCAL_CATALOG_ENTRY: ConnectorCatalogEntry = Object.freeze({
+  ...LOCAL_CATALOG_ENTRY,
+  maxSizeMB: HOSTED_FILE_SOURCE_LIMIT_MB,
+  maxTableMB: HOSTED_ARROW_LIMIT_MB,
+  helperText: HOSTED_FILE_HELPER_TEXT,
 });
 
 /**
@@ -145,12 +157,20 @@ function oauthUnavailableReason(
 /**
  * The catalog as this server can serve it: OAuth connectors carry an
  * `unavailableReason` when the host cannot start setup, because it has no
- * OAuth client or cannot name the callback Google would return to.
+ * OAuth client or cannot name the callback Google would return to. A shared
+ * host takes smaller files.
  */
 export async function getConnectorCatalog(
-  ctx: Pick<HostContext, "googleOAuth" | "getServerEndpoint">,
+  ctx: Pick<
+    HostContext,
+    "googleOAuth" | "getServerEndpoint" | "workspaceOwnerId"
+  >,
 ) {
-  const entries = getConnectorCatalogEntries();
+  const entries = getConnectorCatalogEntries().map((entry) =>
+    entry === LOCAL_CATALOG_ENTRY && ctx.workspaceOwnerId !== undefined
+      ? HOSTED_LOCAL_CATALOG_ENTRY
+      : entry,
+  );
   const unavailableReason = oauthUnavailableReason(ctx);
   if (!unavailableReason) return entries;
   return entries.map((entry) =>

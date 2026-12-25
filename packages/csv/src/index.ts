@@ -4,7 +4,7 @@ import {
   createSourceSchema,
   detectPrimaryKeyColumn,
 } from "@dashframe/engine";
-import { createArrowIPCBufferFromRows } from "@dashframe/engine-browser";
+import { createArrowIPCBufferFromColumns } from "@dashframe/engine-browser";
 import { readColumn, readingHints } from "./column-types";
 
 /**
@@ -99,24 +99,21 @@ export async function csvToDataFrame(
 
   const primaryKey = detectPrimaryKeyColumn(userColumns);
 
-  // Create rows with parsed values
-  const rows = rowsData.map((row) => {
-    const record: Record<string, unknown> = {};
-    for (let index = 0; index < names.length; index++)
-      record[names[index]!] = readers[index]!.read(row[index]);
-    return record;
-  });
-
   const sourceSchema: SourceSchema = createSourceSchema(userColumns);
   const fields: Field[] = createFieldsFromColumns(userColumns, dataTableId);
-  const ipcBuffer = createArrowIPCBufferFromRows(rows, userColumns);
+  const ipcBuffer = createArrowIPCBufferFromColumns(
+    userColumns.map((column, index) => ({
+      ...column,
+      values: columns[index]!.map(readers[index]!.read),
+    })),
+  );
 
   return {
     arrowBuffer: ipcBuffer,
     primaryKey,
     fields,
     sourceSchema,
-    rowCount: rows.length,
+    rowCount: rowsData.length,
     columnCount: userColumns.length,
   };
 }

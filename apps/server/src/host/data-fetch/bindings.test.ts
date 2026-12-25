@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { GoogleAuthorizationError } from "@dashframe/connector-ga4";
 import {
   CONNECTOR_SIGN_IN_EXPIRED,
-  MAX_LOCAL_ARROW_BYTES,
+  MAX_HOSTED_ARROW_BYTES,
 } from "@dashframe/types";
 import {
   PostgresConnector,
@@ -211,7 +211,7 @@ describe("Source Binding registry", () => {
     expect(query).toHaveBeenCalledWith(table.table, table.id, {
       pagination: { offset: 0, limit: 10_001 },
       maxRows: 10_000,
-      maxBytes: Math.floor(MAX_LOCAL_ARROW_BYTES / 4),
+      maxBytes: Math.floor(MAX_HOSTED_ARROW_BYTES / 4),
     });
   });
 

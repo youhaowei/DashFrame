@@ -27,6 +27,8 @@ export default defineConfig({
       "@": appSrcDir,
     },
   },
+  // The file reader loads the Excel reader on demand, which needs ES modules.
+  worker: { format: "es" },
   server: {
     port: 5173,
     strictPort: false,
