@@ -96,10 +96,13 @@ async function saveAndRead(
 ): Promise<SavedCall> {
   const result = await save();
   const draftId = draftIdOf(result);
-  // The proposal is saved whatever this read says; without it, the call just
-  // can't be recognized when it comes again.
-  const steps =
-    draftId === undefined ? null : await readSteps(draftId).catch(() => null);
+  let steps: readonly unknown[] | null = null;
+  try {
+    if (draftId !== undefined) steps = await readSteps(draftId);
+  } catch (error) {
+    // The proposal is saved all the same; only a repeat won't be recognized.
+    console.warn("[dashframe] could not read back a saved proposal", error);
+  }
   return {
     result,
     ...(steps ? { draftId } : {}),
