@@ -1,9 +1,11 @@
 import { useConnectorCatalog } from "@/data/connector-catalog";
 import { hydrateConnectorRegistry } from "@/lib/connectors/registry";
+import { makeBigQueryConnector } from "@dashframe/connector-bigquery";
 import { makeGa4Connector } from "@dashframe/connector-ga4";
 import { localFileConnector } from "@dashframe/connector-local";
 import { makeNotionConnector } from "@dashframe/connector-notion";
 import { makePostgresConnector } from "@dashframe/connector-postgres";
+import { makeRestConnector } from "@dashframe/connector-rest";
 import type { AnyConnector } from "@dashframe/engine";
 import { useEffect } from "react";
 
@@ -31,11 +33,30 @@ const ga4ConnectorForRegistry = makeGa4Connector(() => {
   );
 });
 
+const bigQueryConnectorForRegistry = makeBigQueryConnector(() => {
+  throw new Error(
+    "[connector-registry] connect()/query() must not be called from the renderer — " +
+      "use the DashFrame host operations instead.",
+  );
+});
+
+const restConnectorForRegistry = makeRestConnector(
+  () => {
+    throw new Error(
+      "[connector-registry] connect()/query() must not be called from the renderer — " +
+        "use the DashFrame host operations instead.",
+    );
+  },
+  { endpoint: "" },
+);
+
 const CONNECTOR_FACTORIES: Record<string, () => AnyConnector> = {
   local: () => localFileConnector,
   notion: () => notionConnectorForRegistry,
   postgres: () => postgresConnectorForRegistry,
   googleAnalytics: () => ga4ConnectorForRegistry,
+  bigquery: () => bigQueryConnectorForRegistry,
+  rest: () => restConnectorForRegistry,
 };
 
 /**

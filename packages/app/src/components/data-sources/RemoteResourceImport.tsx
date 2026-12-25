@@ -2,9 +2,10 @@ import { useHostMutation } from "@/data/host";
 import { makeDefaultCountMetric } from "@/lib/data-access/data-tables";
 import type { RemoteResource } from "@/lib/remote-connector-onboarding";
 import { api } from "@dashframe/convex-backend/api";
+import { restFailureMessage } from "@dashframe/connector-rest/src/failures";
 import type { InsightFetchDefinition, UUID } from "@dashframe/types";
 import { cmd } from "@dashframe/types";
-import { Button } from "@wystack/ui-react";
+import { Button, Spinner } from "@wystack/ui-react";
 import { useMutation } from "convex/react";
 import { useCallback, useState } from "react";
 
@@ -60,8 +61,8 @@ export async function importRemoteResource(args: {
 }
 
 /**
- * Import one remote resource (a Notion database, Postgres table, or GA4
- * property) of `sourceId` as a DataTable, tracking which row is in flight.
+ * Import one remote resource (a Notion database, Postgres table, GA4
+ * property, or list in a JSON response) of `sourceId` as a DataTable, tracking which row is in flight.
  *
  * `onImported` runs once the table exists; throw `RemoteImportUserError` from it
  * to show its message. Imported resources are remembered locally so a retry
@@ -136,7 +137,7 @@ export function useRemoteResourceImport({
           message:
             cause instanceof RemoteImportUserError
               ? cause.message
-              : IMPORT_FAILED_MESSAGE,
+              : (restFailureMessage(cause) ?? IMPORT_FAILED_MESSAGE),
         });
       } finally {
         setImportingResourceId(null);
@@ -156,6 +157,26 @@ export function useRemoteResourceImport({
     error: failure?.sourceId === sourceId ? failure.message : null,
     isImported,
   };
+}
+
+function ResourceSummary({
+  resource,
+  importing,
+}: {
+  resource: RemoteResource;
+  importing: boolean;
+}) {
+  return (
+    <>
+      {importing && <Spinner size="sm" aria-hidden />}
+      <span className="min-w-0 text-left [overflow-wrap:anywhere]">
+        <span className="block">{resource.title}</span>
+        <span className="block text-xs font-normal text-neutral-fg-subtle">
+          {resource.description}
+        </span>
+      </span>
+    </>
+  );
 }
 
 /** One button per remote resource; the row being imported shows progress. */
@@ -191,6 +212,15 @@ export function RemoteResourceList({
             loading={importingResourceId === resource.id}
             disabled={importingResourceId !== null}
             onClick={() => onSelect(resource)}
+            {...(resource.description && {
+              className: "h-auto w-full justify-start py-2 whitespace-normal",
+              children: (
+                <ResourceSummary
+                  resource={resource}
+                  importing={importingResourceId === resource.id}
+                />
+              ),
+            })}
           />
         ))
       )}

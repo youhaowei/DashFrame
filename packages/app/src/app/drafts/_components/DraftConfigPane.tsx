@@ -3,6 +3,7 @@ import { OverlayScrollArea, WorkbenchPaneHeader } from "@dashframe/ui";
 import { cn } from "@wystack/ui-react";
 import type { ReactNode } from "react";
 import {
+  affectedArtifacts,
   draftStatus,
   type DraftReview,
   type DraftSummary,
@@ -58,8 +59,9 @@ export function DraftConfigPane({ draft, review }: DraftConfigPaneProps) {
   const status = review ? draftStatus(review, draft.openFeedbackCount) : null;
   const created = formatTime(draft.createdAt);
   const updated = formatTime(draft.updatedAt);
-  const diff = review?.diff as PreviewDiff | undefined;
-  const affected = diff?.affectedDownstream.length ?? 0;
+  const affected = review
+    ? affectedArtifacts(review.diff as PreviewDiff).length
+    : 0;
 
   return (
     <div className="flex h-full flex-col bg-neutral-bg text-xs">
@@ -84,6 +86,7 @@ export function DraftConfigPane({ draft, review }: DraftConfigPaneProps) {
             </Setting>
           )}
 
+          {draft.agent && <Setting label="Made by">{draft.agent}</Setting>}
           <Setting label="Made through">{ORIGIN_COPY[draft.createdBy]}</Setting>
 
           {created && (
@@ -107,7 +110,7 @@ export function DraftConfigPane({ draft, review }: DraftConfigPaneProps) {
 
           {affected > 0 && (
             <Setting label="Also affected">
-              {affected} item{affected === 1 ? "" : "s"} downstream
+              {affected} item{affected === 1 ? "" : "s"}
             </Setting>
           )}
         </dl>

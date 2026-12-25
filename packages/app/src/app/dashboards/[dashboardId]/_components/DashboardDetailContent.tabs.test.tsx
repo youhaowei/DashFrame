@@ -87,6 +87,7 @@ vi.mock("convex/react", async (importOriginal) => ({
       return { data: server.visualizations };
     if (ref._path === "listInsights") return { data: server.insights };
     if (ref._path === "listDataTables") return { data: [] };
+    if (ref._path === "listDrafts") return { data: [] };
     throw new Error(`Unexpected query: ${ref._path}`);
   }),
   useMutation: nativeMutationMock((ref: { _path: string }) => {

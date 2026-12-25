@@ -6,6 +6,8 @@ import { useId, useState } from "react";
 
 /** The server's limit on one comment. */
 const MESSAGE_LIMIT = 2000;
+/** The server's limit on comments in one draft. */
+const COMMENT_LIMIT = 50;
 
 /**
  * What the reviewer asked to change in this draft and what its author did
@@ -22,6 +24,7 @@ export function DraftFeedback({ draftId }: { draftId: string }) {
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState(false);
   const waiting = feedback?.some((entry) => entry.reply === null) ?? false;
+  const full = (feedback?.length ?? 0) >= COMMENT_LIMIT;
 
   const send = async () => {
     if (!message.trim() || sending) return;
@@ -84,7 +87,7 @@ export function DraftFeedback({ draftId }: { draftId: string }) {
           value={message}
           rows={3}
           maxLength={MESSAGE_LIMIT}
-          disabled={sending}
+          disabled={sending || full}
           onChange={(event) => setMessage(event.target.value)}
           className="text-xs"
         />
@@ -93,10 +96,16 @@ export function DraftFeedback({ draftId }: { draftId: string }) {
           variant="outline"
           label="Send back"
           loading={sending}
-          disabled={!message.trim() || sending}
+          disabled={!message.trim() || sending || full}
           onClick={() => void send()}
         />
-        {failed && (
+        {full && (
+          <p className="text-neutral-fg-subtle">
+            This draft can&apos;t take more comments. Discard it and ask your
+            agent for a new one.
+          </p>
+        )}
+        {failed && !full && (
           <p role="alert" className="text-palette-danger">
             Couldn&apos;t send this. Check your connection and try again.
           </p>

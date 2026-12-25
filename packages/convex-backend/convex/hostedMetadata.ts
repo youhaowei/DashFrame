@@ -4,6 +4,7 @@ import { query, mutation } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { requireHostedMetadataPrincipal } from "./hostedMetadataGuard";
 import { runHostCommit, runHostDraft } from "./hostCommands";
+import { columnReviewArgs, columnReviewResult } from "./columnReviews";
 import { publicationMetadata } from "./publication";
 import {
   command,
@@ -115,6 +116,17 @@ export const publishMaterialization = mutation({
   handler: async (ctx, args): Promise<null> => {
     const { workspaceId } = await requireHostedMetadataPrincipal(ctx);
     return ctx.runMutation(internal.host.publishMaterialization, {
+      ...args,
+      workspaceId,
+    });
+  },
+});
+export const requestColumnReview = mutation({
+  args: columnReviewArgs,
+  returns: columnReviewResult,
+  handler: async (ctx, args): Promise<typeof columnReviewResult.type> => {
+    const { workspaceId } = await requireHostedMetadataPrincipal(ctx);
+    return ctx.runMutation(internal.host.requestColumnReview, {
       ...args,
       workspaceId,
     });
