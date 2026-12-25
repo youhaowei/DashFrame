@@ -236,6 +236,7 @@ export function createDraftReviewTools(options: {
           ),
         ),
         feedback: feedbackSchema,
+        reviewUrl: reviewUrlSchema,
       },
       CLOSED_SCHEMA,
     ),
@@ -284,6 +285,7 @@ export function createDraftReviewTools(options: {
           logSignature: detail.logSignature,
           steps,
           feedback: detail.feedback,
+          ...reviewLink(context, detail.draftId),
         },
       };
     },

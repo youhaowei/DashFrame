@@ -12,10 +12,13 @@ import {
   AGGREGATIONS,
   MAX_LOCAL_ARROW_BYTES,
   localArrowSizeIsAllowed,
+  measureContractProblem,
 } from "@dashframe/types";
 
 import { requireUser, type HostContext } from "./context";
 import { createHash } from "node:crypto";
+import { z } from "zod";
+import { measureShape } from "./measure-schema";
 import type { HostMetadata, LocalImportClaim } from "./metadata";
 
 type TableRow = NonNullable<Awaited<ReturnType<HostMetadata["getDataTable"]>>>;
@@ -31,6 +34,7 @@ const COLUMN_TYPES = new Set([
   "date",
   "unknown",
 ]);
+const measureSchema = z.object(measureShape);
 const AGGREGATION_SET = new Set<string>(AGGREGATIONS);
 const FIELD_SENSITIVITIES = new Set(["unclassified", "sensitive", "cleared"]);
 const FIELD_SENSITIVITY_SOURCES = new Set(["user", "classifier"]);
@@ -225,7 +229,10 @@ function decodeReplacement(
           "tableId",
           "columnName",
           "aggregation",
+          ...Object.keys(measureShape),
         ]) ||
+        !measureSchema.safeParse(candidateMetric).success ||
+        measureContractProblem(candidateMetric) !== null ||
         typeof candidateMetric.id !== "string" ||
         !UUID_PATTERN.test(candidateMetric.id) ||
         typeof candidateMetric.name !== "string" ||

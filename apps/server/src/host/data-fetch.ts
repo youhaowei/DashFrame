@@ -6,8 +6,6 @@ import type {
   InsightFetchResult,
   InsightPresentation,
   InsightRuntimeInput,
-  MeasureContract,
-  MeasureExpression,
   UUID,
 } from "@dashframe/types";
 import { reportingSchema } from "@dashframe/convex-backend/codecs";
@@ -15,8 +13,6 @@ import {
   AGGREGATIONS,
   CONNECTOR_SIGN_IN_EXPIRED,
   fixedRuntimeIds,
-  isMeasureContract,
-  isMeasureExpression,
   measureContractProblem,
   runtimeFilterValueProblem,
 } from "@dashframe/types";
@@ -24,6 +20,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 
 import type { HostContext } from "./context";
+import { filterSchema, measureShape } from "./measure-schema";
 import { hostOperation } from "./operation";
 import type {
   EffectiveInsightDefinition,
@@ -75,22 +72,6 @@ const RUNTIME_FAILURE_CODES = new Set([
   "RUNTIME_LIMIT_OUT_OF_RANGE",
 ]);
 
-const filterSchema = z.object({
-  id: z.string().optional(),
-  field: z.string().min(1),
-  operator: z.enum([
-    "eq",
-    "ne",
-    "gt",
-    "gte",
-    "lt",
-    "lte",
-    "contains",
-    "in",
-    "between",
-  ]),
-  value: z.unknown(),
-});
 const definitionSchema = z
   .object({
     baseTableId: z.string().min(1),
@@ -103,46 +84,7 @@ const definitionSchema = z
           name: z.string(),
           sourceTable: z.string(),
           columnName: z.string().optional(),
-          expression: z
-            .custom<MeasureExpression>(isMeasureExpression)
-            .optional(),
-          // The same contract a saved metric carries, so a preview aggregates
-          // the way the saved chart will.
-          contract: z.custom<MeasureContract>(isMeasureContract).optional(),
-          filters: z
-            .array(
-              filterSchema.extend({
-                value: z.union([
-                  z.string(),
-                  z.number().finite(),
-                  z.boolean(),
-                  z.null(),
-                  z.array(
-                    z.union([
-                      z.string(),
-                      z.number().finite(),
-                      z.boolean(),
-                      z.null(),
-                    ]),
-                  ),
-                  z.object({
-                    low: z.union([z.string(), z.number().finite()]),
-                    high: z.union([z.string(), z.number().finite()]),
-                  }),
-                ]),
-              }),
-            )
-            .optional(),
-          format: z
-            .object({
-              style: z.enum(["number", "currency", "percent"]),
-              decimals: z.number().int().min(0).max(20).optional(),
-              currency: z
-                .string()
-                .regex(/^[A-Z]{3}$/)
-                .optional(),
-            })
-            .optional(),
+          ...measureShape,
           aggregation: z.enum(AGGREGATIONS),
         })
         .superRefine((metric, ctx) => {
