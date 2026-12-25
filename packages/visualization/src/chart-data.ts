@@ -22,6 +22,8 @@ export type ChartDataSource = (
 
 /** Lines and areas with more points than this are thinned. */
 const CONNECTED_POINT_LIMIT = 5_000;
+/** Widths round up to this, so resizing a chart mostly reuses its rows. */
+const WIDTH_STEP = 128;
 const CACHED_RESULTS = 100;
 
 /** The part of a decoded Arrow table this reads. */
@@ -78,10 +80,7 @@ export function createChartDataSource(
     const start = await read(`${sql} LIMIT ${CONNECTED_POINT_LIMIT + 1}`);
     if (start.length <= CONNECTED_POINT_LIMIT) return start;
     const kind = xKind(start.columns.x);
-    return read(
-      (kind &&
-        buildThinnedChartQuery(input, kind, Math.max(1, Math.round(pixels)))) ??
-        sql,
-    );
+    const width = Math.max(1, Math.ceil(pixels / WIDTH_STEP)) * WIDTH_STEP;
+    return read((kind && buildThinnedChartQuery(input, kind, width)) ?? sql);
   };
 }
