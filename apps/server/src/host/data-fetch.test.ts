@@ -986,12 +986,13 @@ describe("runInsight", () => {
       "lastSuccessful",
     );
     const result = await failWith(
-      new MissingColumnError("filter", ["Channel"]),
+      new MissingColumnError("filter", ["Channel", countryFieldId]),
     );
     expect(result).toMatchObject({
       status: "failed",
       code: "FETCH_COLUMN_MISSING",
-      message: expect.stringContaining('"Channel"'),
+      message:
+        'A filter uses "Channel", which the data no longer has. Change or remove the filter to see numbers again.',
       retryable: false,
     });
     expect(result).not.toHaveProperty("lastSuccessful");

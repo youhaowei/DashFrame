@@ -102,8 +102,8 @@ export function filterFieldDisplayName(
   fields: CombinedField[],
   value: string,
 ): string {
-  // The alias of a column the data lost says nothing; a column name still does.
-  const lost = value.startsWith("field_") ? "Missing column" : value;
+  // The id of a column the data lost says nothing; a column name still does.
+  const lost = /^(field_|[\da-f]{8}-)/i.test(value) ? "Missing column" : value;
   return findField(fields, value)?.displayName ?? lost;
 }
 

@@ -614,10 +614,13 @@ function definitionFailure(
   return undefined;
 }
 
-/** Says what to fix. An alias says nothing to a person, so it stays out. */
+/** Says what to fix. An id says nothing to a person, so it stays out. */
 function missingColumns({ usedBy, references }: MissingColumnError): string {
   const names = [...new Set(references)]
-    .filter((reference) => !/^(field|metric)_/.test(reference))
+    .filter(
+      (reference) =>
+        !/^((field|metric)_|[\da-f]{8}-[\da-f]{4}-)/i.test(reference),
+    )
     .map((name) => JSON.stringify(name.slice(0, 80)));
   const column = names.length
     ? `${names.join(", ")}, which the data no longer has`
