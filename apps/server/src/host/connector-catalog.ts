@@ -1,3 +1,4 @@
+import { makeBigQueryConnector } from "@dashframe/connector-bigquery";
 import { makeGa4Connector } from "@dashframe/connector-ga4";
 import { makeNotionConnector } from "@dashframe/connector-notion";
 import { makePostgresConnector } from "@dashframe/connector-postgres";
@@ -98,12 +99,14 @@ function buildConnectorCatalog(): ConnectorCatalogEntry[] {
     {},
   );
   const ga4ConnectorForCatalog = makeGa4Connector(throwingResolver);
+  const bigQueryConnectorForCatalog = makeBigQueryConnector(throwingResolver);
 
   return Object.freeze([
     LOCAL_CATALOG_ENTRY,
     toCatalogEntry(notionConnectorForCatalog),
     toCatalogEntry(postgresConnectorForCatalog),
     toCatalogEntry(ga4ConnectorForCatalog),
+    toCatalogEntry(bigQueryConnectorForCatalog),
   ]) as ConnectorCatalogEntry[];
 }
 

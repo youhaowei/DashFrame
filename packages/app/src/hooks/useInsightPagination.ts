@@ -279,6 +279,13 @@ export function useInsightPagination({
   const [fetchedAt, setFetchedAt] = useState<number | null>(null);
   const [staleReason, setStaleReason] = useState<string | null>(null);
   const generation = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const activeMaterialization = useRef<{
     requestIdentity: string;
     sourceRevision: string;
@@ -417,10 +424,16 @@ export function useInsightPagination({
       setStaleReason(null);
     });
     const materialized = showModelPreview
-      ? requestHost("fetchData", {
-          insight: toFetchDefinition(activeInsight),
-          ...(presentation ? { presentation } : {}),
-        })
+      ? requestHost(
+          "fetchData",
+          {
+            insight: toFetchDefinition(activeInsight),
+            ...(presentation ? { presentation } : {}),
+          },
+          // Leaving the page or changing the insight must not leave its
+          // waiting previews ahead of the next page's.
+          () => mounted.current && current === generation.current,
+        )
       : requestHost("runInsight", {
           insightId: activeInsight.id,
           ...(stableRuntime ? { runtime: stableRuntime } : {}),

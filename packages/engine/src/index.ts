@@ -132,12 +132,17 @@ export { applyDateTransformToSql } from "./sql";
 
 export {
   buildChartPresentation,
+  buildChartQuery,
+  buildThinnedChartQuery,
+  chartExpression,
   canGroupDates,
   pivotColor,
   DATE_GRAINS,
   measureChartDensity,
+  type ChartChannel,
   type ChartDensity,
   type ChartDensityInput,
+  type ChartQueryInput,
 } from "./sql";
 export { frameTableName } from "./sql";
 
