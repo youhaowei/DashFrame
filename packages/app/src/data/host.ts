@@ -85,8 +85,7 @@ async function sendHostRequest<K extends HostOperationName>(
     new URL(`/api/host/${operation}`, config.url),
     {
       method: "POST",
-      headers: { ...hostHeaders(config), "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      ...requestBody(payload, hostHeaders(config)),
       credentials: "same-origin",
       signal,
     },
@@ -96,6 +95,27 @@ async function sendHostRequest<K extends HostOperationName>(
   if (!response.ok)
     throw responseError(operation, response.status, body, operationId);
   return body as HostOperationResult<K>;
+}
+
+/**
+ * Arguments travel as JSON. Imported bytes go beside it as a multipart part,
+ * because encoding a large table as text costs seconds and several copies.
+ */
+function requestBody(
+  payload: object,
+  headers: HeadersInit,
+): Pick<RequestInit, "body" | "headers"> {
+  if (!("arrow" in payload) || !(payload.arrow instanceof Uint8Array))
+    return {
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    };
+  const { arrow, ...input } = payload;
+  const body = new FormData();
+  body.set("input", JSON.stringify(input));
+  body.set("arrow", new Blob([arrow as Uint8Array<ArrayBuffer>]));
+  // The browser adds the content type itself: it carries the part boundary.
+  return { headers, body };
 }
 
 async function readHostResponse(

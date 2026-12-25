@@ -6,6 +6,7 @@
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "exports": {
+    "./load-table-once": "./src/load-table-once.ts",
     "./table-identity": "./src/table-identity.ts",
     "./query-sandbox": "./src/query-sandbox.ts",
     ".": {

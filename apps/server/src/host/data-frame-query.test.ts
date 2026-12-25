@@ -61,6 +61,56 @@ describe("queryDataFrame", () => {
     expect(runtime.registerArrowStream).toHaveBeenCalledOnce();
   });
 
+  it("loads a frame once for all its pages, and again after eviction", async () => {
+    const id = "33333333-3333-4333-8333-333333333333" as UUID;
+    let loaded = false;
+    let evictBeforeNextQuery = false;
+    const runtime = {
+      ...stubQueryEngine(),
+      hasTable: () => loaded,
+      registerArrowTable: vi.fn(async () => {
+        loaded = true;
+      }),
+      queryArrow: async (sql: string) => {
+        if (evictBeforeNextQuery) {
+          evictBeforeNextQuery = false;
+          loaded = false;
+        }
+        if (!loaded) throw new Error("Table does not exist");
+        return sql.includes("COUNT(*)")
+          ? tableToIPC(tableFromArrays({ count: [1] }))
+          : tableToIPC(tableFromArrays({ value: [42] }));
+      },
+    } satisfies HostDataPlaneRuntime;
+    const ctx = {
+      metadata: {
+        getDataFrame: async () => ({
+          id,
+          storage: { type: "file", key: id },
+          fieldIds: ["value-field"],
+          analysis: {
+            schema: [{ id: "value-field", name: "value", type: "number" }],
+          },
+          rowCount: 1,
+        }),
+      },
+      dataFrameStorage: {
+        exists: async () => true,
+        load: async () => new Uint8Array([1]),
+      },
+      dataPlaneRuntime: runtime,
+    } as unknown as HostContext;
+    const page = () => queryDataFrame(ctx, { dataFrameId: id });
+
+    const pages = await Promise.all([page(), page(), page()]);
+    expect(pages.map(({ status }) => status)).toEqual(Array(3).fill("ready"));
+    expect(runtime.registerArrowTable).toHaveBeenCalledOnce();
+
+    evictBeforeNextQuery = true;
+    expect(await page()).toMatchObject({ status: "ready" });
+    expect(runtime.registerArrowTable).toHaveBeenCalledTimes(2);
+  });
+
   describe("when registration fails", () => {
     const id = "22222222-2222-4222-8222-222222222222" as UUID;
     const row = {

@@ -12,7 +12,7 @@ const cases = {
       "Services may propose commands through principal-owned drafts.",
   },
   getOrCreateDataSource: { input: { id, type: "csv", name: "Source" } },
-  ingestLocalDataFrame: { input: { dataTableId: id, arrowBase64: "" } },
+  ingestLocalDataFrame: { input: { dataTableId: id, arrow: new Uint8Array() } },
   queryDataFrame: {
     input: { dataFrameId: id },
     openToService:

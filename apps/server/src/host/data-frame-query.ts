@@ -1,6 +1,7 @@
 /** Closed, bounded reads of project-owned materialized DataFrames. */
 import { frameTableName, quoteIdentifier } from "@dashframe/engine";
 import { arrowIpcToJsonRows } from "@dashframe/engine-server/arrow-data-path";
+import { loadTableOnce } from "@dashframe/engine-server/load-table-once";
 import type { UUID } from "@dashframe/types";
 import { z } from "zod";
 
@@ -77,7 +78,12 @@ export async function ensureRegistered(
   // Every bound runtime can register: the engine interface is total.
   if (!runtime || !storage) throw new Error("TARGET_NOT_READY");
   if (!(await storage.exists(id))) throw new Error("FRAME_UNAVAILABLE");
-  await registerStoredFrame(storage, runtime, name, id);
+  await loadTableOnce(
+    runtime,
+    runtime.coalescingIdentity ?? runtime,
+    name,
+    () => registerStoredFrame(storage, runtime, name, id),
+  );
 }
 
 export async function frameIsOwned(
@@ -150,7 +156,17 @@ export async function readOwnedFrame<T>(
     await ctx.dataPlaneRuntime?.unregisterTable(name);
     return undefined;
   }
-  const value = await read(name);
+  let value: T;
+  try {
+    value = await read(name);
+  } catch (error) {
+    // Cleanup can drop a loaded table just before it is read. Load it again
+    // and retry once; any other failure surfaces unchanged.
+    if (ctx.dataPlaneRuntime!.hasTable(name) || !(await frameIsOwned(ctx, id)))
+      throw error;
+    await ensureRegistered(ctx, id, name);
+    value = await read(name);
+  }
   // Never return what was read unless the project still owns the frame.
   if (!(await frameIsOwned(ctx, id))) {
     await ctx.dataPlaneRuntime?.unregisterTable(name);

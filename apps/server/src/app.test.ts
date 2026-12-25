@@ -61,13 +61,17 @@ describe.runIf(live)("native host and local Convex integration", () => {
     args: unknown = {},
     bearer: string = token,
   ) => {
+    const { arrow, ...input } = args as { arrow?: Uint8Array<ArrayBuffer> };
+    const form = new FormData();
+    form.set("input", JSON.stringify(input));
+    if (arrow) form.set("arrow", new Blob([arrow]));
     const response = await fetch(`${server.url}/api/host/${name}`, {
       method: "POST",
       headers: {
-        "content-type": "application/json",
         authorization: `Bearer ${bearer}`,
+        ...(arrow ? {} : { "content-type": "application/json" }),
       },
-      body: JSON.stringify(args),
+      body: arrow ? form : JSON.stringify(args),
     });
     const result: unknown = await response.json();
     if (!response.ok) throw new Error(JSON.stringify(result));
@@ -276,7 +280,7 @@ describe.runIf(live)("native host and local Convex integration", () => {
     );
     const importRequest = {
       dataTableId: tableId,
-      arrowBase64: Buffer.from(arrow).toString("base64"),
+      arrow,
       operationId: randomUUID(),
     };
     const [imported, retry] = (await Promise.all([
@@ -481,7 +485,7 @@ describe.runIf(live)("native host and local Convex integration", () => {
       const arrow = await engine.queryArrow("SELECT 42::double AS value");
       const imported = (await host("ingestLocalDataFrame", {
         dataTableId: deletedTableId,
-        arrowBase64: Buffer.from(arrow).toString("base64"),
+        arrow,
         operationId: randomUUID(),
       })) as { dataFrameId: string };
       await host("queryDataFrame", { dataFrameId: imported.dataFrameId });

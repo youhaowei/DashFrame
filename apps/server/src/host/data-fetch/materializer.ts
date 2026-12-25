@@ -14,6 +14,8 @@ import type {
   UUID,
 } from "@dashframe/types";
 
+import { loadTableOnce } from "@dashframe/engine-server/load-table-once";
+
 import type { HostContext, HostDataPlaneRuntime } from "../context";
 import { tableFromIPC } from "apache-arrow";
 import {
@@ -38,6 +40,8 @@ export type EffectiveInsightDefinition = InsightFetchDefinition & {
   validateReferences?: true;
   /** Transient chart grouping for this invocation only. Never persisted. */
   presentation?: InsightPresentation;
+  /** Keep at most this many result rows and report how many there were. */
+  sampleRows?: number;
 };
 
 export type MaterializationTarget =
@@ -525,6 +529,13 @@ async function materializeOnce(
 
     const sql = dependencies.compile({ insight: args.insight, tables });
     if (!sql) throw new Error("FETCH_COMPILE_FAILED");
+    const sampled = await countSampledRows(
+      dependencies,
+      runtime,
+      args.insight,
+      tables,
+      transfer.signal,
+    );
     const resultId = dependencies.uuid();
     created.push({ id: resultId, registered: false });
     const result = await saveResultReloadingEvicted(
@@ -591,6 +602,7 @@ async function materializeOnce(
       dataFrameId: result.id,
       schema: result.schema,
       rowCount: result.rowCount,
+      ...sampled,
       definitionFingerprint,
       provenance,
       fetchedAt,
@@ -872,16 +884,23 @@ async function registerUnloadedFrame(
   transfer: TransferBudget,
   reused: SourceGeneration[],
 ): Promise<void> {
-  if (runtime.hasTable(dependencies.tableName(source.existingFrameId!)))
-    reused.push(source);
-  else
-    await registerExistingFrame(
-      storage,
-      runtime,
-      dependencies,
-      source,
-      transfer,
-    );
+  let imported = false;
+  await loadTableOnce(
+    runtime,
+    runtime.coalescingIdentity ?? runtime,
+    dependencies.tableName(source.existingFrameId!),
+    () => {
+      imported = true;
+      return registerExistingFrame(
+        storage,
+        runtime,
+        dependencies,
+        source,
+        transfer,
+      );
+    },
+  );
+  if (!imported) reused.push(source);
 }
 
 /**
@@ -954,6 +973,26 @@ async function* reportingQueryErrors(
     onError?.(error);
     throw error;
   }
+}
+
+/** How many rows a sampled insight has in all; empty for a full result. */
+async function countSampledRows(
+  dependencies: InsightMaterializerDependencies,
+  runtime: HostDataPlaneRuntime,
+  { sampleRows, ...insight }: EffectiveInsightDefinition,
+  tables: Map<UUID, DataTable>,
+  signal: AbortSignal,
+): Promise<{ totalRowCount?: number }> {
+  if (sampleRows === undefined) return {};
+  const sql = dependencies.compile({ insight, tables });
+  const counted = tableFromIPC(
+    await runtime.queryArrow(
+      `SELECT COUNT(*) AS "count" FROM (${sql})`,
+      [],
+      signal,
+    ),
+  );
+  return { totalRowCount: Number(counted.getChild("count")?.get(0)) };
 }
 
 async function saveResult(args: SaveResultArgs): Promise<PendingFrame> {
