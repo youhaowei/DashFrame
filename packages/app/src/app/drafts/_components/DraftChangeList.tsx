@@ -5,14 +5,18 @@ import {
   FLAG_COLORS,
   FLAG_LABELS,
   KIND_LABELS,
+  getChangeDetails,
+  type ChangeNames,
 } from "@/components/preview-diff/change-details";
 import { previewFailureSummary } from "@/components/preview-diff/user-facing-errors";
-import type { PreviewDiff } from "@dashframe/types";
+import type { PreviewDiff, PreviewDirectNode } from "@dashframe/types";
 import { OverlayScrollArea } from "@dashframe/ui";
 import { Badge, Button, cn, Alert, AlertDescription } from "@wystack/ui-react";
 import { AlertCircleIcon } from "@wystack/ui-react/icons";
 import { DraftOutdatedNotes } from "./DraftOutdatedNotes";
+import type { ReactNode } from "react";
 import {
+  affectedArtifacts,
   describePath,
   type DraftChange,
   type DraftReview,
@@ -23,10 +27,14 @@ export interface DraftChangeListProps {
   changes: DraftChange[];
   selectedKey: string | null;
   onSelect: (key: string) => void;
+  /** Names the ids a change refers to. */
+  names?: ChangeNames;
   /** A failed revision or publish, in the reviewer's words. */
   reviewError: string | null;
   onRetry: () => void;
   busy: boolean;
+  /** What a change looks like once published, under the change itself. */
+  renderResult?: (change: DraftChange) => ReactNode;
   /** Resolves true only when the value was bound. */
   onBindValue: (
     commandIndex: number,
@@ -45,12 +53,15 @@ export function DraftChangeList({
   changes,
   selectedKey,
   onSelect,
+  names,
   reviewError,
   onRetry,
   busy,
+  renderResult,
   onBindValue,
 }: DraftChangeListProps) {
   const diff = review.diff as PreviewDiff;
+  const affected = affectedArtifacts(diff);
   const unbound = review.lateBound.length;
   let alert: string | null = reviewError;
   if (!alert && diff.error)
@@ -75,7 +86,7 @@ export function DraftChangeList({
 
   return (
     <OverlayScrollArea className="min-h-0 flex-1">
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-2 p-1">
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-2 p-1">
         {alert && (
           <Alert color="warning" className="isolate">
             <AlertCircleIcon aria-hidden />
@@ -118,6 +129,7 @@ export function DraftChangeList({
               )}
               <ChangeButton
                 change={change}
+                names={names}
                 selected={change.key === selectedKey}
                 onSelect={() => onSelect(change.key)}
               />
@@ -135,17 +147,18 @@ export function DraftChangeList({
                   ))}
                 </div>
               )}
+              {renderResult?.(change)}
             </li>
           ))}
         </ul>
 
-        {diff.affectedDownstream.length > 0 && (
+        {affected.length > 0 && (
           <section aria-label="Also affected" className="mt-2">
             <h3 className="px-1 pb-1.5 text-xs font-medium text-neutral-fg-subtle">
               Also affected
             </h3>
             <ul className="flex flex-col gap-0.5">
-              {diff.affectedDownstream.map((node) => (
+              {affected.map((node) => (
                 <li
                   key={`${node.kind}:${node.nodeId}`}
                   className="flex items-center gap-2 rounded-md px-3 py-1.5"
@@ -173,12 +186,48 @@ export function DraftChangeList({
   );
 }
 
+/** Lines a card spends on what changes; the inspector lists the rest. */
+const MAX_CARD_DETAILS = 4;
+
+/**
+ * What the change does, in values where there are any ("Filters: None →
+ * Product is not beta"), otherwise the steps that make it.
+ */
+function ChangeLines({
+  node,
+  names,
+}: {
+  node: PreviewDirectNode;
+  names?: ChangeNames;
+}) {
+  const details = getChangeDetails(node, names);
+  const lines =
+    details.length > 0
+      ? details.map(({ label, note }) => ({ label, text: note }))
+      : node.intent.map(({ summary }) => ({ label: null, text: summary }));
+  if (lines.length === 0) return null;
+  const more = lines.length - MAX_CARD_DETAILS;
+  return (
+    <span className="flex flex-col gap-0.5 text-xs text-neutral-fg-subtle">
+      {lines.slice(0, MAX_CARD_DETAILS).map(({ label, text }, index) => (
+        <span key={index} className="[overflow-wrap:anywhere]">
+          {label && `${label}: `}
+          <span className={cn(label && "text-neutral-fg")}>{text}</span>
+        </span>
+      ))}
+      {more > 0 && <span>{`${more} more`}</span>}
+    </span>
+  );
+}
+
 function ChangeButton({
   change,
+  names,
   selected,
   onSelect,
 }: {
   change: DraftChange;
+  names?: ChangeNames;
   selected: boolean;
   onSelect: () => void;
 }) {
@@ -189,7 +238,7 @@ function ChangeButton({
       aria-pressed={selected}
       onClick={onSelect}
       className={cn(
-        "flex w-full flex-col gap-1 rounded-[var(--inner-radius)] px-3 py-2 text-left",
+        "relative flex w-full flex-col gap-1 rounded-[var(--inner-radius)] px-3 py-2 text-left focus-visible:z-10",
         "focus-visible:ring-2 focus-visible:ring-neutral-ring focus-visible:outline-none",
       )}
     >
@@ -223,13 +272,7 @@ function ChangeButton({
               </Badge>
             )}
           </span>
-          {change.node.intent.length > 0 && (
-            <span className="flex flex-col gap-0.5 text-xs text-neutral-fg-subtle">
-              {change.node.intent.map((intent, index) => (
-                <span key={`${intent.command}-${index}`}>{intent.summary}</span>
-              ))}
-            </span>
-          )}
+          <ChangeLines node={change.node} names={names} />
         </>
       ) : (
         <span className="flex min-w-0 items-center gap-2">

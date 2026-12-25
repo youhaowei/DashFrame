@@ -103,24 +103,16 @@ export function useConnectorForm<T extends BaseConnector>(connector: T) {
       const values = form.state.values as Record<string, unknown>;
       const result = connector.validate(values);
 
-      if (!result.valid && result.errors) {
-        // Set per-field errors on the form
-        for (const [fieldName, message] of Object.entries(result.errors)) {
-          form.setFieldMeta(fieldName, (prev) => ({
-            ...prev,
-            errors: [message],
-          }));
-        }
-        return null;
-      }
-
-      // Clear any previous errors
-      for (const fieldDef of formFields) {
-        form.setFieldMeta(fieldDef.name, (prev) => ({
+      // Replace every field's error, so one that was fixed stops showing.
+      // `errors` is derived from `errorMap`; writing it directly is lost.
+      const errors = result.valid ? undefined : result.errors;
+      for (const { name } of formFields) {
+        form.setFieldMeta(name, (prev) => ({
           ...prev,
-          errors: [],
+          errorMap: { ...prev?.errorMap, onSubmit: errors?.[name] },
         }));
       }
+      if (errors) return null;
 
       setIsSubmitting(true);
       setSubmitError(null);
