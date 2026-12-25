@@ -68,13 +68,20 @@ function textVector(values: readonly unknown[]): Vector<Utf8> {
   for (let start = 0; start < texts.length; start += TEXT_BATCH) {
     const batch = texts.slice(start, start + TEXT_BATCH);
     const joined = batch.join("");
-    const bytes = encoder.encode(joined);
+    let bytes = encoder.encode(joined);
     const isAscii = bytes.length === joined.length;
+    // Cells are encoded apart, because half an emoji at the end of one cell
+    // would join with the half that starts the next.
+    if (!isAscii) bytes = new Uint8Array(joined.length * 3);
+    let length = 0;
     batch.forEach((text, index) => {
-      size += isAscii ? text.length : encoder.encode(text).length;
-      valueOffsets[start + index + 1] = size;
+      length += isAscii
+        ? text.length
+        : encoder.encodeInto(text, bytes.subarray(length)).written;
+      valueOffsets[start + index + 1] = size + length;
     });
-    chunks.push(bytes);
+    size += length;
+    chunks.push(isAscii ? bytes : bytes.slice(0, length));
   }
   const data = new Uint8Array(size);
   let position = 0;

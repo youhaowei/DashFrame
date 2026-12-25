@@ -17,6 +17,7 @@ describe("LOCAL_CATALOG_ENTRY drift guard", () => {
     expect(LOCAL_CATALOG_ENTRY.icon).toBe(localFileConnector.icon);
     expect(LOCAL_CATALOG_ENTRY.accept).toBe(localFileConnector.accept);
     expect(LOCAL_CATALOG_ENTRY.maxSizeMB).toBe(localFileConnector.maxSizeMB);
+    expect(LOCAL_CATALOG_ENTRY.maxTableMB).toBe(localFileConnector.maxTableMB);
     expect(LOCAL_CATALOG_ENTRY.helperText).toBe(localFileConnector.helperText);
     expect(LOCAL_CATALOG_ENTRY.sourceType).toBe(localFileConnector.sourceType);
     expect(LOCAL_CATALOG_ENTRY.formFields).toEqual(
@@ -45,8 +46,11 @@ it("offers smaller files on a shared host", async () => {
         workspaceOwnerId,
       })
     ).find(({ id }) => id === "local");
-  expect((await local("owner"))?.maxSizeMB).toBe(16);
-  expect((await local())?.maxSizeMB).toBe(200);
+  expect(await local("owner")).toMatchObject({
+    maxSizeMB: 16,
+    maxTableMB: 100,
+  });
+  expect(await local()).toMatchObject({ maxSizeMB: 200, maxTableMB: 250 });
 });
 
 describe("connector catalog OAuth availability", () => {

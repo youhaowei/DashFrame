@@ -591,6 +591,7 @@ describe("DashboardsPage – empty state", () => {
 
   describe("welcome file import", () => {
     const parse = vi.fn();
+    const parsed = { fields: [], arrowBuffer: new Uint8Array(8) };
 
     beforeEach(() => {
       clearConnectorRegistry();
@@ -602,7 +603,7 @@ describe("DashboardsPage – empty state", () => {
         maxSizeMB: 100,
         parse,
       } as unknown as AnyConnector);
-      parse.mockResolvedValue({ fields: [] });
+      parse.mockResolvedValue(parsed);
       mockStoreFileTable.mockResolvedValue({
         dataTableId: "table-new",
         dataSourceId: "source-local",
@@ -628,11 +629,10 @@ describe("DashboardsPage – empty state", () => {
           search: { table: "table-new" },
         }),
       );
-      expect(mockStoreFileTable).toHaveBeenCalledWith(
-        "sales.csv",
-        { fields: [] },
-        { overrideTableId: REPORT_ID, tableName: "sales" },
-      );
+      expect(mockStoreFileTable).toHaveBeenCalledWith("sales.csv", parsed, {
+        overrideTableId: REPORT_ID,
+        tableName: "sales",
+      });
     });
 
     it("refuses what it cannot import without parsing", () => {
@@ -673,7 +673,7 @@ describe("DashboardsPage – empty state", () => {
 
       drop(new File(["a"], "first.csv", { type: "text/csv" }));
       drop(new File(["b"], "second.csv", { type: "text/csv" }));
-      await act(async () => finish({ fields: [] }));
+      await act(async () => finish(parsed));
 
       await waitFor(() => expect(mockNavigate).toHaveBeenCalledTimes(1));
       expect(parse).toHaveBeenCalledTimes(1);
@@ -751,7 +751,7 @@ describe("DashboardsPage – empty state", () => {
       });
       fireEvent.click(createBlank);
       expect(mockCommit).not.toHaveBeenCalled();
-      await act(async () => parsing.resolve({ fields: [] }));
+      await act(async () => parsing.resolve(parsed));
       await waitFor(() => expect(mockNavigate).toHaveBeenCalledTimes(1));
       expect(mockNavigate).toHaveBeenCalledWith(
         expect.objectContaining({ to: "/data-sources/source-local" }),

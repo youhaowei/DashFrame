@@ -204,6 +204,7 @@ export type {
 } from "./column-analysis";
 
 export {
+  HOSTED_ARROW_LIMIT_MB,
   HOSTED_FILE_HELPER_TEXT,
   HOSTED_FILE_SOURCE_LIMIT_MB,
   LOCAL_ARROW_LIMIT_MB,

@@ -41,6 +41,9 @@ describe("createArrowIPCBufferFromRows", () => {
     );
     texts[20_001] = "價格 é 🎉";
     texts[20_002] = "";
+    // Half an emoji each; stored apart, each half is a replacement character.
+    texts[20_005] = "\ud83d";
+    texts[20_006] = "\ude00";
     const rows = texts.map((text, index) => ({
       text,
       number: index % 5 === 0 ? undefined : index / 2,
@@ -56,7 +59,11 @@ describe("createArrowIPCBufferFromRows", () => {
       ]),
     );
     const column = (name: string) => [...table.getChild(name)!];
-    expect(column("text")).toEqual(texts);
+    expect(column("text")).toEqual(
+      texts.map((text) =>
+        text === "\ud83d" || text === "\ude00" ? "\ufffd" : text,
+      ),
+    );
     expect(column("number")).toEqual(rows.map(({ number }) => number ?? null));
     expect(column("flag")).toEqual(rows.map(({ flag }) => flag));
     expect(column("date")).toEqual(

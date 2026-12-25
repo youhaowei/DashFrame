@@ -1,5 +1,5 @@
 import { LocalFileConnector } from "@dashframe/connector-local";
-import type { FileTable } from "@dashframe/engine";
+import type { FileParseResult, FileTable, UUID } from "@dashframe/engine";
 import type {
   FileReaderReply,
   FileReaderRequest,
@@ -50,6 +50,17 @@ async function startReader(): Promise<Worker | undefined> {
  * is read. Without workers the file is read on the page, as before.
  */
 export class BackgroundFileConnector extends LocalFileConnector {
+  /** Reads one table, then stops the worker, which holds the whole file. */
+  override async parse(file: File, tableId: UUID): Promise<FileParseResult> {
+    const reading = new AbortController();
+    try {
+      const [table] = await this.openTables(file, reading.signal);
+      return await table!.parse(tableId);
+    } finally {
+      reading.abort();
+    }
+  }
+
   override async openTables(
     file: File,
     signal?: AbortSignal,

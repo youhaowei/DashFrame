@@ -96,6 +96,9 @@ export abstract class FileSourceConnector extends BaseConnector {
   /** Maximum file size in MB (enforced in UI) */
   abstract readonly maxSizeMB?: number;
 
+  /** Largest imported table in MB the host stores */
+  readonly maxTableMB?: number;
+
   /** Helper text shown below the file input */
   abstract readonly helperText?: string;
 
