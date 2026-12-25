@@ -17,12 +17,13 @@ export class UsageError extends Error {}
 
 /**
  * `dashframe --port 4000` starts a server, as `dashframe serve` does. Both the
- * server and its commands take `--token`, so what follows the token decides.
+ * server and its commands take `--token` and `--project`, so what follows them
+ * decides.
  */
 export function isServe(args: readonly string[]): boolean {
   const [first = "help"] = args;
-  if (/^--token(=|$)/.test(first)) {
-    const rest = args.slice(first === "--token" ? 2 : 1);
+  if (/^--(token|project)(=|$)/.test(first)) {
+    const rest = args.slice(first.includes("=") ? 1 : 2);
     return rest.length === 0 || isServe(rest);
   }
   return (

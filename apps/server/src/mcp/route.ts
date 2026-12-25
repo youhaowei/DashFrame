@@ -18,6 +18,7 @@ import {
   DRAFT_APP_HTML,
   DRAFT_APP_URI,
 } from "./chart-app";
+import { RecentProposals } from "./recent-proposals";
 import { REPORT_APP_HTML, REPORT_APP_URI } from "./report-app";
 import { createMcpTools, DRAFT_BATCH_TOOL_NAME, type McpTool } from "./tools";
 import { VIEW_MIME_TYPE } from "./view-shell";
@@ -34,6 +35,8 @@ export interface McpRequestContext {
   agent?: string;
   /** Where people open the app, when the host knows; for links in results. */
   appOrigin?: string;
+  /** Recognizes a drafting call sent again after its answer was lost. */
+  recentProposals?: RecentProposals;
 }
 
 /** The MCP Apps views, each self-contained HTML without network access. */
@@ -76,6 +79,8 @@ interface McpRouteOptions {
   draftReviewUrl?: McpRequestContext["draftReviewUrl"];
   /** The origin that serves the web app to a person, if one does. */
   appOrigin?(request: Request): string | undefined;
+  /** For a host that builds a route for each request. */
+  recentProposals?: RecentProposals;
   /** Told the client's own name each time one completes `initialize`. */
   onClientConnected?: (name: string) => void;
   resolveContext(request: Request): Promise<Record<string, unknown>>;
@@ -337,6 +342,7 @@ export function createMcpRoute(opts: McpRouteOptions) {
   const maxStatefulSessions = opts.maxStatefulSessions ?? 128;
   const statefulSessionTtlMs = opts.statefulSessionTtlMs ?? 30 * 60_000;
   const now = opts.now ?? Date.now;
+  const recentProposals = opts.recentProposals ?? new RecentProposals(now);
   const sessions = new Map<string, ActiveMcpSession>();
   let admissionTail: Promise<void> = Promise.resolve();
 
@@ -413,6 +419,7 @@ export function createMcpRoute(opts: McpRouteOptions) {
           principal,
           appOrigin: opts.appOrigin?.(c.req.raw),
           draftId: requestDraftId(parsedBody),
+          recentProposals,
         },
         "stateless",
       ),
@@ -512,6 +519,7 @@ export function createMcpRoute(opts: McpRouteOptions) {
       principal,
       draftReviewUrl: opts.draftReviewUrl,
       appOrigin,
+      recentProposals,
       ...(agent ? { agent } : {}),
     };
     const transport = new WebStandardStreamableHTTPServerTransport({

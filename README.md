@@ -199,6 +199,9 @@ tools, so the two always offer the same abilities. Shared tools are defined once
 in `packages/assistant/src/shared-tools`. Changes go into a draft, and only a
 person can publish it, on its review page.
 
+With more than one project open, name the one you mean with
+`--project <folder>`; a command stops instead of guessing.
+
 For a server that needs a token, or one started elsewhere (such as the desktop
 app), set `DASHFRAME_URL` and `DASHFRAME_TOKEN`. Importing a file needs the
 server's own token; a named access credential cannot import.
