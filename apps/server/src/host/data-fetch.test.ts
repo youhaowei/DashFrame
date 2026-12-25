@@ -1154,6 +1154,20 @@ describe("fetchData references", () => {
       `${fieldIdToColumnAlias(project)} ("project_id"), metric_m1 ("Total")`,
     );
 
+    const filters = await fetchCompiled({
+      selectedFields: [project],
+      filters: [
+        { field: "created_at", operator: "gte", value: 1 },
+        { field: "m1", operator: "gt", value: 1 },
+        { field: "amount", operator: "gt", value: 1 },
+      ],
+    });
+    expect(filters.sql).toBeUndefined();
+    expect(filters.result).toMatchObject({ code: "FETCH_INVALID_REFERENCE" });
+    expect((filters.result as { message: string }).message).toContain(
+      `Unknown filter fields: "created_at", "m1" (metric filters use "metric_m1"). `,
+    );
+
     const bounded = await fetchCompiled({
       selectedFields: Array.from({ length: 45 }, (_, i) => `bad_${i}`),
       metrics: [{ ...total, name: "M".repeat(500) }],
@@ -1165,6 +1179,17 @@ describe("fetchData references", () => {
     expect(boundedMessage).not.toContain("M".repeat(120));
 
     // A bare column name shared across joined tables is rejected as ambiguous.
+    expect(() =>
+      assertInsightReferences(
+        {
+          baseTableId: tableId,
+          selectedFields: [],
+          metrics: [total],
+          filters: [{ field: "project_id", operator: "eq", value: "a" }],
+        } as never,
+        [table.fields[0], { ...table.fields[0], id: amount }] as never,
+      ),
+    ).toThrow(InvalidInsightReferenceError);
     const joinedProject = "60000000-0000-4000-8000-000000000003";
     expect(() =>
       assertInsightReferences(
@@ -1225,5 +1250,23 @@ describe("fetchData references", () => {
       expect(result).toMatchObject({ code: "EXPECTED" });
       expect(sql).toContain(expectedOrder);
     }
+  });
+
+  // A field id always means the rows; a metric's source column its total.
+  it.each([
+    [
+      project,
+      "eq",
+      "alpha",
+      `WHERE "${fieldIdToColumnAlias(project)}" = 'alpha'`,
+    ],
+    [amount, "gt", 5, `WHERE "${fieldIdToColumnAlias(amount)}" > 5`],
+    ["amount", "gt", 5, `HAVING SUM("${fieldIdToColumnAlias(amount)}") > 5`],
+  ])("applies a filter on %s", async (field, operator, value, expected) => {
+    const { sql } = await fetchCompiled({
+      selectedFields: [project],
+      filters: [{ field, operator, value }],
+    });
+    expect(sql).toContain(expected);
   });
 });

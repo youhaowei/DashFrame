@@ -992,6 +992,7 @@ type FilterColumnRefMode = "alias" | "raw";
 function fieldMatchesReference(field: Field, reference: string): boolean {
   return (
     (field.columnName ?? field.name) === reference ||
+    field.id === reference ||
     fieldIdToColumnAlias(field.id) === reference
   );
 }
@@ -999,8 +1000,8 @@ function fieldMatchesReference(field: Field, reference: string): boolean {
 /**
  * Derive the SQL column reference for a filter field.
  *
- * Filters reference fields by either their physical source column name or the
- * canonical UUID alias emitted by the editor. We look up the matching field to
+ * Filters reference fields by their physical source column name, their id, or
+ * the canonical UUID alias emitted by the editor. We look up the matching field to
  * resolve the reference appropriate to the actual FROM clause.
  *
  * Returns `null` when no field in `fieldIdMap` matches the filter field. That
