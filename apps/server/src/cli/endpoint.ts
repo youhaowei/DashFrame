@@ -63,14 +63,16 @@ export function chooseEndpoint(
       : running.filter((endpoint) => endpoint.project === project);
   if (matching.length < 2 && (matching.length || !running.length))
     return matching[0];
-  const reason =
-    project === undefined
-      ? "More than one project is open. Name one with --project <folder>:"
-      : `No running server has the project ${project}. Open now:`;
+  let reason = `No running server has the project ${project}. Open now:`;
+  if (project === undefined)
+    reason = "More than one project is open. Name one with --project <folder>:";
+  // A killed server's record can outlive it when its process id is reused.
+  else if (matching.length)
+    reason = `More than one server is recorded for ${project}. Name one with --url <address>:`;
   throw new UsageError(
     [
       reason,
-      ...running.map(
+      ...(matching.length ? matching : running).map(
         ({ url, project: dir }) => `  ${dir ?? "unknown"}  ${url}`,
       ),
     ].join("\n"),

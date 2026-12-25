@@ -97,4 +97,5 @@ it("does not guess between two open projects", () => {
   expect(chooseEndpoint([sales, hr], "/hr")).toBe(hr);
   expect(() => chooseEndpoint([sales, hr])).toThrow("--project");
   expect(() => chooseEndpoint([sales], "/hr")).toThrow("No running server");
+  expect(() => chooseEndpoint([hr, { ...hr, pid: 3 }], "/hr")).toThrow("--url");
 });
