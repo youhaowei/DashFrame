@@ -22,6 +22,7 @@ export type HostOperationName =
   | "listNotionDatabases"
   | "listPostgresTables"
   | "listBigQueryTables"
+  | "listRestTables"
   | "listGa4Properties"
   | "getConnectorSetupSession"
   | "startConnectorSetup"
