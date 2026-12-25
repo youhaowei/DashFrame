@@ -944,6 +944,40 @@ it("still sees a live edit to a value the draft matched when a conflict was reso
   ]);
 });
 
+it("offers to drop a step whose field the live version removed after a rebase", async () => {
+  const { sourceId, tableId } = await seed();
+  const field = {
+    id: uuid(),
+    name: "region",
+    tableId,
+    type: "string" as const,
+  };
+  const kept = { id: uuid(), name: "kept", tableId, type: "string" as const };
+  const update = cmd("UpdateField", {
+    nodeId: tableId,
+    fieldId: field.id,
+    updates: { name: "Region" },
+  });
+  await commit(
+    cmd("AddField", { nodeId: tableId, field }),
+    cmd("AddField", { nodeId: tableId, field: kept }),
+  );
+  const draftId = await propose(update, rename(sourceId, "Draft"));
+  await commit(update, rename(sourceId, "Live"));
+  await resolve(draftId, "draft");
+  await commit(cmd("RemoveField", { nodeId: tableId, fieldId: field.id }));
+  expect(await conflictsOf(draftId)).toMatchObject([
+    {
+      reason: "edited",
+      commandIndexes: [0],
+      canKeepDraft: false,
+      places: [{ property: "field", item: { id: field.id } }],
+    },
+  ]);
+  await resolve(draftId, "live");
+  await user().mutation(api.app.publishDraft, await publication(draftId));
+});
+
 it("offers only the live version of an artifact deleted since the draft", async () => {
   const { tableId, sourceId } = await seed();
   const draftId = await propose(
