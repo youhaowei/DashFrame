@@ -24,6 +24,9 @@ const {
   mockPublish,
   mockDiscard,
   mockRevise,
+  mockResolve,
+  mockSendBack,
+  mockListFeedback,
   mockNavigate,
   mockClientQuery,
 } = vi.hoisted(() => ({
@@ -32,6 +35,9 @@ const {
   mockPublish: vi.fn(),
   mockDiscard: vi.fn(),
   mockRevise: vi.fn(),
+  mockResolve: vi.fn(),
+  mockSendBack: vi.fn(),
+  mockListFeedback: vi.fn(),
   mockNavigate: vi.fn(),
   mockClientQuery: vi.fn(),
 }));
@@ -40,7 +46,9 @@ vi.mock("convex/react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("convex/react")>()),
   ...nativeQueryMocks((ref: { _path: string }, options?: { args: unknown }) => {
     if (ref._path === "listDrafts") return mockListDrafts();
-    if (ref._path === "listVisualizations") return { data: [] };
+    if (ref._path === "listDraftFeedback") return mockListFeedback();
+    if (/^list(Visualizations|Insights|DataTables)$/.test(ref._path))
+      return { data: [] };
     if (ref._path === "draftPublishReview")
       return mockReview((options!.args as { draftId: string }).draftId);
     throw new Error(`Unexpected query: ${ref._path}`);
@@ -50,6 +58,8 @@ vi.mock("convex/react", async (importOriginal) => ({
       publishDraft: mockPublish,
       discardDraft: mockDiscard,
       reviseDraft: mockRevise,
+      resolveDraftConflicts: mockResolve,
+      sendDraftBack: mockSendBack,
     };
     if (!(ref._path in mutations))
       throw new Error(`Unexpected mutation: ${ref._path}`);
@@ -95,7 +105,9 @@ const OLDER = {
   commandCount: 1,
   kinds: { renameNode: 1 },
   paths: ["renameNode"],
+  intent: null,
   title: 'Rename to "Orders 2026"',
+  openFeedbackCount: 0,
   createdBy: "user" as const,
 };
 const NEWER = {
@@ -105,7 +117,9 @@ const NEWER = {
   commandCount: 2,
   kinds: { createInsightCmd: 1, setInsightFilter: 1 },
   paths: ["createInsightCmd", "setInsightFilter"],
+  intent: null,
   title: 'Create question "Revenue by region"',
+  openFeedbackCount: 0,
   createdBy: "service" as const,
 };
 
@@ -125,6 +139,7 @@ function newerReview() {
     ],
     commandCount: 2,
     logSignature: "sig-newer",
+    conflicts: [],
     revision: 1,
     diff: {
       mode: "preview",
@@ -174,6 +189,7 @@ function olderReview() {
     commands: [{ path: "renameNode", hasArgs: true, lateBoundCount: 0 }],
     commandCount: 1,
     logSignature: "sig-older",
+    conflicts: [],
     revision: 1,
     diff: {
       mode: "preview",
@@ -269,6 +285,7 @@ beforeEach(() => {
   useShellStore.setState({ workbenchPanes: {} });
   useClosedDraftTabs.setState({ closed: new Set() });
   mockRevise.mockResolvedValue(null);
+  mockListFeedback.mockReturnValue({ data: [] });
   mockPublish.mockResolvedValue(null);
   mockDiscard.mockResolvedValue(null);
   mockClientQuery.mockResolvedValue([]);
@@ -677,5 +694,96 @@ describe("DraftsPageContent — centre and lifecycle", () => {
     });
 
     expect(mockPublish).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds Publish until every conflict has a choice, then sends the choices", async () => {
+    const user = userEvent.setup();
+    givenDrafts([OLDER]);
+    const place = {
+      kind: "dashboard",
+      nodeId: INSIGHT_ID,
+      name: "Weekly sales",
+      property: "name",
+      live: "Weekly sales",
+      draft: "Orders 2026",
+    };
+    mockReview.mockReturnValue({
+      data: {
+        ...olderReview(),
+        publishBlocked: true,
+        conflicts: [
+          {
+            key: "both-renamed",
+            reason: "edited",
+            places: [place],
+            commandIndexes: [0],
+            canKeepDraft: true,
+          },
+          {
+            key: "gone",
+            reason: "liveDeleted",
+            places: [{ ...place, name: "Old board", property: "artifact" }],
+            commandIndexes: [0],
+            canKeepDraft: false,
+          },
+        ],
+      },
+    });
+    render(<Page />);
+
+    expect(screen.getByRole("button", { name: "Publish" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    const renamed = screen.getByRole("group", { name: /Name.*Weekly sales/ });
+    expect(renamed.textContent).toContain("“Orders 2026”");
+    // A deleted artifact has no draft version left to keep.
+    const gone = screen.getByRole("group", { name: /Old board.*was deleted/ });
+    expect(within(gone).getAllByRole("radio")).toHaveLength(1);
+
+    await user.click(
+      within(renamed).getByRole("radio", { name: /^Use the draft's/ }),
+    );
+    const apply = screen.getByRole("button", { name: "Apply choices" });
+    expect(apply).toHaveProperty("disabled", true);
+    await user.click(within(gone).getByRole("radio"));
+    await user.click(apply);
+
+    expect(mockResolve).toHaveBeenCalledWith({
+      draftId: OLDER.draftId,
+      expectedLogSignature: "sig-older",
+      choices: [
+        { key: "both-renamed", keep: "draft" },
+        { key: "gone", keep: "live" },
+      ],
+    });
+  });
+});
+
+describe("DraftsPageContent — sending a draft back", () => {
+  it("sends the comment for the open draft and keeps it when sending fails", async () => {
+    givenDrafts([OLDER, NEWER]);
+    mockSendBack.mockRejectedValueOnce(new Error("offline"));
+    render(<Page />);
+    const box = screen.getByLabelText<HTMLTextAreaElement>(
+      "What should change?",
+    );
+    const send = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Send back",
+    });
+    expect(send.disabled).toBe(true);
+
+    await userEvent.type(box, "Group by channel");
+    await userEvent.click(send);
+    await screen.findByText(/Couldn't send this/);
+    expect(box.value).toBe("Group by channel");
+
+    mockSendBack.mockResolvedValueOnce({ feedbackId: "f" });
+    await userEvent.click(send);
+    await waitFor(() => expect(box.value).toBe(""));
+    expect(mockSendBack).toHaveBeenLastCalledWith({
+      draftId: NEWER.draftId,
+      message: "Group by channel",
+    });
   });
 });

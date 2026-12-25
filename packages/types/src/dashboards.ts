@@ -119,6 +119,12 @@ export interface DashboardItem {
   view?: "chart" | "table";
   visualizationId?: UUID; // Only for type="visualization"
   content?: string; // Only for type="markdown"
+  /**
+   * Only for type="markdown": the chart items this note draws its conclusion
+   * from. When one of them changes, the note is marked as possibly outdated.
+   * Absent = every chart on the dashboard. Empty = none.
+   */
+  aboutItemIds?: UUID[];
   /** Grid position */
   x: number;
   y: number;
@@ -149,6 +155,11 @@ export interface Dashboard {
    * Absent or empty = no controls.
    */
   controls?: DashboardControl[];
+  /**
+   * Notes whose conclusion may no longer hold, because a chart they are about
+   * changed after they were written. Set by the server; read-only.
+   */
+  outdatedNotes?: { noteId: UUID; chartItemIds: UUID[] }[];
   createdAt: number;
   updatedAt?: number;
 }

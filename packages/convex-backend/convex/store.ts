@@ -27,6 +27,8 @@ import {
 import { internal } from "./_generated/api";
 export { LIMIT, rowValue };
 import { clean } from "./values";
+import { markOutdatedNotes } from "./outdatedNotes";
+import { eraseFeedback } from "./draftFeedback";
 import { deploymentMode } from "./admissionConfig";
 import {
   hostedUserSubject,
@@ -97,6 +99,7 @@ export async function persist(
   workspaceId: string,
   graph: Graph,
 ): Promise<ArtifactTable[]> {
+  await markOutdatedNotes(graph);
   const diff = await graph.changes();
   const retiring: ArtifactRow[] = [];
   for (const change of diff) {
@@ -363,5 +366,6 @@ export async function eraseDraft(ctx: MutationCtx, row: Doc<"drafts">) {
   );
   for (const entry of entries) await ctx.db.delete(entry._id);
   for (const c of pending) await ctx.db.delete(c._id);
+  await eraseFeedback(ctx, row);
   await ctx.db.delete(row._id);
 }

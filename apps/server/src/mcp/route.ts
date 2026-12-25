@@ -27,6 +27,8 @@ export interface McpRequestContext {
   draftId?: string;
   /** What the client called itself when it connected; a stateless call cannot know. */
   agent?: string;
+  /** Where people open the app, when the host knows; for links in results. */
+  appOrigin?: string;
 }
 
 export type McpMode = "stateful" | "stateless";
@@ -37,6 +39,8 @@ interface McpRouteOptions {
   maxStatefulSessions?: number;
   statefulSessionTtlMs?: number;
   now?: () => number;
+  /** The origin that serves the web app to a person, if one does. */
+  appOrigin?(request: Request): string | undefined;
   resolveContext(request: Request): Promise<Record<string, unknown>>;
 }
 
@@ -367,6 +371,7 @@ export function createMcpRoute(opts: McpRouteOptions) {
         opts.app,
         {
           principal,
+          appOrigin: opts.appOrigin?.(c.req.raw),
           draftId: requestDraftId(parsedBody),
         },
         "stateless",
@@ -435,6 +440,7 @@ export function createMcpRoute(opts: McpRouteOptions) {
           principal,
           key,
           clientName(parsedBody),
+          opts.appOrigin?.(c.req.raw),
         );
         // Keep admission reserved through handleRequest: the transport inserts
         // into `sessions` only from onsessioninitialized during this call.
@@ -454,9 +460,11 @@ export function createMcpRoute(opts: McpRouteOptions) {
     principal: unknown,
     key: string,
     agent: string | undefined,
+    appOrigin: string | undefined,
   ): Promise<ActiveMcpSession> {
     const context: McpRequestContext = {
       principal,
+      appOrigin,
       ...(agent ? { agent } : {}),
     };
     const transport = new WebStandardStreamableHTTPServerTransport({

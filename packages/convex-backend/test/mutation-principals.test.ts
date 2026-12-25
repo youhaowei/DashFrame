@@ -28,7 +28,22 @@ const cases = {
       "Draft ownership permits services to discard only their own drafts.",
   },
   publishDraft: { args: { draftId } },
+  resolveDraftConflicts: {
+    args: { draftId: "missing", expectedLogSignature: "x", choices: [] },
+  },
   reviseDraft: { args: { draftId, expectedLogSignature: "missing", ops: [] } },
+  sendDraftBack: { args: { draftId, message: "Wrong month" } },
+  amendDraft: {
+    args: {
+      draftId,
+      expectedLogSignature: "missing",
+      removals: [],
+      replacements: [],
+      commands: [],
+      replies: [],
+    },
+    openToService: "An agent may fix only drafts it owns.",
+  },
 } satisfies {
   [K in MutationName]: {
     args: FunctionArgs<(typeof api.app)[K]>;

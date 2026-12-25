@@ -11,7 +11,7 @@ import type {
   DashboardItem,
   DashboardItemOverridePatch,
 } from "./dashboards";
-import type { Field, SourceSchema } from "./field";
+import type { Field, FieldSensitivity, SourceSchema } from "./field";
 import type { TableOrigin } from "./data-tables";
 import type {
   Insight,
@@ -142,6 +142,8 @@ export interface DashboardItemInput {
   view?: "chart" | "table";
   visualizationId?: UUID;
   content?: string;
+  /** Markdown items: the chart items the note is about. See `DashboardItem`. */
+  aboutItemIds?: UUID[];
   x: number;
   y: number;
   width: number;
@@ -194,7 +196,13 @@ export interface CommandPayloads {
   RefreshDataTable: { id: UUID; dataFrameId: UUID };
   // Fields & Metrics (targets DataTable or Insight via nodeId)
   AddField: { nodeId: UUID; field: Field };
-  UpdateField: { nodeId: UUID; fieldId: UUID; updates: Partial<Field> };
+  UpdateField: {
+    nodeId: UUID;
+    fieldId: UUID;
+    updates: Partial<Field>;
+    /** Skips the update when the field's sensitivity is no longer this. */
+    onlyIfSensitivity?: FieldSensitivity;
+  };
   RemoveField: { nodeId: UUID; fieldId: UUID };
   AddMetric: { nodeId: UUID; metric: Metric | InsightMetric };
   UpdateMetric: { nodeId: UUID; metricId: UUID; updates: Partial<Metric> };
@@ -254,7 +262,12 @@ export interface CommandPayloads {
   UpdateDashboardItem: {
     dashboardId: UUID;
     itemId: UUID;
-    updates: Partial<Omit<DashboardItemInput, "id" | "type" | "overrides">>;
+    updates: Partial<
+      Omit<DashboardItemInput, "id" | "type" | "overrides" | "aboutItemIds">
+    > & {
+      /** Null puts a note back to being about every chart. */
+      aboutItemIds?: UUID[] | null;
+    };
   };
   SetDashboardLayout: { dashboardId: UUID; items: DashboardItemInput[] };
   RemoveDashboardItem: { dashboardId: UUID; itemId: UUID };
@@ -385,6 +398,7 @@ export function restoreDashboardItemCommand(
         ? { visualizationId: item.visualizationId }
         : {}),
       ...(item.content !== undefined ? { content: item.content } : {}),
+      ...(item.aboutItemIds ? { aboutItemIds: item.aboutItemIds } : {}),
       x: item.x,
       y: item.y,
       width: item.width,

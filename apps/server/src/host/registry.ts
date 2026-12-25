@@ -8,6 +8,9 @@ import * as connectors from "./connectors";
 import * as setup from "./connector-setup";
 import { getConnectorCatalog } from "./connector-catalog";
 import { frameDensitySchema, measureFrameDensity } from "./chart-density";
+import { audienceSchema, isAgentRead, runForAgent } from "./agent-access";
+import { requestColumnReview } from "./column-review";
+import { countTableColumns, profileDataFrame } from "./column-profile";
 import { queryDataFrame } from "./data-frame-query";
 import { ingestLocalDataFrame } from "./local-ingest";
 import {
@@ -17,6 +20,7 @@ import {
 } from "./frame-cleanup";
 import {
   createDataFetchFunctions,
+  type HeldColumns,
   insightPresentationSchema,
 } from "./data-fetch";
 import { createProductionFetchExecutor } from "./data-fetch/production";
@@ -65,6 +69,7 @@ export const hostOperations = {
     batch.extend({
       draftId: z.string().uuid().optional(),
       agent: z.string().optional(),
+      intent: z.string().optional(),
     }),
     async (ctx, input) => {
       // A key the owner named says who this is better than the client does.
@@ -110,11 +115,30 @@ export const hostOperations = {
         offset: z.unknown().optional(),
         limit: z.unknown().optional(),
         sort: z.unknown().optional(),
+        audience: audienceSchema,
       })
       .strict(),
     queryDataFrame,
   ),
   measureFrameDensity: operation(frameDensitySchema, measureFrameDensity),
+  requestColumnReview: operation(
+    z
+      .object({
+        tableId: z.string().uuid(),
+        fieldIds: z.array(z.string().min(1)).min(1).max(100),
+        reason: z.string().trim().min(1).max(300),
+      })
+      .strict(),
+    requestColumnReview,
+  ),
+  profileDataFrame: operation(
+    z.object({ dataFrameId: z.string().uuid() }).strict(),
+    profileDataFrame,
+  ),
+  countTableColumns: operation(
+    z.object({ dataTableId: z.string().uuid() }).strict(),
+    countTableColumns,
+  ),
   removeDataFrameEntry: operation(id, removeDataFrameEntry),
   clearTableCachedData: operation(
     z
@@ -132,9 +156,14 @@ export const hostOperations = {
         insight: z.unknown(),
         presentation: insightPresentationSchema.optional(),
         exclusive: z.literal(true).optional(),
+        audience: audienceSchema,
       })
       .strict(),
-    fetchOperations.fetchData,
+    async (ctx, { audience, ...input }) => {
+      const run = (omit?: HeldColumns) =>
+        fetchOperations.fetchData(ctx, { ...input, omit });
+      return isAgentRead(ctx, audience) ? runForAgent(ctx, run) : run();
+    },
   ),
   refreshDataTable: operation(
     z.object({ tableId: z.string().uuid() }).strict(),
@@ -146,14 +175,21 @@ export const hostOperations = {
         insightId: z.string().uuid(),
         runtime: z.unknown().optional(),
         presentation: insightPresentationSchema.optional(),
+        audience: audienceSchema,
       })
       .strict(),
-    fetchOperations.runInsight,
+    async (ctx, { audience, ...input }) => {
+      const run = (omit?: HeldColumns) =>
+        fetchOperations.runInsight(ctx, { ...input, omit });
+      return isAgentRead(ctx, audience) ? runForAgent(ctx, run) : run();
+    },
   ),
   getConnectorCatalog: operation(empty, getConnectorCatalog),
   prepareRemoteDataTable: operation(id, connectors.prepareRemoteDataTable),
   listNotionDatabases: operation(sourceId, connectors.listNotionDatabases),
   listPostgresTables: operation(sourceId, connectors.listPostgresTables),
+  listBigQueryTables: operation(sourceId, connectors.listBigQueryTables),
+  listRestTables: operation(sourceId, connectors.listRestTables),
   listGa4Properties: operation(sourceId, connectors.listGa4Properties),
   getAccessCapabilities: operation(empty, access.getAccessCapabilities),
   getAccessConnectionInfo: operation(empty, access.getAccessConnectionInfo),

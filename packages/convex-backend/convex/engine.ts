@@ -662,6 +662,24 @@ export async function execute(
   if (commands.length > 200)
     throw new Error("A batch is limited to 200 commands");
   const results: { id?: string; value: Json }[] = [];
+  const step = batchStep(graph, commands, workspaceId, now, options);
+  for (const [index, command] of commands.entries()) {
+    const value = await step(index);
+    results.push(clean({ ...(command.id ? { id: command.id } : {}), value }));
+  }
+  return results;
+}
+/**
+ * Runs one command of a batch, by index, under the rules the whole batch gives
+ * it: metric checks wait for the last command that edits the same metrics.
+ */
+export function batchStep(
+  graph: Graph,
+  commands: Command[],
+  workspaceId: string,
+  now: number,
+  options: { host?: boolean; service?: boolean } = {},
+): (index: number) => Promise<Json> {
   const metricMutationPaths = new Set([
     "addMetric",
     "updateMetric",
@@ -679,7 +697,8 @@ export async function execute(
     const target = targetId(command);
     if (target) lastMetricMutation.set(target, index);
   });
-  for (const [index, command] of commands.entries()) {
+  return async (index) => {
+    const command = commands[index]!;
     if (
       !Object.values(COMMAND_PATHS).includes(
         command.path as (typeof COMMAND_PATHS)[keyof typeof COMMAND_PATHS],
@@ -687,14 +706,12 @@ export async function execute(
     )
       throw new Error(`Unknown command ${command.path}`);
     const target = targetId(command);
-    const value = await run(graph, command, workspaceId, now, {
+    return run(graph, command, workspaceId, now, {
       ...options,
       deferMetricValidation:
         target !== undefined && index < (lastMetricMutation.get(target) ?? -1),
     });
-    results.push(clean({ ...(command.id ? { id: command.id } : {}), value }));
-  }
-  return results;
+  };
 }
 async function run(
   graph: Graph,
@@ -1062,7 +1079,23 @@ async function run(
           const updates = record(a.updates);
           if (!Object.keys(updates).length)
             throw new Error("Updates are required");
-          list[at] = { ...list[at], ...updates, id: key };
+          const current = list[at]!;
+          if (
+            isField &&
+            a.onlyIfSensitivity !== undefined &&
+            (current.sensitivity ?? "unclassified") !== a.onlyIfSensitivity
+          )
+            return { ok: true, skipped: true };
+          list[at] = {
+            ...current,
+            // Without a columnName the name is also the physical column. Keep
+            // it, so a rename never points the field at another column's data.
+            ...(isField && current.columnName === undefined
+              ? { columnName: current.name }
+              : {}),
+            ...updates,
+            id: key,
+          };
         }
       }
       if (!isField) for (const m of list) validateMetric(m, t === "insights");
@@ -1481,6 +1514,7 @@ async function dashboardCommand(
       "visualizationId",
       "view",
       "content",
+      "aboutItemIds",
       "x",
       "y",
       "width",
@@ -1500,6 +1534,8 @@ async function dashboardCommand(
       id: old.id!,
       type: old.type!,
     };
+    // Null puts a note back to being about every chart on the dashboard.
+    if (items[i]!.aboutItemIds === null) delete items[i]!.aboutItemIds;
   }
   if (p === "patchDashboardItemOverrideCmd") {
     const item = items[itemAt()]!,

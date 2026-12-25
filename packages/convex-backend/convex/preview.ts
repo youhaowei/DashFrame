@@ -27,6 +27,7 @@ import {
   type ArtifactTable,
 } from "./model";
 import { execute } from "./engine";
+import { previewOutdatedNotes, publicOutdatedNotes } from "./outdatedNotes";
 import { ConvexError } from "convex/values";
 import { Graph, graphKey, type Where } from "./graph";
 export function redact(value: Json): Json {
@@ -103,6 +104,7 @@ export function publicRow(table: ArtifactTable, row: ArtifactRow): ObjectValue {
       description: row.description ?? undefined,
       items: row.layout ?? [],
       controls: row.controls ?? undefined,
+      outdatedNotes: publicOutdatedNotes(row),
     }) as ObjectValue;
   return clean({
     ...base,
@@ -533,11 +535,13 @@ export async function preview(
       }
     }
   }
+  const outdatedNotes = await previewOutdatedNotes(graph);
   return clean({
     mode: "preview",
     directNodes: [...direct.values()],
     affectedDownstream: downstream,
     tablesWritten: [...tables],
+    ...(outdatedNotes.length ? { outdatedNotes } : {}),
     ...(error ? { error } : {}),
   });
 }

@@ -27,6 +27,7 @@ import {
   type ArrangeKey,
 } from "@/lib/dashboards/keyboard-arrange";
 import { MarkdownWidget } from "./MarkdownWidget";
+import { NoteChartsPicker, OutdatedNoteNotice } from "./NoteCharts";
 import { OverridePopover } from "./OverridePopover";
 
 interface DashboardItemProps {
@@ -45,6 +46,10 @@ interface DashboardItemProps {
    * OverridePopover to derive field-bound state and offer bind/unbind affordances.
    */
   controls?: DashboardControl[];
+  /** Every item on the dashboard, so a note can name the charts it is about. */
+  dashboardItems?: readonly DashboardItemType[];
+  /** For a note: the charts that changed after it was written. */
+  outdatedChartIds?: readonly UUID[];
   /** Opens the tile's chart for editing, as a tab in the report. */
   onEditChart?: (visualizationId: string) => void;
   /**
@@ -75,6 +80,8 @@ export function DashboardItem({
   isEditable,
   effectiveOverrides,
   controls = [],
+  dashboardItems = [],
+  outdatedChartIds = [],
   onEditChart,
   canArrange = isEditable,
   onArrangeByKey,
@@ -88,6 +95,33 @@ export function DashboardItem({
   const [isEditingContent, setIsEditingContent] = useState(false);
   const commitBatch = useMutation(api.app.commitBatch);
   const [isSavingContent, setIsSavingContent] = useState(false);
+  const confirmNote = useMutation(api.notes.confirm);
+  const [isConfirmingNote, setIsConfirmingNote] = useState(false);
+  // The charts chosen in the open note editor; saved together with its text.
+  const [aboutItemIds, setAboutItemIds] = useState(item.aboutItemIds);
+
+  const startEditingNote = () => {
+    setAboutItemIds(item.aboutItemIds);
+    setIsEditingContent(true);
+  };
+
+  const confirmOutdatedNote = () =>
+    confirmNote({
+      dashboardId,
+      noteId: item.id,
+      chartItemIds: [...outdatedChartIds],
+    });
+
+  const handleConfirmNote = async () => {
+    setIsConfirmingNote(true);
+    try {
+      await confirmOutdatedNote();
+    } catch {
+      toast.error("Couldn't update the note");
+    } finally {
+      setIsConfirmingNote(false);
+    }
+  };
 
   const handleRemove = async () => {
     // Snapshot the tile before it leaves the report, so Undo restores it.
@@ -136,10 +170,19 @@ export function DashboardItem({
           cmd("UpdateDashboardItem", {
             dashboardId: dashboardId as UUID,
             itemId: item.id,
-            updates: { content },
+            updates: {
+              content,
+              ...(aboutItemIds !== item.aboutItemIds
+                ? { aboutItemIds: aboutItemIds ?? null }
+                : {}),
+            },
           }),
         ],
       });
+      // Saving the text as it was is a decision that it still holds. New text
+      // clears the mark by itself.
+      if (outdatedChartIds.length > 0 && content === item.content)
+        await confirmOutdatedNote();
     } catch {
       // Keep the editor open on failure so the user's text isn't lost.
       toast.error("Couldn't save the note");
@@ -212,7 +255,7 @@ export function DashboardItem({
                 variant="ghost"
                 size="sm"
                 className={toolButton}
-                onClick={() => setIsEditingContent(true)}
+                onClick={startEditingNote}
               />
             )}
             {item.type === "visualization" &&
@@ -281,16 +324,37 @@ export function DashboardItem({
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {item.type === "markdown" ? (
-          <MarkdownWidget
-            content={item.content || ""}
-            isEditing={isEditingContent}
-            onSave={handleSaveContent}
-            onCancel={() => setIsEditingContent(false)}
-            isSaving={isSavingContent}
-            onStartEditing={
-              isEditable ? () => setIsEditingContent(true) : undefined
-            }
-          />
+          <>
+            <div className="min-h-0 flex-1">
+              <MarkdownWidget
+                content={item.content || ""}
+                isEditing={isEditingContent}
+                onSave={handleSaveContent}
+                onCancel={() => setIsEditingContent(false)}
+                isSaving={isSavingContent}
+                onStartEditing={isEditable ? startEditingNote : undefined}
+                editorSettings={
+                  isEditingContent && (
+                    <NoteChartsPicker
+                      items={dashboardItems}
+                      value={aboutItemIds}
+                      onChange={setAboutItemIds}
+                      disabled={isSavingContent}
+                    />
+                  )
+                }
+              />
+            </div>
+            {outdatedChartIds.length > 0 && !isEditingContent && (
+              <OutdatedNoteNotice
+                items={dashboardItems}
+                chartItemIds={outdatedChartIds}
+                onEdit={startEditingNote}
+                onConfirm={() => void handleConfirmNote()}
+                confirming={isConfirmingNote}
+              />
+            )}
+          </>
         ) : (
           <div
             className={cn(

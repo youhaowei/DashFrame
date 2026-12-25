@@ -1,10 +1,9 @@
 import {
   guardDraftMeasures,
   stageMeasures,
-  conflictBaseline,
   historicalGraph,
-  editKeys,
 } from "./ga4Contracts";
+import { draftConflicts, resolvedCommands } from "./conflicts";
 import { assertResourcesWritable, enqueueCleanup, resources } from "./cleanup";
 import {
   stable,
@@ -57,9 +56,16 @@ import {
   eraseDraft,
   DRAFT_COMMAND_LIMIT,
 } from "./store";
+import {
+  addFeedback,
+  draftFeedback,
+  draftIntent,
+  feedbackEntry,
+  replyToFeedback,
+} from "./draftFeedback";
 import { execute } from "./engine";
 import { agentName, draftAuthor, persistPublication } from "./publications";
-import { type Graph, type Where, capMessage, graphKey, canRead } from "./graph";
+import { type Graph, type Where, capMessage, canRead } from "./graph";
 import {
   describeCommand,
   publicRow,
@@ -416,15 +422,28 @@ export async function replaceDraft(
   row: Doc<"drafts">,
   commands: Command[],
   graph: Graph,
-  replayPrior?: Doc<"draftChanges">[],
+  options: {
+    replayPrior?: Doc<"draftChanges">[];
+    /** Replaces the stated intent; absent keeps it. */
+    intent?: string;
+    /** Take the live version as the one the draft was made from. */
+    rebase?: boolean;
+  } = {},
 ) {
+  const { replayPrior, rebase = false } = options;
+  const intent =
+    options.intent === undefined ? undefined : draftIntent(options.intent);
   if (commands.length > DRAFT_COMMAND_LIMIT)
     throw new ConvexError(
       `Draft is limited to ${DRAFT_COMMAND_LIMIT} commands`,
     );
   const prior =
     replayPrior ?? (await draftChanges(ctx, row.workspaceId, row.draftId));
-  const diff = await stageMeasures(graph, prior, replayPrior !== undefined);
+  const diff = await stageMeasures(
+    graph,
+    rebase ? [] : prior,
+    replayPrior !== undefined,
+  );
   await enqueueCleanup(
     ctx,
     row.workspaceId,
@@ -454,11 +473,13 @@ export async function replaceDraft(
     revision: row.revision + 1,
     commandCount: commands.length,
     updatedAt: Date.now(),
+    ...(intent === undefined ? {} : { intent }),
   });
 }
 export const draftBatch = mutation({
   args: {
     commands: v.array(publicCommand),
+    intent: v.optional(v.string()),
     ...draftArg,
     /** Set when an agent in the browser makes the draft, to name it. */
     agent: v.optional(v.string()),
@@ -496,7 +517,7 @@ export const draftBatch = mutation({
       Date.now(),
       { service: who.kind === "service", author: draftAuthor(row) },
     );
-    await replaceDraft(ctx, row, commands, graph);
+    await replaceDraft(ctx, row, commands, graph, { intent: args.intent });
     return { draftId: row.draftId, results };
   },
 });
@@ -561,8 +582,12 @@ export const listDrafts = query({
       commandCount: v.number(),
       kinds: v.record(v.string(), v.number()),
       paths: v.array(v.string()),
-      /** What the first change does, as review copy; null while empty. */
+      /** What the draft is for, as its author stated it. */
+      intent: v.union(v.string(), v.null()),
+      /** The intent, else what the first change does; null while empty. */
       title: v.union(v.string(), v.null()),
+      /** Comments the draft's author has not answered yet. */
+      openFeedbackCount: v.number(),
       /**
        * "service" when made over the API with an access key; "host" when made
        * through the host's API (MCP or a host-API client) without one, as an
@@ -581,12 +606,18 @@ export const listDrafts = query({
     const who = await principal(ctx);
     const rows = await listVisibleDraftRows(ctx, who);
     const commandsByDraft = new Map<string, Command[]>();
+    const openFeedback = new Map<string, number>();
     await Promise.all(
       rows.map(async (row) => {
         const commands = (await log(ctx, who.workspaceId, row.draftId)).map(
           (entry) => entry.command,
         );
         commandsByDraft.set(row.draftId, commands);
+        openFeedback.set(
+          row.draftId,
+          (await draftFeedback(ctx, row)).filter((entry) => !entry.reply)
+            .length,
+        );
       }),
     );
     return rows.map((row) => {
@@ -601,7 +632,11 @@ export const listDrafts = query({
         commandCount: row.commandCount,
         kinds,
         paths: [...new Set(paths)],
-        title: commands[0] ? describeCommand(commands[0]).summary : null,
+        intent: row.intent ?? null,
+        title:
+          row.intent ??
+          (commands[0] ? describeCommand(commands[0]).summary : null),
+        openFeedbackCount: openFeedback.get(row.draftId) ?? 0,
         createdBy: row.owner.startsWith("service:")
           ? ("service" as const)
           : row.channel === "host"
@@ -619,6 +654,13 @@ async function review(
 ) {
   const row = await draft(ctx, who, draftId),
     commands = (await log(ctx, who.workspaceId, draftId)).map((e) => e.command),
+    conflicts = await draftConflicts(
+      ctx,
+      who,
+      await draftChanges(ctx, who.workspaceId, draftId),
+      commands,
+      row.createdAt,
+    ),
     unbound = lateBound(commands),
     diff = await preview(
       openGraph(ctx, who),
@@ -642,7 +684,12 @@ async function review(
     revision: row.revision,
     diff,
     lateBound: unbound,
-    publishBlocked: commands.length === 0 || unbound.length > 0 || !!diff.error,
+    conflicts,
+    publishBlocked:
+      commands.length === 0 ||
+      unbound.length > 0 ||
+      conflicts.length > 0 ||
+      !!diff.error,
     draftExists: true,
   };
 }
@@ -716,37 +763,25 @@ export const publishDraft = mutation({
       throw new ConvexError("Draft changed since review");
     if (!commands.length || lateBound(commands).length)
       throw new ConvexError("Draft publication blocked");
-    const changes = await draftChanges(ctx, who.workspaceId, args.draftId);
-    const concurrent = new Map<string, string[]>();
-    const baseline = conflictBaseline(historicalGraph(ctx, who, changes));
-    for (const change of changes) {
-      const current = await find(
-        ctx,
-        who.workspaceId,
-        change.table as ArtifactTable,
-        change.id,
+    const conflicts = await draftConflicts(
+      ctx,
+      who,
+      await draftChanges(ctx, who.workspaceId, args.draftId),
+      commands,
+      row.createdAt,
+    );
+    if (conflicts.length)
+      throw new ConvexError(
+        conflicts.some((conflict) => conflict.reason === "liveDeleted")
+          ? "Draft conflicts with canonical deletion"
+          : "Draft conflicts with canonical changes",
       );
-      if (!change.base) {
-        if (current)
-          throw new ConvexError("Draft conflicts with canonical changes");
-        continue;
-      }
-      if (!current)
-        throw new ConvexError("Draft conflicts with canonical deletion");
-      const expected = await baseline(change, current);
-      const changed = editKeys(expected, rowValue(current));
-      if (change.table === "insights" || change.table === "dataTables")
-        concurrent.set(graphKey(change.table, change.id), changed);
-      const edited = change.editedKeys ?? editKeys(change.base, change.value);
-      if (changed.some((key) => !change.value || edited.includes(key)))
-        throw new ConvexError("Draft conflicts with canonical changes");
-    }
     const graph = openGraph(ctx, who),
       results = await execute(graph, commands, who.workspaceId, Date.now(), {
         host: true,
         author: draftAuthor(row),
       });
-    await guardDraftMeasures(graph, concurrent);
+    await guardDraftMeasures(graph);
     const { publicationId, tablesWritten } = await persistPublication(
       ctx,
       who,
@@ -837,23 +872,238 @@ export const reviseDraft = mutation({
         v: op.value,
       };
     }
-    const next = commands.filter((_, i) => !removals.has(i));
-    const prior = await draftChanges(ctx, who.workspaceId, args.draftId);
-    const graph = historicalGraph(
+    return replayDraft(
       ctx,
       who,
-      prior.filter((c) => c.editedKeys),
+      row,
+      commands.filter((_, i) => !removals.has(i)),
     );
-    await execute(graph, next, who.workspaceId, row.createdAt, {
-      host: true,
-      author: draftAuthor(row),
+  },
+});
+/** Rebuild a draft from an edited log, as if it had been written that way. */
+async function replayDraft(
+  ctx: MutationCtx,
+  who: Awaited<ReturnType<typeof principal>>,
+  row: Doc<"drafts">,
+  next: Command[],
+  intent?: string,
+) {
+  const prior = await draftChanges(ctx, who.workspaceId, row.draftId);
+  const graph = historicalGraph(
+    ctx,
+    who,
+    prior.filter((c) => c.editedKeys),
+  );
+  await execute(graph, next, who.workspaceId, row.createdAt, {
+    host: true,
+    service: who.kind === "service",
+    author: draftAuthor(row),
+  });
+  await replaceDraft(ctx, row, next, graph, { replayPrior: prior, intent });
+  return {
+    draftId: row.draftId,
+    commandCount: next.length,
+    logSignature: signature(row.revision + 1, next),
+  };
+}
+
+/** A person asks for changes; the draft stays open for its author to fix. */
+export const sendDraftBack = mutation({
+  args: { draftId: v.string(), message: v.string() },
+  returns: v.object({ feedbackId: v.string() }),
+  handler: async (ctx, args) => {
+    const who = await principal(ctx);
+    user(who);
+    const row = await draft(ctx, who, args.draftId);
+    return {
+      feedbackId: await addFeedback(ctx, row, who.owner, args.message),
+    };
+  },
+});
+export const listDraftFeedback = query({
+  args: { draftId: v.string() },
+  returns: v.array(feedbackEntry),
+  handler: async (ctx, args) => {
+    const who = await principal(ctx);
+    return draftFeedback(ctx, await draft(ctx, who, args.draftId));
+  },
+});
+
+/** A draft as its author needs it to fix a step: every step and comment. */
+export const getDraft = query({
+  args: { draftId: v.string() },
+  returns: v.object({
+    draftId: v.string(),
+    intent: v.union(v.string(), v.null()),
+    logSignature: v.string(),
+    steps: v.array(
+      v.object({ path: v.string(), summary: v.string(), args: object }),
+    ),
+    feedback: v.array(feedbackEntry),
+  }),
+  handler: async (ctx, args) => {
+    const who = await principal(ctx),
+      row = await draft(ctx, who, args.draftId),
+      commands = (await log(ctx, who.workspaceId, args.draftId)).map(
+        (e) => e.command,
+      );
+    return {
+      draftId: row.draftId,
+      intent: row.intent ?? null,
+      logSignature: signature(row.revision, commands),
+      steps: commands.map((c) => ({
+        path: c.path,
+        summary: describeCommand(c).summary,
+        args: record(redact(c.args)),
+      })),
+      feedback: await draftFeedback(ctx, row),
+    };
+  },
+});
+/**
+ * Settle every conflict the reviewer was shown. Keeping the live version drops
+ * the draft steps behind the conflict; keeping the draft's leaves them in. The
+ * draft then starts from the live version, so its review shows exactly what
+ * publishing it will do.
+ */
+export const resolveDraftConflicts = mutation({
+  args: {
+    draftId: v.string(),
+    expectedLogSignature: v.string(),
+    choices: v.array(
+      v.object({
+        key: v.string(),
+        keep: v.union(v.literal("live"), v.literal("draft")),
+      }),
+    ),
+  },
+  returns: v.object({
+    draftId: v.string(),
+    commandCount: v.number(),
+    logSignature: v.string(),
+  }),
+  handler: async (ctx, args) => {
+    const who = await principal(ctx);
+    user(who);
+    const row = await draft(ctx, who, args.draftId),
+      commands = (await log(ctx, who.workspaceId, args.draftId)).map(
+        (e) => e.command,
+      );
+    if (signature(row.revision, commands) !== args.expectedLogSignature)
+      throw new ConvexError("Draft changed since review");
+    const prior = await draftChanges(ctx, who.workspaceId, args.draftId);
+    const next = resolvedCommands(
+      commands,
+      await draftConflicts(ctx, who, prior, commands, row.createdAt),
+      args.choices,
+    );
+    if (!next) throw new ConvexError("Live version changed since review");
+    const graph = openGraph(ctx, who);
+    try {
+      await execute(graph, next, who.workspaceId, row.createdAt, {
+        host: true,
+        author: draftAuthor(row),
+      });
+    } catch (error) {
+      if (error instanceof ConvexError) throw error;
+      throw new ConvexError("A remaining draft step no longer applies");
+    }
+    await replaceDraft(ctx, row, next, graph, {
+      replayPrior: prior,
+      rebase: true,
     });
-    await replaceDraft(ctx, row, next, graph, prior);
     return {
       draftId: row.draftId,
       commandCount: next.length,
       logSignature: signature(row.revision + 1, next),
     };
+  },
+});
+
+/**
+ * The draft's own author fixes it in place: removes, replaces, and appends
+ * steps, restates the intent, and answers comments, all or nothing. Unlike
+ * `reviseDraft`, which is a reviewer's edit, it reaches only the caller's own
+ * drafts, so a service may call it.
+ */
+export const amendDraft = mutation({
+  args: {
+    draftId: v.string(),
+    expectedLogSignature: v.string(),
+    removals: v.array(v.number()),
+    replacements: v.array(
+      v.object({ commandIndex: v.number(), command: publicCommand }),
+    ),
+    commands: v.array(publicCommand),
+    intent: v.optional(v.string()),
+    replies: v.array(v.object({ feedbackId: v.string(), reply: v.string() })),
+  },
+  returns: v.object({
+    draftId: v.string(),
+    commandCount: v.number(),
+    logSignature: v.string(),
+  }),
+  handler: async (ctx, args) => {
+    const who = await principal(ctx),
+      row = await draft(ctx, who, args.draftId, true),
+      commands = clean(
+        (await log(ctx, who.workspaceId, args.draftId)).map((e) => e.command),
+      );
+    if (signature(row.revision, commands) !== args.expectedLogSignature)
+      throw new ConvexError("Draft changed since it was read");
+    const added = [
+      ...args.replacements.map((r) => r.command),
+      ...args.commands,
+    ];
+    // The replay below trusts refs the host staged for the existing steps, so
+    // a new step must not bring one of its own.
+    for (const { args: input } of added)
+      if (
+        record(input).apiKey !== undefined ||
+        record(input).connectionString !== undefined
+      )
+        throw new ConvexError("Credentials must be staged through the host");
+    const removed = new Set(args.removals),
+      replaced = new Map(
+        args.replacements.map((r) => [r.commandIndex, r.command]),
+      ),
+      touched = [
+        ...args.removals,
+        ...args.replacements.map((r) => r.commandIndex),
+      ];
+    if (new Set(touched).size !== touched.length)
+      throw new ConvexError("A step can be changed only once per revision");
+    for (const index of touched)
+      if (!(index in commands))
+        throw new ConvexError(`The draft has no step ${index}`);
+    await replyToFeedback(ctx, row, args.replies);
+    if (!touched.length && !added.length && args.intent === undefined)
+      return {
+        draftId: row.draftId,
+        commandCount: commands.length,
+        logSignature: args.expectedLogSignature,
+      };
+    try {
+      return await replayDraft(
+        ctx,
+        who,
+        row,
+        [
+          ...commands
+            .map((c, i) => replaced.get(i) ?? c)
+            .filter((_, i) => !removed.has(i)),
+          ...args.commands,
+        ],
+        args.intent,
+      );
+    } catch (error) {
+      // A plain error's message is withheld from clients in production, and
+      // the author needs it to correct the revision.
+      if (error instanceof ConvexError) throw error;
+      throw new ConvexError(
+        error instanceof Error ? error.message : String(error),
+      );
+    }
   },
 });
 

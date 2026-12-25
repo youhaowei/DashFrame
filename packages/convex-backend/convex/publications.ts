@@ -234,13 +234,11 @@ export async function persistPublication(
       ...(typeof target === "string" ? { artifactId: target } : {}),
     };
   });
-  // What the agent said the draft is for, on drafts that carry it.
-  const { intent } = row as { intent?: string };
   const publicationId = await insertPublication(ctx, who, changes, {
     action: "publish",
     author: draftAuthor(row),
     title: steps[0]!.summary,
-    ...(intent ? { intent } : {}),
+    ...(row.intent ? { intent: row.intent } : {}),
     steps,
   });
   return { publicationId, tablesWritten };
@@ -313,6 +311,7 @@ const PART_LABELS: Record<string, string> = {
   sourceSchema: "columns",
   config: "settings",
   origin: "source query",
+  outdatedNotes: "note checks",
 };
 function partLabel(path: string[]): string {
   const key = path[0] === "definition" ? (path[1] ?? "definition") : path[0]!;
@@ -379,6 +378,13 @@ function offeredIds(row: ArtifactRow): Set<string> {
   );
 }
 
+/**
+ * Whether a person or a later publish edited a row. Marks on outdated notes
+ * are left on it by the publish itself, so they are not an edit.
+ */
+const editedSince = (value: ArtifactRow | null, current: ArtifactRow) =>
+  editKeys(value, recorded(current)).some((key) => key !== "outdatedNotes");
+
 type Blocked = NonNullable<UndoReview["blocked"]>;
 const REMOVAL_ORDER: ArtifactTable[] = [
   "dashboards",
@@ -430,7 +436,7 @@ async function applyUndo(
       withdrawn.set(id, new Set([id]));
       effect(change, current, {
         effect: "remove",
-        editedSince: editKeys(value, recorded(current)).length > 0,
+        editedSince: editedSince(value, current),
         losesData: !!current.dataFrameId,
       });
     } else if (!value) {
@@ -453,7 +459,7 @@ async function applyUndo(
       written.push({ table, id });
       effect(change, current, {
         effect: "revert",
-        editedSince: editKeys(value, recorded(current)).length > 0,
+        editedSince: editedSince(value, current),
         overwrites,
       });
     }

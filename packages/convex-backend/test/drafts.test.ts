@@ -814,3 +814,366 @@ it("carries untouched staged rows forward when a draft is appended", async () =>
     (await listAll(user(), api.app.listInsights, {})).map((r) => r.name).sort(),
   ).toEqual(["First", "Second"]);
 });
+
+const conflictsOf = async (draftId: string) => {
+  const review = await user().query(api.app.draftPublishReview, { draftId });
+  return review.conflicts;
+};
+async function resolve(draftId: string, keep: "live" | "draft") {
+  const review = await user().query(api.app.draftPublishReview, { draftId });
+  await user().mutation(api.app.resolveDraftConflicts, {
+    draftId,
+    expectedLogSignature: review.logSignature,
+    choices: review.conflicts.map(({ key }) => ({ key, keep })),
+  });
+}
+const commit = (...commands: ReturnType<typeof cmd>[]) =>
+  user().mutation(api.app.commitBatch, { commands });
+const propose = async (...commands: ReturnType<typeof cmd>[]) =>
+  (await user().mutation(api.app.draftBatch, { commands })).draftId;
+
+it.each([
+  { keep: "draft" as const, name: "Draft", steps: 2 },
+  { keep: "live" as const, name: "Live", steps: 1 },
+])(
+  "names a conflict before publish and keeps the $keep version",
+  async ({ keep, name, steps }) => {
+    const { sourceId, tableId } = await seed();
+    const draftId = await propose(
+      rename(tableId, "Draft"),
+      rename(sourceId, "Unrelated"),
+    );
+    await commit(rename(tableId, "Live"));
+    const review = await user().query(api.app.draftPublishReview, { draftId });
+    expect(review.publishBlocked).toBe(true);
+    expect(review.conflicts).toEqual([
+      expect.objectContaining({
+        reason: "edited",
+        commandIndexes: [0],
+        canKeepDraft: true,
+        places: [
+          {
+            kind: "dataTable",
+            nodeId: tableId,
+            name: "Live",
+            property: "name",
+            live: "Live",
+            draft: "Draft",
+          },
+        ],
+      }),
+    ]);
+
+    await resolve(draftId, keep);
+    const resolved = await user().query(api.app.draftPublishReview, {
+      draftId,
+    });
+    expect(resolved).toMatchObject({
+      conflicts: [],
+      publishBlocked: false,
+      commandCount: steps,
+    });
+    await user().mutation(api.app.publishDraft, await publication(draftId));
+    expect(
+      (await user().query(api.app.getDataTable, { id: tableId }))?.name,
+    ).toBe(name);
+    expect(
+      (await user().query(api.app.getDataSource, { id: sourceId }))?.name,
+    ).toBe("Unrelated");
+  },
+);
+
+it("rejects choices made before the live version moved again", async () => {
+  const { tableId } = await seed();
+  const draftId = await propose(rename(tableId, "Draft"));
+  await commit(rename(tableId, "Live"));
+  const review = await user().query(api.app.draftPublishReview, { draftId });
+  await commit(rename(tableId, "Live again"));
+  await expect(
+    user().mutation(api.app.resolveDraftConflicts, {
+      draftId,
+      expectedLogSignature: review.logSignature,
+      choices: review.conflicts.map(({ key }) => ({
+        key,
+        keep: "draft" as const,
+      })),
+    }),
+  ).rejects.toThrow("changed since review");
+});
+
+it("offers only the live version of an artifact deleted since the draft", async () => {
+  const { tableId, sourceId } = await seed();
+  const draftId = await propose(
+    rename(tableId, "Draft"),
+    rename(sourceId, "Unrelated"),
+  );
+  await commit(cmd("DeleteNode", { id: tableId }));
+  expect(await conflictsOf(draftId)).toEqual([
+    expect.objectContaining({
+      reason: "liveDeleted",
+      canKeepDraft: false,
+      commandIndexes: [0],
+    }),
+  ]);
+  await expect(resolve(draftId, "draft")).rejects.toThrow();
+  await resolve(draftId, "live");
+  await user().mutation(api.app.publishDraft, await publication(draftId));
+  expect(await user().query(api.app.getDataTable, { id: tableId })).toBeNull();
+});
+
+it("merges edits to different tiles but not a layout that overwrites a live move", async () => {
+  const dashboardId = uuid(),
+    note = uuid(),
+    other = uuid();
+  const tile = (id: string, content: string, y: number) => ({
+    id,
+    type: "markdown" as const,
+    content,
+    x: 0,
+    y,
+    width: 4,
+    height: 2,
+  });
+  await commit(
+    cmd("CreateDashboard", { id: dashboardId, name: "Board" }),
+    cmd("SetDashboardLayout", {
+      dashboardId,
+      items: [tile(note, "Note", 0), tile(other, "Other", 2)],
+    }),
+  );
+  const edit = (content: string) =>
+    cmd("UpdateDashboardItem", {
+      dashboardId,
+      itemId: note,
+      updates: { content },
+    });
+  const merges = await propose(edit("Drafted"));
+  // Restates the first note where it was; the draft changes only the second.
+  const overwrites = await propose(
+    cmd("SetDashboardLayout", {
+      dashboardId,
+      items: [tile(note, "Note", 0), tile(other, "Drafted", 2)],
+    }),
+  );
+  await commit(
+    cmd("SetDashboardLayout", {
+      dashboardId,
+      items: [tile(note, "Note", 9), tile(other, "Other", 2)],
+    }),
+  );
+  expect(await conflictsOf(overwrites)).toEqual([
+    expect.objectContaining({
+      commandIndexes: [0],
+      places: [expect.objectContaining({ property: "tilePlace" })],
+    }),
+  ]);
+  expect(await conflictsOf(merges)).toEqual([]);
+  await user().mutation(api.app.publishDraft, await publication(merges));
+  const board = await user().query(api.app.getDashboard, { id: dashboardId });
+  expect(board?.items.find((item) => item.id === note)).toMatchObject({
+    content: "Drafted",
+    y: 9,
+  });
+});
+
+it("reports an overwritten live move even when another draft step fails", async () => {
+  const { tableId } = await seed(),
+    dashboardId = uuid();
+  const layout = (y: number, content: string) => {
+    const place = { type: "markdown" as const, x: 0, width: 4, height: 2 };
+    return cmd("SetDashboardLayout", {
+      dashboardId,
+      items: [
+        { ...place, id: "note", content: "Note", y },
+        { ...place, id: "other", content, y: 2 },
+      ],
+    });
+  };
+  await commit(
+    cmd("CreateDashboard", { id: dashboardId, name: "Board" }),
+    layout(0, "Other"),
+  );
+  const draftId = await propose(rename(tableId, "Draft"), layout(0, "Drafted"));
+  await commit(cmd("DeleteNode", { id: tableId }), layout(9, "Other"));
+  expect(await conflictsOf(draftId)).toEqual([
+    expect.objectContaining({ reason: "liveDeleted", commandIndexes: [0] }),
+    expect.objectContaining({
+      reason: "edited",
+      commandIndexes: [1],
+      canKeepDraft: true,
+      places: [expect.objectContaining({ property: "tilePlace" })],
+    }),
+  ]);
+});
+
+it("keeps the live version when a GA4 draft edited another part of the question", async () => {
+  const { source, table, question, edit, id } = ga4Commands();
+  await commit(source, table, question);
+  const draftId = await propose(rename(id, "Renamed"), edit("Drafted"));
+  await commit(
+    cmd("SetInsightFilter", {
+      id,
+      filters: [
+        { field: "date", operator: "eq", value: { kind: "value", v: "x" } },
+      ],
+    }),
+  );
+  expect((await conflictsOf(draftId))[0]?.commandIndexes).toEqual([1]);
+  await resolve(draftId, "live");
+  await user().mutation(api.app.publishDraft, await publication(draftId));
+  const saved = await user().query(api.app.getInsight, { id });
+  expect(saved?.name).toBe("Renamed");
+  expect(saved?.metrics[0]?.name).toBe("Active users");
+});
+
+it("offers draft steps that only run as one batch", async () => {
+  const { tableId } = await seed(),
+    id = uuid(),
+    base = uuid(),
+    ratio = uuid();
+  const metrics = (name: string) => {
+    const rows = { sourceTable: tableId, aggregation: "count" as const };
+    return [
+      { ...rows, id: base, name },
+      {
+        ...rows,
+        id: ratio,
+        name: "Ratio",
+        expression: { kind: "measure" as const, measureId: base },
+      },
+    ];
+  };
+  await commit(
+    cmd("CreateInsight", {
+      id,
+      name: "Insight",
+      source: { sourceType: "dataTable", sourceId: tableId },
+      metrics: metrics("Rows"),
+    }),
+  );
+  // The first removal is only valid because the second follows it.
+  const draftId = await propose(
+    cmd("RemoveMetric", { nodeId: id, metricId: base }),
+    cmd("RemoveMetric", { nodeId: id, metricId: ratio }),
+  );
+  await commit(cmd("SetInsightMetrics", { id, metrics: metrics("Live") }));
+  expect(await conflictsOf(draftId)).toEqual([
+    expect.objectContaining({ commandIndexes: [0, 1], canKeepDraft: true }),
+  ]);
+});
+
+it("separates an insight's filters from its other settings", async () => {
+  const { tableId } = await seed(),
+    id = uuid();
+  const filter = (value: string) =>
+    cmd("SetInsightFilter", {
+      id,
+      filters: [
+        { field: "region", operator: "eq", value: { kind: "value", v: value } },
+      ],
+    });
+  await commit(
+    cmd("CreateInsight", {
+      id,
+      name: "Insight",
+      source: { sourceType: "dataTable", sourceId: tableId },
+    }),
+  );
+  const filters = await propose(filter("EMEA"));
+  const metrics = await propose(
+    cmd("AddMetric", {
+      nodeId: id,
+      metric: {
+        id: uuid(),
+        name: "Rows",
+        sourceTable: tableId,
+        aggregation: "count",
+      },
+    }),
+  );
+  await commit(filter("APAC"));
+  expect(await conflictsOf(metrics)).toEqual([]);
+  expect((await conflictsOf(filters))[0]?.places).toEqual([
+    expect.objectContaining({ kind: "insight", property: "filters" }),
+  ]);
+});
+
+it("lets a draft's author fix it in place after a person sends it back", async () => {
+  const { sourceId, tableId } = await seed();
+  const { draftId } = await service().mutation(api.app.draftBatch, {
+    intent: "Name things\n  after the region",
+    commands: [rename(tableId, "Wrong"), rename(sourceId, "Kept")],
+  });
+  const { feedbackId } = await user().mutation(api.app.sendDraftBack, {
+    draftId,
+    message: "The table is EMEA",
+  });
+  expect(await user().query(api.app.listDrafts, {})).toMatchObject([
+    { title: "Name things after the region", openFeedbackCount: 1 },
+  ]);
+  const seen = await service().query(api.app.getDraft, { draftId });
+  expect(seen.feedback).toMatchObject([
+    { feedbackId, message: "The table is EMEA", reply: null },
+  ]);
+  const fix = {
+    draftId,
+    expectedLogSignature: seen.logSignature,
+    removals: [],
+    replacements: [{ commandIndex: 0, command: rename(tableId, "EMEA") }],
+    commands: [],
+    replies: [{ feedbackId, reply: "Renamed it" }],
+  };
+  await expect(
+    service("other").mutation(api.app.amendDraft, fix),
+  ).rejects.toThrow("Draft unavailable");
+  // A step that cannot run leaves the comment open and every step in place.
+  await expect(
+    service().mutation(api.app.amendDraft, {
+      ...fix,
+      commands: [rename(uuid(), "Nothing")],
+    }),
+  ).rejects.toThrow("not found");
+  expect(await service().query(api.app.getDraft, { draftId })).toEqual(seen);
+
+  await service().mutation(api.app.amendDraft, fix);
+  await expect(service().mutation(api.app.amendDraft, fix)).rejects.toThrow(
+    "Draft changed since it was read",
+  );
+  expect(await user().query(api.app.listDrafts, {})).toMatchObject([
+    { draftId, commandCount: 2, openFeedbackCount: 0 },
+  ]);
+  await user().mutation(api.app.publishDraft, await publication(draftId));
+  expect(
+    (await user().query(api.app.getDataTable, { id: tableId }))?.name,
+  ).toBe("EMEA");
+  expect(
+    (await user().query(api.app.getDataSource, { id: sourceId }))?.name,
+  ).toBe("Kept");
+  expect(await t.run((ctx) => ctx.db.query("draftFeedback").collect())).toEqual(
+    [],
+  );
+});
+
+it("refuses a credential reference in an amended step", async () => {
+  const { draftId } = await user().mutation(api.app.draftBatch, {
+    commands: [],
+  });
+  const { logSignature } = await user().query(api.app.getDraft, { draftId });
+  await expect(
+    user().mutation(api.app.amendDraft, {
+      draftId,
+      expectedLogSignature: logSignature,
+      removals: [],
+      replacements: [],
+      commands: [
+        cmd("CreateDataSource", {
+          id: uuid(),
+          type: "notion",
+          name: "Borrowed",
+          apiKey: `secret:${uuid()}`,
+        }),
+      ],
+      replies: [],
+    }),
+  ).rejects.toThrow("Credentials must be staged through the host");
+});

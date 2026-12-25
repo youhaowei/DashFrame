@@ -21,7 +21,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { Hono } from "hono";
 import { convexTest } from "convex-test";
 import { makeFunctionReference } from "convex/server";
-import type { Value } from "convex/values";
+import { ConvexError, type Value } from "convex/values";
 import { isPrincipal, type Principal } from "@wystack/identity";
 import schema from "@dashframe/convex-backend/schema";
 import { api } from "@dashframe/convex-backend/api";
@@ -158,12 +158,14 @@ describe("MCP route", () => {
         delete (args as Record<string, Value>).operationId;
         const mutations = [
           "draftBatch",
+          "amendDraft",
+          "sendDraftBack",
           "discardDraft",
           "commitBatch",
           "reviseDraft",
           "publishDraft",
         ];
-        return mutations.includes(name)
+        const result = mutations.includes(name)
           ? client.mutation(
               makeFunctionReference<"mutation", Record<string, Value>, unknown>(
                 `app:${name}`,
@@ -176,6 +178,16 @@ describe("MCP route", () => {
               ),
               args,
             );
+        // These two reach Convex over plain HTTP, which keeps a refusal's text
+        // in `data` only; draft_batch goes through the host journal instead.
+        return result.catch((error: unknown) => {
+          if (
+            error instanceof ConvexError &&
+            ["amendDraft", "getDraft"].includes(name)
+          )
+            error.message = "[Request ID: test] Server Error";
+          throw error;
+        });
       },
     };
   }
@@ -393,6 +405,7 @@ describe("MCP route", () => {
       dataFrameId,
       offset: 0,
       limit: 10,
+      audience: "agent",
     });
 
     await expect(
@@ -538,6 +551,10 @@ describe("MCP route", () => {
         "run_insight",
         "query_data_frame",
         "render_data_frame",
+        "list_drafts",
+        "read_draft",
+        "revise_draft",
+        "request_column_review",
         "draft_batch",
       ]);
       const renderTool = listed.tools.find(
@@ -982,10 +999,14 @@ describe("MCP route", () => {
     );
     await start("stateless", {
       dataHandler: async (name, input) => {
+        // The registry strips the audience before these run.
+        const { audience: _audience, ...args } = input as {
+          audience?: unknown;
+        };
         if (name === "fetchData")
-          return fetchData(hostCtx, input as Parameters<typeof fetchData>[1]);
+          return fetchData(hostCtx, args as Parameters<typeof fetchData>[1]);
         if (name === "runInsight")
-          return runInsight(hostCtx, input as Parameters<typeof runInsight>[1]);
+          return runInsight(hostCtx, args as Parameters<typeof runInsight>[1]);
         return {
           status: "failed",
           code: "FRAME_NOT_FOUND",
@@ -1511,6 +1532,100 @@ describe("MCP route", () => {
     });
     expect(malformed.status).toBe(400);
     expect(await malformed.json()).toMatchObject({ error: { code: -32700 } });
+  });
+
+  it("lets an agent find a draft a person sent back and fix it from a new session", async () => {
+    await start("stateful");
+    const first = await connect();
+    const drafted = await first.client.callTool({
+      name: "draft_batch",
+      arguments: {
+        intent: "A dashboard for March revenue",
+        commands: [
+          {
+            type: "CreateDashboard",
+            args: { id: crypto.randomUUID(), name: "April revenue" },
+          },
+        ],
+      },
+    });
+    const { draftId } = drafted.structuredContent as { draftId: string };
+    await first.transport.close();
+    const sent = await fetch(`${server!.url}/test/native/sendDraftBack`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...bearer(USER_TOKEN) },
+      body: JSON.stringify({ draftId, message: "It says April, I need March" }),
+    });
+    expect(sent.status).toBe(200);
+
+    const { client, transport } = await connect();
+    try {
+      const listed = await client.callTool({ name: "list_drafts" });
+      expect(listed.structuredContent).toMatchObject({
+        drafts: [
+          {
+            draftId,
+            title: "A dashboard for March revenue",
+            openFeedbackCount: 1,
+          },
+        ],
+      });
+      const read = await client.callTool({
+        name: "read_draft",
+        arguments: { draftId },
+      });
+      expect(resultText(read)).toContain("It says April, I need March");
+      const { logSignature, steps, feedback } = read.structuredContent as {
+        logSignature: string;
+        steps: { step: number; type: string; args: { id: string } }[];
+        feedback: { feedbackId: string }[];
+      };
+      const fix = {
+        draftId,
+        logSignature,
+        replaceSteps: [
+          {
+            step: steps[0]!.step,
+            type: steps[0]!.type,
+            args: { ...steps[0]!.args, name: "March revenue" },
+          },
+        ],
+        replies: [
+          { feedbackId: feedback[0]!.feedbackId, reply: "Renamed to March" },
+        ],
+      };
+      await expectToolError(
+        client,
+        "revise_draft",
+        {
+          ...fix,
+          commands: [{ type: "DeleteNode", args: { id: steps[0]!.args.id } }],
+        },
+        /commands\/0\/type/,
+      );
+      const revised = await client.callTool({
+        name: "revise_draft",
+        arguments: fix,
+      });
+      expect(revised.structuredContent).toMatchObject({
+        draftId,
+        stepCount: 1,
+      });
+      await expectToolError(
+        client,
+        "revise_draft",
+        fix,
+        /Call read_draft again/,
+      );
+      // The session now continues the revised draft rather than a new one.
+      const appended = await writeDashboard(client, "Second page");
+      expect(appended.structuredContent).toMatchObject({ draftId });
+      expect(
+        (await client.callTool({ name: "list_drafts" })).structuredContent,
+      ).toMatchObject({ drafts: [{ stepCount: 2, openFeedbackCount: 0 }] });
+    } finally {
+      await transport.close();
+    }
   });
 
   it("rejects authenticated JSON-RPC arrays with HTTP 400", async () => {

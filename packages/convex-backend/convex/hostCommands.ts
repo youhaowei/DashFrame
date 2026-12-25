@@ -106,6 +106,7 @@ export async function runHostDraft(
     commands: (typeof command.type)[];
     draftId?: string;
     agent?: string;
+    intent?: string;
   },
 ) {
   const who = await hostIdentity(ctx, args.workspaceId, args.principal);
@@ -140,6 +141,6 @@ export async function runHostDraft(
       Date.now(),
       { host: true, service: who.kind === "service", author: draftAuthor(row) },
     );
-  await replaceDraft(ctx, row, commands, graph);
+  await replaceDraft(ctx, row, commands, graph, { intent: args.intent });
   return { draftId: row.draftId, results };
 }
