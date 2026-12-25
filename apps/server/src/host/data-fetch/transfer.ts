@@ -76,9 +76,14 @@ export class TransferBudget {
   }
 }
 
-/** One active run and four waiting definitions per native runtime. */
 const waitingTransfers = new WeakMap<object, Array<() => void>>();
-export const MAX_WAITING_TRANSFERS = 4;
+/**
+ * One run is active per native runtime; the rest wait here. A dashboard asks
+ * for every chart at once and several may be open, so this must hold them all.
+ * A waiting chart holds no data; a waiting Convex refresh holds its new rows.
+ * Each waiter's own deadline still ends the wait.
+ */
+const MAX_WAITING_TRANSFERS = 64;
 
 export function acquireNativeTransfer(
   identity: object,
