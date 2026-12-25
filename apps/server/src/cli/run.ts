@@ -18,9 +18,10 @@ import type { CliTool, Connection } from "./connection";
 export const BUILT_IN_HELP = `Usage: dashframe <command> [options]
 
   serve                 Start a DashFrame server (dashframe serve --help)
-  import <file>         Import a CSV, TSV, Excel (first sheet) or JSON file
+  import <file>         Import a CSV, TSV, Excel or JSON file
                           --name <name>        Table name (default: file name)
                           --replace <tableId>  Put the file's rows in this table
+                          --sheet <name>       Which sheet of an Excel file
   review [draftId]      Open a draft's review page in the browser
                           --print              Only print the address
 
@@ -97,7 +98,8 @@ export function takeGlobalOptions(args: readonly string[]): {
       options.help = true;
     else {
       rest.push(arg);
-      afterFlag = arg.startsWith("--") && !arg.includes("=");
+      // `review --print` is a switch, so nothing after it is its value.
+      afterFlag = /^--(?!print$)[^=]*$/.test(arg);
     }
   }
   return { options, rest };
@@ -169,6 +171,7 @@ const IMPORT_SCHEMA: JsonSchemaLike = {
     file: { type: "string" },
     name: { type: "string" },
     replace: { type: "string" },
+    sheet: { type: "string" },
   },
   required: ["file"],
 };
@@ -259,6 +262,7 @@ export async function runCommand(
           file: string;
           name?: string;
           replace?: string;
+          sheet?: string;
         },
       ),
     );
