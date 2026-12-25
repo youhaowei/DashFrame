@@ -32,7 +32,7 @@ const feedbackSchema = Type.Array(
   ),
 );
 
-export interface DraftListing {
+interface DraftListing {
   draftId: string;
   intent: string | null;
   title: string | null;
@@ -43,7 +43,7 @@ export interface DraftListing {
   createdBy: "user" | "service" | "host";
 }
 
-export interface DraftDetail {
+interface DraftDetail {
   draftId: string;
   intent: string | null;
   logSignature: string;

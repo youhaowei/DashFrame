@@ -1,9 +1,9 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { Type, validateToolArgs } from "@dashframe/assistant";
 import { followPages } from "@dashframe/convex-backend/pages";
-import { getFieldSensitivity, type DataTable } from "@dashframe/types";
+import { getFieldSensitivity } from "@dashframe/types";
+import { z } from "zod";
 import type { ApplicationOperations } from "../host/application";
-import type { DraftDetail, DraftListing } from "./draft-tools";
 import type { McpRequestContext } from "./route";
 import type { McpTool } from "./tools";
 
@@ -11,6 +11,47 @@ import type { McpTool } from "./tools";
 const MAX_WAIT_SECONDS = 50;
 const DEFAULT_WAIT_SECONDS = 45;
 const POLL_MS = 2_000;
+
+/** The parts of each host answer this tool reads. */
+const tablePage = z.object({
+  page: z.array(
+    z.object({
+      id: z.string(),
+      fields: z.array(
+        z.object({
+          id: z.string(),
+          name: z.string(),
+          sensitivity: z
+            .enum(["unclassified", "sensitive", "cleared"])
+            .optional(),
+        }),
+      ),
+    }),
+  ),
+  isDone: z.boolean(),
+  continueCursor: z.string(),
+  splitCursor: z.string().nullish(),
+  pageStatus: z.enum(["SplitRecommended", "SplitRequired"]).nullish(),
+});
+const draftList = z.array(
+  z.object({ draftId: z.string(), openFeedbackCount: z.number() }),
+);
+const draftDetail = z.object({
+  feedback: z.array(
+    z.object({
+      feedbackId: z.string(),
+      message: z.string(),
+      reply: z.string().nullable(),
+    }),
+  ),
+});
+const waitInput = z.object({
+  draftId: z.string().optional(),
+  columns: z
+    .object({ tableId: z.string(), fieldIds: z.array(z.string()) })
+    .optional(),
+  seconds: z.number().default(DEFAULT_WAIT_SECONDS),
+});
 
 type Answer = Record<string, unknown> & { text: string };
 
@@ -63,13 +104,10 @@ export function createWaitTool(
     tableId: string;
     fieldIds: string[];
   }): Promise<Answer | null> {
-    const tables = await followPages<DataTable>(
-      async (paginationOpts) =>
-        (await app.execute(
-          "listDataTables",
-          { paginationOpts },
-          principal,
-        )) as never,
+    const tables = await followPages(async (paginationOpts) =>
+      tablePage.parse(
+        await app.execute("listDataTables", { paginationOpts }, principal),
+      ),
     );
     const table = tables.find(({ id }) => id === asked.tableId);
     if (!table) throw new Error("Data table not found.");
@@ -93,11 +131,9 @@ export function createWaitTool(
   }
 
   async function draftAnswer(draftId: string): Promise<Answer | null> {
-    const drafts = (await app.execute(
-      "listDrafts",
-      {},
-      principal,
-    )) as DraftListing[];
+    const drafts = draftList.parse(
+      await app.execute("listDrafts", {}, principal),
+    );
     const draft = drafts.find((candidate) => candidate.draftId === draftId);
     if (!draft)
       return {
@@ -105,11 +141,9 @@ export function createWaitTool(
         text: "This draft is no longer open: the person published or discarded it.",
       };
     if (!draft.openFeedbackCount) return null;
-    const { feedback } = (await app.execute(
-      "getDraft",
-      { draftId },
-      principal,
-    )) as DraftDetail;
+    const { feedback } = draftDetail.parse(
+      await app.execute("getDraft", { draftId }, principal),
+    );
     const open = feedback.filter(({ reply }) => reply === null);
     if (!open.length) return null;
     const comments = open.map(
@@ -173,14 +207,10 @@ export function createWaitTool(
     async execute(args, signal) {
       const checked = validateToolArgs(inputSchema, args);
       if (!checked.ok) throw new Error(checked.error.message);
-      const { draftId, columns, seconds } = checked.value as {
-        draftId?: string;
-        columns?: { tableId: string; fieldIds: string[] };
-        seconds?: number;
-      };
+      const { draftId, columns, seconds } = waitInput.parse(checked.value);
       if (!draftId && !columns)
         throw new Error("Give the draftId or the columns you wait for.");
-      const until = Date.now() + (seconds ?? DEFAULT_WAIT_SECONDS) * 1_000;
+      const until = Date.now() + seconds * 1_000;
       let answer: Answer | null = null;
       for (;;) {
         if (columns) answer = await columnAnswer(columns);
