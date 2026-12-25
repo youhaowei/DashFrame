@@ -281,7 +281,7 @@ export class EncryptedFileSecretBackend implements SecretBackend {
     const target = this.#blobPath(locator);
     try {
       const stat = await this.#fs.lstat(target);
-      return stat.isFile() && (stat.mode & 0o077) === 0;
+      return stat.isFile() && !isOpenToOthers(stat);
     } catch (error) {
       if (isMissing(error)) return false;
       throw error;
@@ -318,7 +318,7 @@ export class EncryptedFileSecretBackend implements SecretBackend {
     // exactly what the symlink defenses elsewhere in this class exist to
     // prevent. Mirror the same check `assertSecureKeyFile` applies to the key
     // file.
-    if ((stat.mode & 0o077) !== 0) {
+    if (isOpenToOthers(stat)) {
       throw new Error(
         "[encrypted-file] Storage directory must not be group- or " +
           "world-accessible (mode 0077 bits must be clear)",
@@ -608,13 +608,22 @@ function assertRegularFile(stat: Stats, target: string): void {
   // us and an attacker-chosen blob — and it would pass if they simply copied a
   // valid one. Refuse, and keep this exactly in step with `has()`, which
   // reports the same condition as "not usable".
-  if ((stat.mode & 0o077) !== 0) {
+  if (isOpenToOthers(stat)) {
     throw new Error(
       "[encrypted-file] Encrypted blob must not be group- or " +
         "world-accessible (mode 0077 bits must be clear)",
       { cause: new Error(`blob path: ${target}`) },
     );
   }
+}
+
+/**
+ * Whether the mode lets other local users in. Windows has no such bits and
+ * always reports them as set; there, files inherit the access list of the
+ * user's own profile folder.
+ */
+function isOpenToOthers(stat: Stats): boolean {
+  return process.platform !== "win32" && (stat.mode & 0o077) !== 0;
 }
 
 function isMissing(error: unknown): boolean {
@@ -824,7 +833,7 @@ function assertSecureKeyFile(stat: Stats, filePath: string): void {
   if (!stat.isFile()) {
     throw new Error(`Secret key path is not a regular file: ${filePath}`);
   }
-  if ((stat.mode & 0o077) !== 0) {
+  if (isOpenToOthers(stat)) {
     throw new Error(
       `Secret key file must not be group- or world-accessible (mode 0077 bits must be clear): ${filePath}`,
     );

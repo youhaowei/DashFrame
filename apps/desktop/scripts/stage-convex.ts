@@ -1,29 +1,17 @@
-import {
-  cp,
-  mkdir,
-  mkdtemp,
-  readFile,
-  readdir,
-  rename,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { cp, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { build } from "esbuild";
 import {
   backendExecutableName,
   verifyBackendBinary,
 } from "@dashframe/convex-local";
+import { stageConvexFunctions } from "../../server/scripts/stage-convex-functions";
 
 // The normal build stages a complete resources/convex tree for package:dir.
 const destination = path.resolve(
   process.argv[2] ?? path.join(import.meta.dirname, "../dist/convex"),
 );
 const require = createRequire(import.meta.url);
-const source = path.dirname(
-  require.resolve("@dashframe/convex-backend/package.json"),
-);
 const convex = path.dirname(require.resolve("convex/package.json"));
 const binary = await verifyBackendBinary(process.env.DASHFRAME_CONVEX_BINARY);
 // Build in a fresh sibling so stale files cannot survive a successful stage.
@@ -41,33 +29,7 @@ try {
   await cp(convex, path.join(functions, "node_modules/convex"), {
     recursive: true,
   });
-  await writeFile(
-    path.join(functions, "package.json"),
-    JSON.stringify({
-      name: "dashframe-convex-functions",
-      private: true,
-      type: "module",
-      dependencies: { convex: "1.37.0" },
-    }),
-  );
-  await writeFile(
-    path.join(functions, "convex.json"),
-    await readFile(path.join(source, "convex.json")),
-  );
-  const entries = (await readdir(path.join(source, "convex")))
-    .filter((file) => file.endsWith(".ts") && !file.endsWith(".d.ts"))
-    .map((file) => path.join(source, "convex", file));
-  await build({
-    entryPoints: entries,
-    outdir: path.join(functions, "convex"),
-    bundle: true,
-    format: "esm",
-    platform: "neutral",
-    mainFields: ["module", "main"],
-    conditions: ["import", "default"],
-    external: ["convex/*"],
-    sourcemap: false,
-  });
+  await stageConvexFunctions(functions);
   await rm(destination, { recursive: true, force: true });
   await rename(staging, destination);
 } finally {

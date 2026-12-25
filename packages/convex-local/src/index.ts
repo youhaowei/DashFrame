@@ -1,4 +1,4 @@
-export { startLocalConvex } from "./runtime.js";
+export { FUNCTIONS_DIGEST_FILE, startLocalConvex } from "./runtime.js";
 export type { LocalConvex, LocalConvexOptions } from "./runtime.js";
 export { createAdminInternalClient } from "./admin-client.js";
 export type {
@@ -14,3 +14,4 @@ export {
   verifyBackendBinary,
   provisionBackendBinary,
 } from "./binary.js";
+export type { DownloadOptions } from "./binary.js";

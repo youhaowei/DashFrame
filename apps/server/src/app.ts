@@ -602,7 +602,7 @@ async function loadStandaloneWeb(web: DashframeServerOptions["web"]) {
 
 function mountStandaloneRoutes(
   app: Hono,
-  { standalone, web, publicOrigin }: DashframeServerOptions,
+  { standalone, web, publicOrigin, hostname }: DashframeServerOptions,
   serveWeb: Awaited<ReturnType<typeof createStaticWebSurface>> | undefined,
   authenticate: ReturnType<typeof createHostAuthenticator>,
   createContext: (principal: HostContext["principal"]) => HostContext,
@@ -643,6 +643,15 @@ function mountStandaloneRoutes(
         web.origins,
         publicOrigin,
       );
+      // Safari also upgrades loopback addresses, where nothing answers HTTPS.
+      // Decided by the bind, never by the request's own Host.
+      if (isLoopbackHost(hostname) && !publicOrigin) {
+        const csp = response.headers.get("Content-Security-Policy") ?? "";
+        response.headers.set(
+          "Content-Security-Policy",
+          csp.replace("upgrade-insecure-requests", ""),
+        );
+      }
       return response;
     });
 }

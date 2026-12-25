@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import {
   flagChoices,
   flagKind,
+  jsonShape,
   kebab,
   parseToolArgs,
   UsageError,
@@ -17,6 +18,8 @@ import type { CliTool, Connection } from "./connection";
 
 export const BUILT_IN_HELP = `Usage: dashframe <command> [options]
 
+  (no command)          Start DashFrame and open it in the browser
+                        (npm package only; a checkout prints this help)
   serve                 Start a DashFrame server (dashframe serve --help)
   import <file>         Import a CSV, TSV, Excel or JSON file
                           --name <name>        Table name (default: file name)
@@ -130,6 +133,10 @@ function flagLine(name: string, schema: JsonSchemaLike, required: boolean) {
     `  --${kebab(name)} <${value}>${required ? "  (required)" : ""}`,
   ];
   if (schema.description) lines.push(`      ${schema.description}`);
+  const shape = jsonShape(
+    flagKind(schema) === "array" ? (schema.items ?? {}) : schema,
+  );
+  if (/[{[]/.test(shape)) lines.push(`      JSON: ${shape}`);
   if (flagKind(schema) === "array")
     lines.push("      Repeat the flag, or give a JSON array.");
   return lines.join("\n");

@@ -8,6 +8,7 @@ import path from "node:path";
 interface Endpoint {
   url: string;
   pid: number;
+  project?: string;
 }
 
 const endpointFile = (dataDir: string) => path.join(dataDir, "server.json");
@@ -24,7 +25,7 @@ function isRunning({ pid }: Endpoint) {
 }
 
 /** Running servers, newest first: each project can have its own. */
-function readEndpoints(dataDir: string): Endpoint[] {
+export function readEndpoints(dataDir: string): Endpoint[] {
   try {
     const value: unknown = JSON.parse(
       readFileSync(endpointFile(dataDir), "utf8"),
@@ -51,12 +52,16 @@ export const readEndpoint = (dataDir: string): Endpoint | undefined =>
   readEndpoints(dataDir)[0];
 
 /** Best effort: a server still works when nothing can find it by itself. */
-export function recordEndpoint(dataDir: string, url: string): () => void {
+export function recordEndpoint(
+  dataDir: string,
+  url: string,
+  project: string,
+): () => void {
   const others = () =>
     readEndpoints(dataDir).filter(({ pid }) => pid !== process.pid);
   try {
     mkdirSync(dataDir, { recursive: true });
-    writeEndpoints(dataDir, [{ url, pid: process.pid }, ...others()]);
+    writeEndpoints(dataDir, [{ url, pid: process.pid, project }, ...others()]);
   } catch {
     console.warn(
       "[dashframe] could not record the server address; pass --url to commands",
