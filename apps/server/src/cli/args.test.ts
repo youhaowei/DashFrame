@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { parseToolArgs, type JsonSchemaLike } from "./args";
+import { isServe, parseToolArgs, type JsonSchemaLike } from "./args";
 
 const SCHEMA: JsonSchemaLike = {
   properties: {
@@ -66,4 +66,13 @@ describe("parseToolArgs", () => {
   ])("refuses %j", (args, message) => {
     expect(() => parseToolArgs(SCHEMA, args)).toThrow(message);
   });
+});
+
+it.each<[string, boolean]>([
+  ["--token t", true],
+  ["--token t --port 4000", true],
+  ["--token t list-data-sources", false],
+  ["--token=t --text list-data-sources", false],
+])("routes `dashframe %s` to the server: %s", (line, expected) => {
+  expect(isServe(line.split(" "))).toBe(expected);
 });

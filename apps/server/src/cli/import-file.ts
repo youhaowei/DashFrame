@@ -30,10 +30,11 @@ async function readTable(
   connection: Connection,
   id: string,
 ): Promise<DataTable> {
-  const { data } = await connection.call("read_artifact", {
+  const { data, isError, text } = await connection.call("read_artifact", {
     kind: "dataTable",
     id,
   });
+  if (isError) throw new Error(text);
   const table = (data as { definition?: DataTable } | undefined)?.definition;
   if (!table) throw new Error(`No table has the id ${id}.`);
   return table;

@@ -15,6 +15,22 @@ export interface JsonSchemaLike {
 
 export class UsageError extends Error {}
 
+/**
+ * `dashframe --port 4000` starts a server, as `dashframe serve` does. Both the
+ * server and its commands take `--token`, so what follows the token decides.
+ */
+export function isServe(args: readonly string[]): boolean {
+  const [first = "help"] = args;
+  if (/^--token(=|$)/.test(first)) {
+    const rest = args.slice(first === "--token" ? 2 : 1);
+    return rest.length === 0 || isServe(rest);
+  }
+  return (
+    first === "serve" ||
+    (first.startsWith("--") && !/^--(help|url|input|text)\b/.test(first))
+  );
+}
+
 export function kebab(name: string): string {
   return name
     .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
