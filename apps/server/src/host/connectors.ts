@@ -1,4 +1,8 @@
 import {
+  makeBigQueryConnector,
+  type BigQueryConnectorConfig,
+} from "@dashframe/connector-bigquery";
+import {
   GoogleAuthorizationError,
   makeGa4Connector,
   type Ga4ReportVersion,
@@ -6,6 +10,8 @@ import {
 } from "@dashframe/connector-ga4";
 import { makeNotionConnector } from "@dashframe/connector-notion";
 import { makePostgresConnector } from "@dashframe/connector-postgres";
+import { makeRestConnector } from "@dashframe/connector-rest";
+import { requestPublic } from "@dashframe/connector-rest/src/public-request";
 import type { SecretResolver as BoundSecretResolver } from "@dashframe/engine";
 import { inspectArrowIpc } from "@dashframe/engine-server/arrow-data-path";
 import { CREDENTIAL_CLASS } from "@dashframe/server-core";
@@ -29,6 +35,7 @@ import { requireUser, type HostContext } from "./context";
 import { hostOperation } from "./operation";
 import { stableInput } from "./local-ingest";
 import { ImportPublicationRejectedError } from "./metadata";
+import { hostedReadLimits } from "./data-fetch/hosted-limits";
 import { publishWithConfirmation } from "./data-fetch/publisher";
 import { parseStoredDataTableState } from "@dashframe/convex-backend/codecs";
 
@@ -453,6 +460,79 @@ export const queryPostgresTable = hostOperation({
   },
 });
 
+export async function bigQueryConnectorFor(
+  ctx: HostContext,
+  dataSourceId: UUID,
+): Promise<ReturnType<typeof makeBigQueryConnector>> {
+  const row = (await ctx.metadata.getDataSource(dataSourceId)) as
+    | DataSourceRow
+    | undefined;
+  if (!row) throw new Error(`DataSource ${dataSourceId} not found`);
+  if (row.kind !== "bigquery") {
+    throw new Error(`DataSource ${dataSourceId} is not a BigQuery source`);
+  }
+  const config = (row.config ?? {}) as DataSourceConfig &
+    BigQueryConnectorConfig;
+  const auth = mintBoundResolver(
+    ctx.vault,
+    config.apiKey,
+    `DataSource(${dataSourceId})`,
+  );
+  // The stored config is untyped JSON; only strings reach the connector.
+  const setting = (key: keyof BigQueryConnectorConfig) =>
+    typeof config[key] === "string" ? config[key] : undefined;
+  return makeBigQueryConnector(auth, {
+    projectId: setting("projectId"),
+    dataset: setting("dataset"),
+    dailyTables: setting("dailyTables"),
+  });
+}
+
+export const listBigQueryTables = hostOperation({
+  input: z.object({ dataSourceId: z.string().uuid() }).strict(),
+  run: async (
+    ctx,
+    { dataSourceId },
+  ): Promise<{ id: string; title: string }[]> => {
+    const connector = await bigQueryConnectorFor(ctx, dataSourceId);
+    const tables = await connector.connect();
+    return tables.map((table) => ({ id: table.id, title: table.name }));
+  },
+});
+
+export async function restConnectorFor(
+  ctx: HostContext,
+  dataSourceId: UUID,
+): Promise<ReturnType<typeof makeRestConnector>> {
+  const row = (await ctx.metadata.getDataSource(dataSourceId)) as
+    | DataSourceRow
+    | undefined;
+  if (!row) throw new Error(`DataSource ${dataSourceId} not found`);
+  if (row.kind !== "rest") {
+    throw new Error(`DataSource ${dataSourceId} is not a REST source`);
+  }
+  const { endpoint } = (row.config ?? {}) as { endpoint?: unknown };
+  return makeRestConnector(requestPublic, {
+    endpoint: typeof endpoint === "string" ? endpoint : "",
+  });
+}
+
+export const listRestTables = hostOperation({
+  input: z.object({ dataSourceId: z.string().uuid() }).strict(),
+  run: async (
+    ctx,
+    { dataSourceId },
+  ): Promise<{ id: string; title: string; description: string }[]> => {
+    const connector = await restConnectorFor(ctx, dataSourceId);
+    const lists = await connector.connect({ signal: ctx.requestSignal });
+    return lists.map(({ id, name, description }) => ({
+      id,
+      title: name,
+      description,
+    }));
+  },
+});
+
 export async function ga4ConnectorFor(
   ctx: HostContext,
   dataSourceId: UUID,
@@ -738,6 +818,19 @@ export const prepareRemoteDataTable = hostOperation({
       result = await (
         await postgresConnectorFor(ctx, source.id)
       ).query(table.table, table.id, pagination);
+    } else if (source.kind === "bigquery") {
+      result = await (
+        await bigQueryConnectorFor(ctx, source.id)
+      ).query(table.table, table.id, pagination);
+    } else if (source.kind === "rest") {
+      // Its columns come from the records themselves, so it reads all of them,
+      // within the same limits as the fetches that follow.
+      result = await (
+        await restConnectorFor(ctx, source.id)
+      ).query(table.table, table.id, {
+        ...hostedReadLimits(ctx),
+        signal: ctx.requestSignal,
+      });
     } else if (source.kind === "googleAnalytics") {
       const connector = await ga4ConnectorFor(ctx, source.id);
       result = await connector.query(table.table, table.id, pagination);

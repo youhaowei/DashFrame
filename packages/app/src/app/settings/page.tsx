@@ -11,6 +11,7 @@ import { useState } from "react";
 
 import { AboutSection } from "./_components/AboutSection";
 import { AccountSection } from "./_components/AccountSection";
+import { AgentsSection } from "./_components/AgentsSection";
 import { AppearanceSection } from "./_components/AppearanceSection";
 import {
   CredentialsSection,
@@ -52,6 +53,7 @@ export default function SettingsPage() {
   const sections: JumpTarget[] = [
     { id: "appearance", title: "Appearance" },
     { id: "project", title: "Project" },
+    { id: "agents", title: "Agents" },
     {
       id: "credentials",
       title: "Credentials",
@@ -77,6 +79,7 @@ export default function SettingsPage() {
         <div className="max-w-[720px]">
           <AppearanceSection />
           <ProjectSection hostUrl={hostUrl} />
+          <AgentsSection />
           <CredentialsSection />
           <PrivacySection mode={mode} />
           {signOut && <AccountSection onSignOut={signOut} />}

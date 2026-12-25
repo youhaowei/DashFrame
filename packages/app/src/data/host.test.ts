@@ -83,6 +83,31 @@ describe("host resource transport", () => {
     ]);
   });
 
+  it("asks for one unsaved result at a time, skips unwanted ones, and goes on after a failure", async () => {
+    const answers: Array<(response: Response) => void> = [];
+    const fetch = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          answers.push(resolve);
+        }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const first = requestHost("fetchData", { insight: 1 });
+    let wanted = true;
+    const left = requestHost("fetchData", { insight: 3 }, () => wanted);
+    const second = requestHost("fetchData", { insight: 2 });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    wanted = false;
+    answers[0]!(Response.json({}, { status: 500 }));
+    await expect(first).rejects.toThrow();
+    await expect(left).rejects.toThrow("no longer needed");
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    answers[1]!(Response.json({ status: "ready" }));
+    await expect(second).resolves.toMatchObject({ status: "ready" });
+  });
+
   it("surfaces authorization failures instead of treating error payloads as data", async () => {
     vi.stubGlobal(
       "fetch",

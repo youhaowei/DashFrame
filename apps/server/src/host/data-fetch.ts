@@ -1,4 +1,5 @@
 /** Closed server-side contract for materialized live Insight fetches. */
+import { REST_FAILURES } from "@dashframe/connector-rest/src/failures";
 import { fieldIdToColumnAlias, metricIdToColumnAlias } from "@dashframe/engine";
 import type {
   Insight,
@@ -527,6 +528,9 @@ const NAMED_FETCH_FAILURES: Record<
     message:
       "The data exceeds this host's byte budget. Narrow the source report and retry.",
   },
+  ...Object.fromEntries(
+    Object.entries(REST_FAILURES).map(([code, message]) => [code, { message }]),
+  ),
   FETCH_BUSY: {
     message: "Another snapshot is being materialized. Retry when it finishes.",
     retryable: true,

@@ -12,12 +12,17 @@ import type {
 
 import { useMemo } from "react";
 
-export function useAccessConnectionInfo(): UseAccessConnectionInfoResult {
-  const result = useHostQuery("getAccessConnectionInfo");
+export function useAccessConnectionInfo(options?: {
+  /** Ask again this often, to notice an agent connecting. */
+  refetchInterval?: number;
+}): UseAccessConnectionInfoResult {
+  const result = useHostQuery("getAccessConnectionInfo", options);
   return {
     data: result.data as AccessConnectionInfo | undefined,
     isLoading: result.isLoading,
     isFetching: result.isFetching,
+    isError: result.isError,
+    refetch: result.refetch,
   };
 }
 

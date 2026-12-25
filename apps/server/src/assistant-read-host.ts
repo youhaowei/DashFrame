@@ -20,7 +20,9 @@ import type {
   UUID,
   Visualization,
 } from "@dashframe/types";
+import { isFieldRestricted } from "@dashframe/types";
 import type { ApplicationOperations } from "./host/application";
+import type { TableColumnCounts } from "./host/column-profile";
 
 /**
  * The set of project source files the assistant may open via `readSource` — its
@@ -223,6 +225,38 @@ export function createAssistantReadHost(
     return { fields, forceMask, unresolvedReason };
   }
 
+  /**
+   * Counts for a table's columns. The host leaves out columns that are not
+   * cleared in the published table; a column restricted only in this draft is
+   * dropped here. Profiles still return without counts when they can't be read.
+   */
+  async function columnStatsFor(
+    node: NodeRef,
+  ): Promise<(field: Field) => ColumnProfile["stats"]> {
+    if (node.kind !== "dataTable") return () => undefined;
+    const counts = await read<TableColumnCounts | null>("countTableColumns", {
+      dataTableId: node.id,
+    }).catch(() => null);
+    if (!counts) return () => undefined;
+    const byField = new Map(counts.columns.map((c) => [c.fieldId, c]));
+    const { rowCount } = counts;
+    return (field) => {
+      const column = isFieldRestricted(field)
+        ? undefined
+        : byField.get(field.id);
+      if (rowCount === undefined && !column) return undefined;
+      return {
+        ...(rowCount === undefined ? {} : { rowCount }),
+        ...(column
+          ? {
+              nullCount: column.nullCount,
+              distinctCount: column.distinctCount,
+            }
+          : {}),
+      };
+    };
+  }
+
   return {
     // --- structure reads (ungated) — straight through the server seam ---
     getDataSource: (id) => read<DataSource | null>("getDataSource", { id }),
@@ -280,22 +314,28 @@ export function createAssistantReadHost(
       if (missing === true) return null;
       // Hand the contributing source fields to the assistant's floor. It makes
       // the binary inherit-source masking decision and emits profiles-only.
-      // We pass name/type/sensitivity (structure) and no stats; row-derived
-      // values are assembled separately by the assistant read layer.
+      // We pass name/type/sensitivity (structure) and counts of cleared
+      // columns; row-derived values are assembled separately by the assistant
+      // read layer.
       // `forceMask` carries the fail-closed signal up: if resolution couldn't
       // enumerate every contributing column, the floor masks regardless.
+      const statsOf = await columnStatsFor(node);
       const profileInput = fields.map(
         (
           f,
         ): Pick<Field, "name" | "type" | "sensitivity"> & {
           stats?: ColumnProfile["stats"];
-        } => ({
-          name: f.name,
-          type: f.type,
-          ...(f.sensitivity !== undefined
-            ? { sensitivity: f.sensitivity }
-            : {}),
-        }),
+        } => {
+          const stats = statsOf(f);
+          return {
+            name: f.name,
+            type: f.type,
+            ...(f.sensitivity !== undefined
+              ? { sensitivity: f.sensitivity }
+              : {}),
+            ...(stats === undefined ? {} : { stats }),
+          };
+        },
       );
       const result = applyFloor(node, profileInput, { forceMask });
       if (forceMask) {
