@@ -102,7 +102,11 @@ export function filterFieldDisplayName(
   fields: CombinedField[],
   value: string,
 ): string {
-  return findField(fields, value)?.displayName ?? value;
+  // The id of a column the data lost says nothing; a column name still does.
+  const lost = /^(field_[\da-f]{8}_|[\da-f]{8}-)/i.test(value)
+    ? "Missing column"
+    : value;
+  return findField(fields, value)?.displayName ?? lost;
 }
 
 // Names the editor popover, which is a dialog: without it a screen reader

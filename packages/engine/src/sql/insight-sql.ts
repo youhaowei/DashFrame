@@ -300,7 +300,8 @@ function reportDateFilters(
   filters: InsightFilter[] | undefined,
 ): InsightFilter[] {
   const field = fields.find((candidate) => candidate.id === dateRange.fieldId);
-  if (!field || field.type !== "date")
+  if (!field) throw new MissingColumnError("period", [dateRange.fieldId]);
+  if (field.type !== "date")
     throw new Error("Report date range references an unavailable date field");
   const range =
     dateRange.range.type === "absolute"
@@ -989,6 +990,21 @@ function buildFilterPredicate(
  */
 type FilterColumnRefMode = "alias" | "raw";
 
+/**
+ * A filter, a metric or the period names a column that is not in the query: the data lost
+ * it, or it is a joined table's right key, which `processSingleJoin` drops.
+ */
+export class MissingColumnError extends Error {
+  constructor(
+    readonly usedBy: "filter" | "metric" | "period",
+    /** The definition's own references: column names or `field_<uuid>` aliases. */
+    readonly references: readonly string[],
+  ) {
+    super("FETCH_COLUMN_MISSING");
+    this.name = "MissingColumnError";
+  }
+}
+
 function fieldMatchesReference(field: Field, reference: string): boolean {
   return (
     (field.columnName ?? field.name) === reference ||
@@ -1004,11 +1020,8 @@ function fieldMatchesReference(field: Field, reference: string): boolean {
  * the canonical UUID alias emitted by the editor. We look up the matching field to
  * resolve the reference appropriate to the actual FROM clause.
  *
- * Returns `null` when no field in `fieldIdMap` matches the filter field. That
- * is the fail-safe signal: the column is NOT present in the FROM clause (e.g. a
- * filter targeting a joined table's right-key, which `processSingleJoin` drops
- * from the joined subquery). Emitting a reference to a missing column would make
- * the whole query fail at runtime, so the caller skips the filter instead.
+ * Returns `null` when no field in `fieldIdMap` matches the filter field: the
+ * column is not in the FROM clause, and the caller must fail.
  */
 function resolveFilterColumnRef(
   filterField: string,
@@ -1107,6 +1120,9 @@ function isMetricFilter(
  * - Filter on a metric            → HAVING (post-aggregation)
  *
  * Returns empty strings when there are no filters of that kind.
+ *
+ * @throws {MissingColumnError} if a filter names a column the query does
+ * not have. Leaving the filter out would give unfiltered numbers that look right.
  */
 function buildFilterClauses(
   insight: Insight,
@@ -1119,6 +1135,7 @@ function buildFilterClauses(
 
   const wherePredicates: string[] = [];
   const havingPredicates: string[] = [];
+  const missing: string[] = [];
 
   for (const filter of filters) {
     // A metric filter routes to HAVING only when the query actually aggregates.
@@ -1140,20 +1157,13 @@ function buildFilterClauses(
         refMode,
       );
       if (columnRef === null) {
-        // Fail-safe: the filter field is not a column present in the FROM
-        // clause (e.g. a joined table's right-key, dropped from the joined
-        // subquery). Emitting `WHERE "missing_col" = …` would crash the whole
-        // query at runtime, so skip this filter and warn — a dropped filter is
-        // recoverable; a broken query is not. Warn on the field name only, never
-        // the value (privacy: filter values must not reach logs).
-        console.warn(
-          `Filter on field "${filter.field}" skipped — column not present in query result set (e.g. a dropped join key).`,
-        );
+        missing.push(filter.field);
         continue;
       }
       wherePredicates.push(buildFilterPredicate(columnRef, filter));
     }
   }
+  if (missing.length) throw new MissingColumnError("filter", missing);
 
   const whereClause =
     wherePredicates.length > 0 ? `WHERE ${wherePredicates.join(" AND ")}` : "";
@@ -1232,6 +1242,17 @@ function resolveMeasureSourceField(
   );
 }
 
+/** What the measure aggregates: its source column's alias, or `*` for rows. */
+function measureColumn(
+  metric: InsightMetric,
+  fields: Map<string, Field>,
+): string {
+  if (!metric.columnName) return "*";
+  const source = resolveMeasureSourceField(metric, fields);
+  if (!source) throw new MissingColumnError("metric", [metric.columnName]);
+  return quoteIdentifier(fieldIdToColumnAlias(source.id));
+}
+
 /**
  * Build SQL expression for a single metric aggregation with UUID alias.
  *
@@ -1302,11 +1323,7 @@ function compileGuardedMeasure(
   if (!metric.columnName && metric.aggregation !== "count") {
     throw new Error("A measure requires a source column");
   }
-  const source = resolveMeasureSourceField(metric, fields);
-  const sourceColumn = source
-    ? fieldIdToColumnAlias(source.id)
-    : metric.columnName;
-  const column = sourceColumn ? quoteIdentifier(sourceColumn) : "*";
+  const column = measureColumn(metric, fields);
   const aggregate =
     metric.aggregation === "count_distinct"
       ? `COUNT(DISTINCT ${column})`
@@ -1315,8 +1332,7 @@ function compileGuardedMeasure(
     ? metric.filters
         .map((filter) => {
           const ref = resolveFilterColumnRef(filter.field, fields, "alias");
-          if (!ref)
-            throw new Error("Measure filter references an unavailable field");
+          if (!ref) throw new MissingColumnError("filter", [filter.field]);
           return buildFilterPredicate(ref, filter);
         })
         .join(" AND ")

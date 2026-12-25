@@ -1,7 +1,13 @@
 import { ColumnAccessRow } from "@/components/column-reviews/ColumnAccessRow";
 import { useTableUpdateStore } from "@/lib/stores";
 import type { TableUpdateRequest } from "@/lib/stores/table-update-store";
-import type { ReadableColumn, TableUpdatePlan } from "@/lib/table-update";
+import {
+  chartsUsingColumns,
+  type ReadableColumn,
+  type TableUpdatePlan,
+} from "@/lib/table-update";
+import { useArtifactList } from "@/data/artifact-lists";
+import { api } from "@dashframe/convex-backend/api";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -135,6 +141,47 @@ function ReadableColumns({
   );
 }
 
+const SHOWN_CHARTS = 5;
+
+/** Which charts lose a column they need, so the person can stop here. */
+function AffectedCharts({
+  table,
+  missing,
+}: Pick<TableUpdatePlan, "table" | "missing">) {
+  const insights = useArtifactList({ query: api.app.listInsights, args: {} });
+  const charts = useArtifactList({
+    query: api.app.listVisualizations,
+    args: {},
+  });
+  const tables = useArtifactList({ query: api.app.listDataTables, args: {} });
+  if (
+    insights.status !== "success" ||
+    charts.status !== "success" ||
+    tables.status !== "success"
+  )
+    return `Charts that use ${missing.length === 1 ? "it" : "them"} will stop working.`;
+  const names = chartsUsingColumns(
+    table,
+    missing,
+    insights.data,
+    charts.data,
+    tables.data,
+  );
+  if (names.length === 0)
+    return `No charts use ${missing.length === 1 ? "it" : "them"}.`;
+  const more = names.length - SHOWN_CHARTS;
+  return (
+    <>
+      {names.length === 1 ? "This chart" : "These charts"} will stop working
+      until you change {names.length === 1 ? "it" : "them"}:{" "}
+      <span className="font-medium">
+        {names.slice(0, SHOWN_CHARTS).join(", ")}
+      </span>
+      {more > 0 && ` and ${more} more`}.
+    </>
+  );
+}
+
 function Changes({
   plan: { table, rowsBefore, rowsAfter, missing, added },
   showName,
@@ -157,8 +204,8 @@ function Changes({
             className="size-1.5 shrink-0 rounded-full bg-palette-danger"
           />
           <span>
-            Not in the file: {missing.join(", ")}. Charts that use{" "}
-            {missing.length === 1 ? "it" : "them"} will stop working.
+            Not in the file: {missing.map(({ name }) => name).join(", ")}.{" "}
+            <AffectedCharts table={table} missing={missing} />
           </span>
         </p>
       )}
