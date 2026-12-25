@@ -1,8 +1,13 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vite-plus/test";
-import { backendTarget, verifyBackendBinary } from "./binary.js";
+import {
+  backendTarget,
+  provisionBackendBinary,
+  verifyBackendBinary,
+} from "./binary.js";
 
 describe("pinned backend platform selection", () => {
   it.each([
@@ -35,6 +40,38 @@ describe("pinned backend platform selection", () => {
       await expect(
         verifyBackendBinary(file, backendTarget("linux", "x64")),
       ).rejects.toThrow("checksum");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("continues a download that a lost connection cut short", async () => {
+    const directory = await mkdtemp(
+      path.join(tmpdir(), "dashframe-convex-download-"),
+    );
+    const content = "archive bytes";
+    const requested: (string | null)[] = [];
+    const cutShort = (async (_url: string, init: RequestInit) => {
+      const range = new Headers(init.headers).get("range");
+      requested.push(range);
+      const from = Number(range?.slice(6, -1) ?? 0);
+      const rest = content.slice(from);
+      return new Response(range ? rest : rest.slice(0, 7), {
+        status: range ? 206 : 200,
+        headers: { "content-length": String(rest.length) },
+      });
+    }) as typeof fetch;
+    try {
+      const digest = createHash("sha256").update(content).digest("hex");
+      // The license comes next, so the archive's digest matched.
+      await expect(
+        provisionBackendBinary(
+          path.join(directory, "backend"),
+          { ...backendTarget("linux", "x64"), archiveSha256: digest },
+          { fetch: cutShort },
+        ),
+      ).rejects.toThrow("LICENSE.md does not match");
+      expect(requested.slice(0, 2)).toEqual([null, "bytes=7-"]);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

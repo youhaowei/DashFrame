@@ -1,8 +1,18 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { access, chmod, mkdir, rename, rm, writeFile } from "node:fs/promises";
+import {
+  access,
+  chmod,
+  mkdir,
+  open,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { inflateRaw } from "node:zlib";
 
@@ -68,7 +78,9 @@ export function backendTarget(
 export function backendExecutableName(): string {
   return backendTarget().executable;
 }
-export function defaultBinaryPath(target = backendTarget()): string {
+export function defaultBinaryPath(
+  target: { key: string; executable: string } = backendTarget(),
+): string {
   return path.join(
     homedir(),
     ".cache",
@@ -162,60 +174,115 @@ export interface DownloadOptions {
   onProgress?: (receivedBytes: number, totalBytes: number | undefined) => void;
 }
 
-const STALL_MS = 60_000;
+const STALL_MS = 30_000;
+const ATTEMPTS_WITHOUT_PROGRESS = 3;
 
-/** Fails when the connection stalls, not when a slow one takes long. */
+/**
+ * Appends to `partial` until it holds the whole file, continuing after a broken
+ * connection and from what an earlier run left. The caller checks the digest.
+ */
 async function download(
   file: string,
+  partial: string,
   { fetch: fetchImpl = fetch, onProgress }: DownloadOptions = {},
 ): Promise<Buffer> {
-  const stalled = new AbortController();
-  const timer = setTimeout(
-    () => stalled.abort(new Error(`Downloading ${file} stalled.`)),
-    STALL_MS,
-  );
+  const url = `https://github.com/get-convex/convex-backend/releases/download/${BACKEND_VERSION}/${file}`;
+  const output = await open(partial, "a", 0o600);
   try {
-    const response = await fetchImpl(
-      `https://github.com/get-convex/convex-backend/releases/download/${BACKEND_VERSION}/${file}`,
-      { signal: stalled.signal },
-    );
-    if (!response.ok || !response.body)
-      throw new Error(`Could not download ${file} (${response.status}).`);
-    const total = Number(response.headers.get("content-length")) || undefined;
-    const chunks: Uint8Array[] = [];
-    let received = 0;
-    for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-      timer.refresh();
-      chunks.push(chunk);
-      received += chunk.byteLength;
-      onProgress?.(received, total);
+    let { size: received } = await output.stat();
+    /** Returns whether the file is complete. */
+    const resume = async (): Promise<boolean> => {
+      const stalled = new AbortController();
+      const timer = setTimeout(
+        () => stalled.abort(new Error("the connection stalled")),
+        STALL_MS,
+      );
+      try {
+        const response = await fetchImpl(url, {
+          signal: stalled.signal,
+          headers: received ? { Range: `bytes=${received}-` } : {},
+        });
+        // Nothing is left to send: an earlier run stopped after the last byte.
+        if (response.status === 416) return true;
+        if (!response.ok || !response.body)
+          throw new Error(`the server answered ${response.status}`);
+        if (response.status !== 206 && received) {
+          await output.truncate(0);
+          received = 0;
+        }
+        const length = Number(response.headers.get("content-length"));
+        const total = length ? received + length : undefined;
+        for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+          timer.refresh();
+          await output.appendFile(chunk);
+          received += chunk.byteLength;
+          onProgress?.(received, total);
+        }
+        return total === undefined || received === total;
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    for (let failures = 0; ;) {
+      const before = received;
+      try {
+        if (await resume()) break;
+        throw new Error("the connection closed early");
+      } catch (error) {
+        failures = received > before ? 0 : failures + 1;
+        if (failures >= ATTEMPTS_WITHOUT_PROGRESS) throw error;
+        await delay(1_000);
+      }
     }
-    return Buffer.concat(chunks);
   } finally {
-    clearTimeout(timer);
+    await output.close();
   }
+  return readFile(partial);
+}
+
+/** A partial file is kept after a lost connection, never after a bad digest. */
+async function downloadVerified(
+  file: string,
+  digest: string,
+  folder: string,
+  options?: DownloadOptions,
+): Promise<Buffer> {
+  const partial = path.join(folder, `${file}.partial`);
+  const bytes = await download(file, partial, options);
+  if (sha256(bytes) !== digest) {
+    await rm(partial, { force: true });
+    throw new Error(`${file} does not match its pinned checksum.`);
+  }
+  return bytes;
 }
 
 /** Explicit provisioning, separate from the offline runtime. */
 export async function provisionBackendBinary(
   outputPath?: string,
-  target = backendTarget(),
+  target: Pick<
+    ReturnType<typeof backendTarget>,
+    "key" | "executable" | "archive"
+  > & { archiveSha256: string; binarySha256: string } = backendTarget(),
   options: DownloadOptions = {},
 ): Promise<string> {
   const destination = outputPath ?? defaultBinaryPath(target);
-  const archive = await download(target.archive, options);
-  if (sha256(archive) !== target.archiveSha256)
-    throw new Error("Convex release archive checksum mismatch.");
-  const license = await download("LICENSE.md", { fetch: options.fetch });
-  if (
-    sha256(license) !==
-    "cee614f23a461cb4aba2910e7127ae0969bcf42a0a91a38d3e3449d843383086"
-  )
-    throw new Error("Convex license checksum mismatch.");
+  const folder = path.dirname(destination);
+  await mkdir(folder, { recursive: true, mode: 0o700 });
+  const archive = await downloadVerified(
+    target.archive,
+    target.archiveSha256,
+    folder,
+    options,
+  );
+  const license = await downloadVerified(
+    "LICENSE.md",
+    "cee614f23a461cb4aba2910e7127ae0969bcf42a0a91a38d3e3449d843383086",
+    folder,
+    { fetch: options.fetch },
+  );
   const executable = await extractZipEntry(archive, target.executable);
   if (sha256(executable) !== target.binarySha256)
     throw new Error("Convex executable checksum mismatch.");
-  await mkdir(path.dirname(destination), { recursive: true, mode: 0o700 });
   const temporary = `${destination}.${randomUUID()}`;
   try {
     await writeFile(temporary, executable, { mode: 0o700, flag: "wx" });
@@ -226,6 +293,8 @@ export async function provisionBackendBinary(
       { mode: 0o600 },
     );
     await rename(temporary, destination);
+    for (const file of [target.archive, "LICENSE.md"])
+      await rm(path.join(folder, `${file}.partial`), { force: true });
     return destination;
   } finally {
     await rm(temporary, { force: true });

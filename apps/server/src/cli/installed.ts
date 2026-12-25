@@ -49,7 +49,10 @@ export async function ensureBackend(
   const dispatcher = new EnvHttpProxyAgent();
   try {
     await provisionBackendBinary(undefined, target, {
-      fetch: ((url: string, init: { signal: AbortSignal }) =>
+      fetch: ((
+        url: string,
+        init: { signal: AbortSignal; headers: Record<string, string> },
+      ) =>
         proxiedFetch(url, { ...init, dispatcher })) as unknown as typeof fetch,
       onProgress: progressReporter(),
     });
@@ -58,7 +61,7 @@ export async function ensureBackend(
     const detail = cause instanceof Error ? cause.message : message;
     throw new Error(
       `Could not download the local database from github.com: ${detail}. ` +
-        "Check the connection (HTTPS_PROXY is respected) and run the command again.",
+        "Check the connection (HTTPS_PROXY is respected) and run the command again; it continues where it stopped.",
       { cause: error },
     );
   } finally {
