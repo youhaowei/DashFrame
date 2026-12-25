@@ -33,6 +33,14 @@ import {
 import { jsonToDataFrame, type JSONData } from "@dashframe/json";
 import { readWorkbook } from "./excel";
 
+/**
+ * What spreadsheets call a first sheet nobody named. Only the sheet's own name
+ * decides the table's, so importing the workbook again finds the same tables
+ * whatever happened to its other sheets.
+ */
+const DEFAULT_SHEET =
+  /^(?:sheet|工作表|シート|tabelle|feuil|hoja|planilha|foglio|лист) ?1$/i;
+
 /** Supported file extensions */
 const SUPPORTED_EXTENSIONS = ["csv", "tsv", "xlsx", "json"] as const;
 type SupportedExtension = (typeof SUPPORTED_EXTENSIONS)[number];
@@ -128,7 +136,9 @@ export class LocalFileConnector extends FileSourceConnector {
         if (sheets.length === 0)
           throw new Error("This Excel file has no rows to import.");
         return sheets.map((sheet) => ({
-          name: sheets.length === 1 ? name : `${name} - ${sheet.name}`,
+          name: DEFAULT_SHEET.test(sheet.name)
+            ? name
+            : `${name} - ${sheet.name}`,
           parse: (id) => csvToDataFrame(sheet.rows, id),
         }));
       }

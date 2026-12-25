@@ -10,6 +10,10 @@ import type {
   FileTable,
   UUID,
 } from "@dashframe/engine";
+import {
+  LOCAL_ARROW_LIMIT_MB,
+  localArrowSizeIsAllowed,
+} from "@dashframe/types";
 import { useCallback, useEffect, useRef } from "react";
 
 const FILE_TABLE_NAME_EXTENSION = /\.(csv|tsv|xlsx?|json)$/i;
@@ -160,7 +164,7 @@ export function useFileTableImport({
       }
 
       // Every sheet is read before the first is stored, so a sheet that cannot
-      // be read does not leave the workbook half imported.
+      // be read or stored does not leave the workbook half imported.
       const parsed: {
         name: string;
         tableId: string;
@@ -171,6 +175,16 @@ export function useFileTableImport({
         const result = await table.parse(tableId as UUID);
         parsed.push({ name: table.name, tableId, result });
       }
+
+      const tooLarge = parsed.find(
+        ({ result }) =>
+          parsed.length > 1 &&
+          !localArrowSizeIsAllowed(result.arrowBuffer.byteLength),
+      );
+      if (tooLarge)
+        throw new Error(
+          `"${tooLarge.name}" is too large to store once imported (limit ${LOCAL_ARROW_LIMIT_MB}MB). Nothing was imported.`,
+        );
 
       let first: ImportedFileTable | null = null;
       for (const { name, tableId, result } of parsed) {

@@ -40,22 +40,35 @@ function cellText(cell: Cell | undefined): string {
   return iso.endsWith("T00:00:00.000Z") ? iso.slice(0, 10) : iso;
 }
 
+const isFilled = (cell: Cell | undefined) => cellText(cell) !== "";
+const filledCells = (row: Cell[]) => row.filter(isFilled);
+
+/**
+ * Whether the first row is a title above the headings. A heading row can hold
+ * a single name too, so the next row must itself read as headings: text only,
+ * with data below it.
+ */
+function startsWithTitle(rows: Cell[][]): boolean {
+  const [first, second] = rows;
+  if (!first || !second || rows.length < 3) return false;
+  const headings = filledCells(second);
+  return (
+    filledCells(first).length === 1 &&
+    headings.length > 1 &&
+    headings.every((cell) => typeof cell === "string")
+  );
+}
+
 /**
  * Drops what people put around a table: a title line above the headings, and
  * columns that are empty from top to bottom.
  */
 function tableRows(data: Cell[][]): string[][] {
-  const rows = data
-    .map((row) => row.map(cellText))
-    .filter((row) => row.some((cell) => cell !== ""));
-  const filled = (row: string[]) => row.filter((cell) => cell !== "").length;
-  const widest = rows.reduce((most, row) => Math.max(most, filled(row)), 0);
-  const start = widest > 2 ? rows.findIndex((row) => filled(row) > 1) : 0;
-  const table = rows.slice(start);
-
+  const rows = data.filter((row) => row.some(isFilled));
+  const table = startsWithTitle(rows) ? rows.slice(1) : rows;
   const width = table.reduce((most, row) => Math.max(most, row.length), 0);
   const kept = Array.from({ length: width }, (_, index) => index).filter(
-    (index) => table.some((row) => (row[index] ?? "") !== ""),
+    (index) => table.some((row) => isFilled(row[index])),
   );
-  return table.map((row) => kept.map((index) => row[index] ?? ""));
+  return table.map((row) => kept.map((index) => cellText(row[index])));
 }

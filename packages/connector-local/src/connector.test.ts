@@ -114,10 +114,7 @@ describe("LocalFileConnector", () => {
         new URL("./fixtures/workbook.xlsx", import.meta.url),
       );
       const tables = await connector.openTables(new File([bytes], "Q1.xlsx"));
-      expect(tables.map(({ name }) => name)).toEqual([
-        "Q1 - Orders",
-        "Q1 - Regions",
-      ]);
+      expect(tables.map(({ name }) => name)).toEqual(["Q1 - Orders", "Q1"]);
 
       const { csvToDataFrame } = await import("@dashframe/csv");
       await tables[0]!.parse("test-uuid" as TableId);
@@ -125,6 +122,13 @@ describe("LocalFileConnector", () => {
         ["Order", "Placed", "Amount", "Share", "Postcode", "Paid"],
         ["1", "2026-03-14", "1240.5", "0.07", "00123", "true"],
         ["2", "2026-03-15T09:30:00.000Z", "", "0.5", "94110", "false"],
+      ]);
+
+      // A heading row with one name is not a title.
+      await tables[1]!.parse("test-uuid" as TableId);
+      expect(vi.mocked(csvToDataFrame).mock.calls[1]![0]).toEqual([
+        ["Region", "", ""],
+        ["West", "100", "20"],
       ]);
     });
 
