@@ -10,7 +10,7 @@
  * - Edge cases (trailing newline, empty fields, empty rows)
  */
 import { describe, expect, it } from "vite-plus/test";
-import { parseCSV } from "./parser";
+import { detectDelimiter, parseCSV } from "./parser";
 
 describe("parseCSV", () => {
   it.each<[string, string, string[][]]>([
@@ -98,5 +98,25 @@ describe("parseCSV", () => {
     ],
   ])("%s", (_label, csv, expected) => {
     expect(parseCSV(csv)).toEqual(expected);
+  });
+});
+
+describe("detectDelimiter", () => {
+  it.each([
+    ["commas", "a,b\n1,2", ","],
+    ["semicolons around decimal commas", "a;b;c\n1,5;2,5;x\n3,5;4,5;y", ";"],
+    ["tabs", "a\tb\n1,2\t3", "\t"],
+    ["quoted text that holds another one", '"a;b;c",d\n"1;2;3",4', ","],
+    ["a named separator", "sep=;\na,x,y;b", ";"],
+    ["a single column", "name\nAda", ","],
+  ])("finds %s", (_label, text, delimiter) => {
+    expect(detectDelimiter(text)).toBe(delimiter);
+  });
+
+  it("drops the line that names the separator", () => {
+    expect(parseCSV("sep=;\r\na;b\r\n1;2", ";")).toEqual([
+      ["a", "b"],
+      ["1", "2"],
+    ]);
   });
 });
