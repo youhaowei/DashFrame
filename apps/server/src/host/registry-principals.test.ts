@@ -27,6 +27,16 @@ const cases = {
     },
     openToService: "Agents may count the marks a drafted chart would draw.",
   },
+  requestColumnReview: {
+    input: { tableId: id, fieldIds: [id], reason: "Totals by region" },
+    openToService: "Agents may ask a person to classify columns.",
+  },
+  profileDataFrame: { input: { dataFrameId: id } },
+  countTableColumns: {
+    input: { dataTableId: id },
+    openToService:
+      "Agents may read empty and distinct counts of cleared columns.",
+  },
   removeDataFrameEntry: { input: { id } },
   clearTableCachedData: { input: { tableId: id, expectedDataFrameId: id } },
   clearAllData: { input: {} },

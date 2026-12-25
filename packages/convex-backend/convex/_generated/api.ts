@@ -7,6 +7,7 @@ import {
 import type * as charts from "../charts";
 import type * as notes from "../notes";
 import type * as app from "../app";
+import type * as columnReviews from "../columnReviews";
 import type * as host from "../host";
 import type * as connectorSetup from "../connectorSetup";
 import type * as admission from "../admission";
@@ -19,6 +20,7 @@ const fullApi = anyApi as unknown as ApiFromModules<{
   app: typeof app;
   charts: typeof charts;
   notes: typeof notes;
+  columnReviews: typeof columnReviews;
   host: typeof host;
   connectorSetup: typeof connectorSetup;
   admission: typeof admission;

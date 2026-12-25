@@ -34,6 +34,8 @@ export {
   type ChartDensityInput,
 } from "./chart-density";
 
+export { profileColumns, type ColumnProfileInput } from "./column-profile";
+
 export {
   buildChartPresentation,
   canGroupDates,

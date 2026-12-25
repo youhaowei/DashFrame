@@ -28,6 +28,7 @@ export const CONVEX_QUERY_NAMES = [
   "getDashboard",
   "listDrafts",
   "getDraftLog",
+  "getDraft",
   "draftPublishReview",
   "previewDiff",
 ] as const;
@@ -35,6 +36,7 @@ export const CONVEX_MUTATION_NAMES = [
   "publishDraft",
   "discardDraft",
   "reviseDraft",
+  "amendDraft",
 ] as const;
 const queries = new Set<string>(CONVEX_QUERY_NAMES);
 const mutations = new Set<string>(CONVEX_MUTATION_NAMES);

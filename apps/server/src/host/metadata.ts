@@ -168,6 +168,13 @@ export interface HostMetadata {
   }>;
   getDataSource(id: string): Promise<DataSourceRow | null>;
   getDataTable(id: string): Promise<DataTableRow | null>;
+  /** Asks a person to classify columns; never changes what agents may read. */
+  requestColumnReview(
+    input: Omit<
+      FunctionArgs<typeof internal.host.requestColumnReview>,
+      "workspaceId"
+    >,
+  ): Promise<FunctionReturnType<typeof internal.host.requestColumnReview>>;
   /** One page of the remote resources a source's tables read, e.g. GA4 properties. */
   listDataTableResources(
     dataSourceId: string,

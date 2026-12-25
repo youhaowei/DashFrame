@@ -8,6 +8,7 @@ import {
   type DraftReview,
   type DraftSummary,
 } from "./draft-review";
+import { DraftFeedback } from "./DraftFeedback";
 
 const DATE_TIME = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium",
@@ -55,7 +56,7 @@ export interface DraftConfigPaneProps {
  * it can publish. Only facts that change the decision to publish are shown.
  */
 export function DraftConfigPane({ draft, review }: DraftConfigPaneProps) {
-  const status = review ? draftStatus(review) : null;
+  const status = review ? draftStatus(review, draft.openFeedbackCount) : null;
   const created = formatTime(draft.createdAt);
   const updated = formatTime(draft.updatedAt);
   const affected = review
@@ -67,6 +68,10 @@ export function DraftConfigPane({ draft, review }: DraftConfigPaneProps) {
       <WorkbenchPaneHeader title="Draft">{null}</WorkbenchPaneHeader>
       <OverlayScrollArea className="min-h-0 flex-1">
         <dl className="space-y-4 px-3.5 pb-4">
+          {draft.intent && (
+            <Setting label="What it's for">{draft.intent}</Setting>
+          )}
+
           {status && (
             <Setting label="Status">
               <span
@@ -108,6 +113,8 @@ export function DraftConfigPane({ draft, review }: DraftConfigPaneProps) {
             </Setting>
           )}
         </dl>
+        {/* Remount per draft so a half-written comment never moves to another. */}
+        <DraftFeedback key={draft.draftId} draftId={draft.draftId} />
       </OverlayScrollArea>
     </div>
   );

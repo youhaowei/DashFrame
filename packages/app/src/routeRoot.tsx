@@ -9,6 +9,7 @@ import {
 
 import { AppTopBar } from "@/components/AppTopBar";
 import { useRenderPerf } from "@/lib/perf";
+import { ColumnReviewDialog } from "@/components/column-reviews/ColumnReviewDialog";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Navigation } from "@/components/navigation";
 import { ConnectorSetup } from "@/components/providers/ConnectorSetup";
@@ -145,6 +146,7 @@ export function RouteRoot({
                   },
                 }}
               />
+              <ColumnReviewDialog />
               <ConfirmDialog />
             </VisualizationSetup>
           </TooltipProvider>

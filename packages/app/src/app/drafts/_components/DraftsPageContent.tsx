@@ -41,6 +41,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { ChangeInspector } from "./ChangeInspector";
+import { DraftConflicts, type ConflictChoice } from "./DraftConflicts";
 import { ChangeResult, hasResult } from "./ChangeResult";
 import { DiscardDraftDialog, type DraftSteps } from "./DiscardDraftDialog";
 import { useClosedDraftTabs } from "./closed-draft-tabs";
@@ -182,6 +183,7 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
   const publish = useMutation(api.app.publishDraft);
   const discard = useMutation(api.app.discardDraft);
   const revise = useMutation(api.app.reviseDraft);
+  const resolveConflicts = useMutation(api.app.resolveDraftConflicts);
   const [busy, setBusy] = useState<"publish" | "discard" | "revise" | null>(
     null,
   );
@@ -256,15 +258,20 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
     setRightOpen(true);
   };
 
-  const runRevision = async (op: RevisionOp): Promise<boolean> => {
+  /** Changes the draft as reviewed, and says so when the server refuses. */
+  const changeDraft = async (
+    change: (reviewed: {
+      draftId: string;
+      expectedLogSignature: string;
+    }) => Promise<unknown>,
+  ): Promise<boolean> => {
     if (!review) return false;
     setBusy("revise");
     setReviewError({ draftId: review.draftId, message: "" });
     try {
-      await revise({
+      await change({
         draftId: review.draftId,
         expectedLogSignature: review.logSignature,
-        ops: [op],
       });
       return true;
     } catch (error) {
@@ -277,6 +284,11 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
       setBusy(null);
     }
   };
+
+  const runRevision = (op: RevisionOp) =>
+    changeDraft((reviewed) => revise({ ...reviewed, ops: [op] }));
+  const applyChoices = (choices: ConflictChoice[]) =>
+    void changeDraft((reviewed) => resolveConflicts({ ...reviewed, choices }));
 
   /**
    * After a publish or discard: remember the draft as finished and open the
@@ -391,6 +403,17 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
       reviewError={shownReviewError}
       onRetry={() => globalThis.location.reload()}
       busy={busy !== null}
+      notice={
+        review.conflicts.length > 0 && (
+          <DraftConflicts
+            key={review.draftId}
+            review={review}
+            names={names}
+            busy={busy !== null}
+            onResolve={applyChoices}
+          />
+        )
+      }
       renderResult={(change) =>
         change.type === "node" && hasResult(change) ? (
           <ChangeResult

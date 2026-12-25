@@ -1,4 +1,8 @@
 import { useQuery_experimental as useQuery } from "convex/react";
+import {
+  useColumnReviewDialog,
+  useWaitingColumnReviews,
+} from "@/components/column-reviews/column-reviews";
 import { queryStatus } from "@/data/query-status";
 import { DashFrameLogo } from "@/components/DashFrameLogo";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -32,6 +36,7 @@ import {
   GridIcon,
   SearchIcon,
   SettingsIcon,
+  ShieldIcon,
 } from "@wystack/ui-react/icons";
 import { type ReactNode, useEffect } from "react";
 
@@ -169,6 +174,7 @@ function SidebarContent({
             </Link>
           );
         })}
+        <ColumnRequestsRow onOpen={onNavigate} />
       </nav>
 
       {shelfSlot ? (
@@ -207,6 +213,42 @@ function SidebarContent({
         {footerSlot}
       </div>
     </div>
+  );
+}
+
+/** Agents waiting for a person to allow columns; absent while none do. */
+function ColumnRequestsRow({ onOpen }: { onOpen?: () => void }) {
+  const reviews = useWaitingColumnReviews();
+  const review = useColumnReviewDialog((state) => state.review);
+  const count =
+    reviews?.reduce((total, { fields }) => total + fields.length, 0) ?? 0;
+  if (count === 0) return null;
+  return (
+    <Button
+      variant="ghost"
+      color="secondary"
+      label="Column requests"
+      onClick={() => {
+        // Close the mobile drawer first, so the dialog is not stacked on it.
+        onOpen?.();
+        review();
+      }}
+      className="group h-7 w-full justify-start gap-2.5 rounded-md px-2 text-[13px] font-normal text-neutral-fg-subtle hover:bg-neutral-bg/50 hover:text-neutral-fg dark:hover:bg-neutral-fg/[0.04]"
+    >
+      <ShieldIcon
+        aria-hidden
+        className="size-[15px] shrink-0 text-neutral-fg-subtle group-hover:text-neutral-fg"
+      />
+      <span className="truncate">Column requests</span>
+      <Badge
+        variant="soft"
+        color="secondary"
+        className="ml-auto h-4 min-w-4 justify-center px-1 text-[10px] tabular-nums"
+        aria-label={`${count} ${count === 1 ? "column" : "columns"} waiting for review`}
+      >
+        {count}
+      </Badge>
+    </Button>
   );
 }
 

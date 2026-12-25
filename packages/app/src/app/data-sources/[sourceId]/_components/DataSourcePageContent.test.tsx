@@ -23,14 +23,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 // ── Mock helpers ──────────────────────────────────────────────────────────────
 
@@ -39,6 +32,7 @@ const {
   mockUseDataTables,
   mockUseDataFrames,
   mockUseDataFrameData,
+  mockUseProfile,
   mockReloadPreview,
   mockCommitBatch,
   mockToastError,
@@ -57,6 +51,7 @@ const {
   mockUseDataTables: vi.fn(),
   mockUseDataFrames: vi.fn(),
   mockUseDataFrameData: vi.fn(),
+  mockUseProfile: vi.fn(() => ({}) as Record<string, unknown>),
   mockReloadPreview: vi.fn(),
   mockCommitBatch: vi.fn(),
   mockToastError: vi.fn(),
@@ -77,6 +72,7 @@ vi.mock("convex/react", async (importOriginal) => ({
     if (ref._path === "listDataTables") return mockUseDataTables();
     if (ref._path === "listDataFrames") return mockUseDataFrames();
     if (ref._path === "listDashboards") return { data: reports.current };
+    if (ref._path === "listWaiting") return { data: [] };
     throw new Error(`Unexpected query: ${ref._path}`);
   }),
   useMutation: nativeMutationMock((ref: { _path: string }) => {
@@ -86,6 +82,8 @@ vi.mock("convex/react", async (importOriginal) => ({
 }));
 
 vi.mock("@/data/host", () => ({
+  useHostQuery: (_operation: string, options: unknown) =>
+    mockUseProfile(options),
   useHostMutation: hostMutationMock((ref: { _path: string }) => {
     const mutations: Record<string, unknown> = {
       refreshDataTable: mockRefreshTable,
@@ -177,10 +175,6 @@ vi.mock("sonner", () => ({
   toast: { error: mockToastError, success: vi.fn() },
 }));
 
-vi.mock("@dashframe/engine", () => ({
-  extractColumnAliasComponents: vi.fn(() => null),
-}));
-
 // The app shell's chrome is not under test; render the page body directly.
 vi.mock("@/components/layouts/AppLayout", () => ({
   AppLayout: ({ children }: { children: React.ReactNode }) => (
@@ -262,13 +256,10 @@ import {
 import { PlatformProvider } from "@/lib/platform";
 import { useConfirmDialogStore } from "@/lib/stores";
 import { useShellStore } from "@/lib/stores/shell-store";
-import { extractColumnAliasComponents } from "@dashframe/engine";
 import type { DataSource, DataTable, Field, UUID } from "@dashframe/types";
 import { CONNECTOR_SIGN_IN_EXPIRED } from "@dashframe/types";
 import { useState } from "react";
-import DataSourcePageContent, {
-  buildAnalysisByFieldId,
-} from "./DataSourcePageContent";
+import DataSourcePageContent from "./DataSourcePageContent";
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -425,6 +416,7 @@ const inspector = () => screen.queryByRole("textbox", { name: "Display name" });
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockUseProfile.mockReturnValue({});
   useConfirmDialogStore.getState().close();
   useShellStore.setState({ workbenchPanes: {} });
   mockCommitBatch.mockResolvedValue({ results: [] });
@@ -636,6 +628,57 @@ describe("DataSourcePageContent — table actions", () => {
     );
   });
 
+  it("marks only undecided columns safe, after confirmation", async () => {
+    const user = userEvent.setup();
+    const secret = field("field-secret", "Margin", {
+      sensitivity: "sensitive",
+    });
+    mockUseDataFrameData.mockReturnValue(ORDERS_PREVIEW);
+    // An empty column: no values to check, and no type either.
+    const remarks = field("field-remarks", "Remarks", { type: "unknown" });
+    givenSource(FILE_SOURCE, [
+      { ...ORDERS, fields: [...ORDERS.fields, secret, remarks] },
+    ]);
+    render(<Page />);
+
+    await user.click(
+      screen.getByRole("button", { name: "More table actions" }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", { name: /columns safe/ }),
+    );
+    const dialog = screen.getByRole("alertdialog", {
+      name: "Mark 2 columns safe",
+    });
+    expect(dialog.textContent).toContain("left unclassified: Customer email.");
+    expect(dialog.textContent).toContain("left unclassified: Remarks.");
+    expect(dialog.textContent).not.toContain("Margin");
+    expect(mockCommitBatch).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Mark safe" }));
+
+    await waitFor(() => expect(mockCommitBatch).toHaveBeenCalledTimes(1));
+    const { commands } = mockCommitBatch.mock.calls[0]![0] as {
+      commands: {
+        args: {
+          fieldId: string;
+          updates: Partial<Field>;
+          onlyIfSensitivity?: string;
+        };
+      }[];
+    };
+    expect(
+      commands.map(({ args }) => [
+        args.fieldId,
+        args.updates.sensitivity,
+        args.onlyIfSensitivity,
+      ]),
+    ).toEqual([
+      ["field-region", "cleared", "unclassified"],
+      ["field-amount", "cleared", "unclassified"],
+    ]);
+  });
+
   it("deletes the open table only after confirmation", async () => {
     const user = userEvent.setup();
     givenSource(FILE_SOURCE, [ORDERS]);
@@ -696,6 +739,55 @@ describe("DataSourcePageContent — preview and column inspector", () => {
         .getByRole("button", { name: "Region" })
         .getAttribute("aria-pressed"),
     ).toBe("true");
+  });
+
+  it("shows the selected column's profile, and offers a retry when it fails", () => {
+    const refetch = vi.fn();
+    mockUseProfile.mockReturnValue({ isError: true, refetch });
+    const { unmount } = render(<Page />);
+    fireEvent.click(screen.getByRole("button", { name: "Amount" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(refetch).toHaveBeenCalledOnce();
+    unmount();
+
+    // A retry keeps the query's error state until it settles.
+    mockUseProfile.mockReturnValue({ isError: true, isFetching: true });
+    const retrying = render(<Page />);
+    fireEvent.click(screen.getByRole("button", { name: "Amount" }));
+    screen.getByText("Calculating…");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    retrying.unmount();
+
+    const amount = {
+      fieldId: "field-amount",
+      columnName: "amount",
+      dataType: "number",
+      semantic: "numerical",
+      cardinality: 41,
+      uniqueness: 0.5,
+      nullCount: 17,
+      sampleValues: [],
+      min: 7,
+      max: 30,
+    };
+    mockUseProfile.mockReturnValue({
+      data: {
+        columns: [
+          { ...amount, fieldId: "field-region", nullCount: 99 },
+          amount,
+        ],
+      },
+    });
+    render(<Page />);
+    fireEvent.click(screen.getByRole("button", { name: "Amount" }));
+    expect(mockUseProfile).toHaveBeenLastCalledWith({
+      args: { dataFrameId: FRAME_ID },
+      skip: false,
+      immutable: true,
+    });
+    screen.getByText("17");
+    screen.getByText("41");
+    screen.getByText("7 – 30");
   });
 
   it("marks the inspected column safe", async () => {
@@ -982,62 +1074,3 @@ describe("DataSourcePageContent — connected GA4 source with no tables", () => 
     await screen.findByRole("button", { name: "Marketing site" });
   });
 });
-
-// ── buildAnalysisByFieldId — repeat-join identity ────────────────────────────
-//
-// Two analysis columns for the same base field but different join instances
-// must occupy distinct map entries; j1 must never overwrite j0.
-
-describe("buildAnalysisByFieldId — repeat-join identity", () => {
-  const UUID_A = "dd05ef4b-1234-5678-abcd-ef1234567890";
-  const COL_J0 = `field_${UUID_A.replace(/-/g, "_")}`;
-  const COL_J1 = `${COL_J0}_j1`;
-
-  // Inline parser matching the real extractColumnAliasComponents behaviour.
-  const realParser = (alias: string) => {
-    const m = alias.match(/^(?:field|metric)_(.+)$/);
-    if (!m) return null;
-    const raw = m[1] ?? "";
-    const inst = raw.match(/^(.+)_j(\d+)$/);
-    const uuidRaw = inst ? (inst[1] ?? "") : raw;
-    const instanceIndex = inst ? parseInt(inst[2] ?? "0", 10) : 0;
-    const parts = uuidRaw.split("_");
-    const uuid =
-      parts.length === 5 ? parts.join("-") : uuidRaw.replace(/_/g, "-");
-    return { uuid, instanceIndex };
-  };
-
-  beforeEach(() => {
-    vi.mocked(extractColumnAliasComponents).mockImplementation(realParser);
-  });
-
-  afterEach(() => {
-    vi.mocked(extractColumnAliasComponents).mockReturnValue(null);
-  });
-
-  it("maps j1 column to <uuid>_j1 key — does NOT overwrite j0", () => {
-    const j0 = makeCol(COL_J0, 5);
-    const j1 = makeCol(COL_J1, 15);
-    const map = buildAnalysisByFieldId([j0, j1]);
-
-    expect(map.size).toBe(2);
-    expect(map.get(UUID_A)).toBe(j0);
-    expect(map.get(`${UUID_A}_j1`)).toBe(j1);
-  });
-});
-
-// Minimal categorical ColumnAnalysis fixture.
-function makeCol(
-  columnName: string,
-  cardinality: number,
-): import("@dashframe/types").ColumnAnalysis {
-  return {
-    columnName,
-    dataType: "string",
-    semantic: "categorical",
-    cardinality,
-    uniqueness: 0.5,
-    nullCount: 0,
-    sampleValues: [],
-  };
-}
