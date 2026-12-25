@@ -94,13 +94,6 @@ function requestDraftId(body: unknown): string | undefined {
   return typeof draftId === "string" ? draftId : undefined;
 }
 
-/** The connecting agent's own name for itself, as its `initialize` states it. */
-function clientName(body: unknown): string | undefined {
-  if (!isInitializeRequest(body)) return undefined;
-  const { title, name } = body.params.clientInfo;
-  return title || name || undefined;
-}
-
 /**
  * JSON-RPC batching left the MCP spec in 2025-06-18 and no current client emits
  * it, but the transport would still accept an array and answer it. That is the
