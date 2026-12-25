@@ -6,6 +6,10 @@
  * - @dashframe/engine-browser: Arrow encode helpers for local file ingest
  * - @dashframe/engine-server: NativeDuckDBEngine (server)
  *
+ * All queries run in native DuckDB on the host; there is no DuckDB-WASM path.
+ * There is no shared query planner either: a connector that can push work to
+ * its source (LIMIT, filters) does so inside the connector.
+ *
  * Re-exports @dashframe/types for convenience.
  */
 

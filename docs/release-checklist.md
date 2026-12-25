@@ -6,9 +6,10 @@ people cutting a release do the same things in the same order.
 
 ## 1. Decide the version
 
-- One number per release. `docs/versioning.md` explains the rules: the web app
-  bumps minor for features and patch for fixes; libraries follow semver with the
-  v0 exception.
+- One number per release. The web app bumps minor for features and patch for
+  fixes; a major is a product milestone, and its changeset summary starts with
+  `MAJOR:`. Libraries follow semver, except that below 1.0 a minor may break
+  the API; its changeset summary starts with `BREAKING:`.
 - Add a changeset for every package the release changes (`bun run changeset`).
   The `Version Packages` workflow turns pending changesets into a
   `chore(release): version packages` PR after each push to `main`; merging that PR is
