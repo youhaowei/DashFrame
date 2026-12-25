@@ -89,6 +89,7 @@ vi.mock("@/data/host", () => ({
       refreshDataTable: mockRefreshTable,
       listGa4Properties: mockListGa4Properties,
       listBigQueryTables: vi.fn(),
+      listRestTables: vi.fn(),
       listPostgresTables: mockListPostgresTables,
       listNotionDatabases: vi.fn(),
       prepareRemoteDataTable: mockPrepareRemoteDataTable,
