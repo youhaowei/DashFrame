@@ -126,7 +126,7 @@ export interface ChartProps {
  * ## Prerequisites
  *
  * 1. Wrap your app with VisualizationProvider
- * 2. Register renderers (e.g., createVgplotRenderer) before rendering charts
+ * 2. Wait for its renderer, or register one with registerRenderer()
  *
  * ## Usage
  *

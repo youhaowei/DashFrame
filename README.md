@@ -13,7 +13,7 @@ DashFrame is a local-first business intelligence tool focused on the data → ch
 - **WyStack** (`libs/wystack`) — shared identity and secret-vault support; **stdui** (`libs/stdui`) — the `@wystack/ui-*` design system (both git submodules)
 - **Bun** for package management and runtime, **Turborepo** for workspace orchestration
 - **Tailwind CSS v4**, **Vega-Lite** for declarative chart rendering
-- Connectors for CSV, Notion, Postgres, and REST sources
+- Connectors for CSV, Notion, Postgres, BigQuery, and REST sources
 
 ## Project Layout
 
@@ -33,6 +33,7 @@ packages/
   engine-browser/   # Browser Arrow helpers for local file ingest
   engine-server/    # Native DuckDB implementation
   server-core/      # Server runtime shared by apps/server and the Electron main
+  connector-bigquery/ # BigQuery connector
   connector-local/  # Local file (CSV/JSON) connector
   connector-notion/ # Notion API connector
   connector-postgres/ # Postgres connector
@@ -172,7 +173,7 @@ DashFrame supports importing data directly from Notion databases:
 - ✅ **Query engine** over DuckDB — native in the host process both surfaces query through
 - ✅ Route-based shell — `/data-sources`, `/dashboards`, `/drafts`
 - ✅ Data → Vega-Lite charts
-- ✅ Connectors for CSV/JSON, Notion, Postgres, and REST sources
+- ✅ Connectors for CSV/JSON, Notion, Postgres, BigQuery, and REST sources
 
 ## Roadmap
 

@@ -101,6 +101,8 @@ export function DataPickerContent({
   );
   const { mutateAsync: listPostgresTablesMutation } =
     useHostMutation("listPostgresTables");
+  const { mutateAsync: listBigQueryTablesMutation } =
+    useHostMutation("listBigQueryTables");
   const { mutateAsync: listGa4PropertiesMutation } =
     useHostMutation("listGa4Properties");
   // Local state
@@ -239,14 +241,21 @@ export function DataPickerContent({
       connector: RemoteApiConnector,
       credentials: Record<string, unknown>,
     ) => {
-      if (connector.id !== "notion" && connector.id !== "postgres") {
+      const listResources = {
+        bigquery: listBigQueryTablesMutation,
+        notion: listNotionDatabasesMutation,
+        postgres: listPostgresTablesMutation,
+      };
+      const connectorId = connector.id as keyof typeof listResources;
+      const list = listResources[connectorId];
+      if (!list) {
         throw new Error(`${connector.name} onboarding is not supported yet`);
       }
 
       setError(null);
       setRemoteResourceState(
         await connectRemoteSource({
-          connectorId: connector.id,
+          connectorId,
           connectorName: connector.name,
           credentials,
           addSource: async (input: CreateDataSourceInput) => {
@@ -260,13 +269,12 @@ export function DataPickerContent({
                 connectionString: input.connectionString,
               }),
             ];
-            // defaultSchema is non-credential connector config — follow with
-            // SetDataSourceConfig.extra in the same batch when present.
-            if (input.config?.defaultSchema !== undefined) {
+            // Settings that are not credentials follow in the same batch.
+            if (input.config) {
               commands.push(
                 cmd("SetDataSourceConfig", {
                   id,
-                  extra: { defaultSchema: input.config.defaultSchema },
+                  extra: input.config,
                 }),
               );
             }
@@ -285,14 +293,16 @@ export function DataPickerContent({
               commands: [cmd("DeleteNode", { id })],
             });
           },
-          listNotionDatabases: (id) =>
-            listNotionDatabasesMutation({ dataSourceId: id }),
-          listPostgresTables: (id) =>
-            listPostgresTablesMutation({ dataSourceId: id }),
+          listResources: (id) => list({ dataSourceId: id }),
         }),
       );
     },
-    [commitBatch, listNotionDatabasesMutation, listPostgresTablesMutation],
+    [
+      commitBatch,
+      listBigQueryTablesMutation,
+      listNotionDatabasesMutation,
+      listPostgresTablesMutation,
+    ],
   );
 
   const handleOAuthConnect = useCallback(
