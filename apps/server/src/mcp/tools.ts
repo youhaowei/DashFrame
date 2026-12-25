@@ -1695,7 +1695,9 @@ export function createMcpTools(
     try {
       await assertDraftOpen(app, context, remembered);
       return remembered;
-    } catch {
+    } catch (error) {
+      if (!(error instanceof Error) || error.message !== DRAFT_UNAVAILABLE)
+        throw error;
       // A person published or discarded it, so the next proposal starts anew.
       if (context.draftId === remembered) context.draftId = undefined;
       return undefined;

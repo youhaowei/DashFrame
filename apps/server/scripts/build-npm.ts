@@ -85,6 +85,7 @@ await stageConvexFunctions(path.join(output, "functions"));
 await cp(path.join(root, "apps/web/dist"), path.join(output, "web"), {
   recursive: true,
 });
+await cp(path.join(root, "LICENSE"), path.join(output, "LICENSE"));
 await cp(path.join(server, "npm/README.md"), path.join(output, "README.md"));
 await cp(
   path.join(server, "npm/dashframe.mjs"),
@@ -97,12 +98,14 @@ await writeFile(
 );
 
 const { version } = await readJson(path.join(root, "apps/web/package.json"));
+const { license } = await readJson(path.join(root, "package.json"));
 await writeFile(
   path.join(output, "package.json"),
   `${JSON.stringify(
     {
       name: "dashframe",
       version,
+      license,
       description:
         "Local-first business intelligence: import data, chart it, and work on it together with an AI. Runs on your own computer.",
       type: "module",

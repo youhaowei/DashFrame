@@ -2,19 +2,10 @@
 import path from "node:path";
 
 import { resolveDataDir } from "../data-dir";
-import { UsageError } from "./args";
+import { isServe, UsageError } from "./args";
 import { readEndpoint } from "./endpoint";
 import type { InstalledApp } from "./installed";
 import { BUILT_IN_HELP, processIo, runCommand, takeGlobalOptions } from "./run";
-
-/** `dashframe --port 4000` starts a server, as `dashframe serve` does. */
-function isServe([first = "help"]: readonly string[]): boolean {
-  return (
-    first === "serve" ||
-    (first.startsWith("--") &&
-      !/^--(help|version|url|input|text)\b/.test(first))
-  );
-}
 
 async function clientMain(args: string[]): Promise<number> {
   const { options, rest } = takeGlobalOptions(args);

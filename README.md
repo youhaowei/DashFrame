@@ -211,8 +211,7 @@ node apps/server/scripts/smoke-npm.mjs  # packs, installs and starts it
 ```
 
 What a user reads on npm is `apps/server/npm/README.md`. Publishing is manual:
-`npm publish` in `apps/server/dist/npm`. The package has no license file or
-`license` field yet. Raising `BACKEND_VERSION` after a release needs an upgrade
+`npm publish` in `apps/server/dist/npm`. Raising `BACKEND_VERSION` after a release needs an upgrade
 path first, because existing projects refuse to start on another version.
 
 ### Packages
