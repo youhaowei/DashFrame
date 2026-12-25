@@ -5,6 +5,7 @@ import {
   type DashboardControl,
   type DashboardItemOverrides,
   type DashboardItem as DashboardItemType,
+  type OutdatedNoteChart,
   cmd,
   restoreDashboardItemCommand,
   type UUID,
@@ -49,7 +50,7 @@ interface DashboardItemProps {
   /** Every item on the dashboard, so a note can name the charts it is about. */
   dashboardItems?: readonly DashboardItemType[];
   /** For a note: the charts that changed after it was written. */
-  outdatedChartIds?: readonly UUID[];
+  outdatedCharts?: readonly OutdatedNoteChart[];
   /** Opens the tile's chart for editing, as a tab in the report. */
   onEditChart?: (visualizationId: string) => void;
   /**
@@ -81,7 +82,7 @@ export function DashboardItem({
   effectiveOverrides,
   controls = [],
   dashboardItems = [],
-  outdatedChartIds = [],
+  outdatedCharts = [],
   onEditChart,
   canArrange = isEditable,
   onArrangeByKey,
@@ -100,22 +101,27 @@ export function DashboardItem({
   // The charts chosen in the open note editor; saved together with its text.
   const [aboutItemIds, setAboutItemIds] = useState(item.aboutItemIds);
 
+  // The changed charts as they were when the editor opened. One that changes
+  // while the person writes has not been read, so saving must not clear it.
+  const [reviewedCharts, setReviewedCharts] = useState(outdatedCharts);
+
   const startEditingNote = () => {
+    setReviewedCharts(outdatedCharts);
     setAboutItemIds(item.aboutItemIds);
     setIsEditingContent(true);
   };
 
-  const confirmOutdatedNote = () =>
+  const confirmOutdatedNote = (charts: readonly OutdatedNoteChart[]) =>
     confirmNote({
       dashboardId,
       noteId: item.id,
-      chartItemIds: [...outdatedChartIds],
+      charts: [...charts],
     });
 
   const handleConfirmNote = async () => {
     setIsConfirmingNote(true);
     try {
-      await confirmOutdatedNote();
+      await confirmOutdatedNote(outdatedCharts);
     } catch {
       toast.error("Couldn't update the note");
     } finally {
@@ -181,8 +187,8 @@ export function DashboardItem({
       });
       // Saving the text as it was is a decision that it still holds. New text
       // clears the mark by itself.
-      if (outdatedChartIds.length > 0 && content === item.content)
-        await confirmOutdatedNote();
+      if (reviewedCharts.length > 0 && content === item.content)
+        await confirmOutdatedNote(reviewedCharts);
     } catch {
       // Keep the editor open on failure so the user's text isn't lost.
       toast.error("Couldn't save the note");
@@ -345,10 +351,10 @@ export function DashboardItem({
                 }
               />
             </div>
-            {outdatedChartIds.length > 0 && !isEditingContent && (
+            {outdatedCharts.length > 0 && !isEditingContent && (
               <OutdatedNoteNotice
                 items={dashboardItems}
-                chartItemIds={outdatedChartIds}
+                charts={outdatedCharts}
                 onEdit={startEditingNote}
                 onConfirm={() => void handleConfirmNote()}
                 confirming={isConfirmingNote}
