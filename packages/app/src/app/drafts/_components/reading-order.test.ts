@@ -1,7 +1,7 @@
 import { fieldIdToColumnAlias } from "@dashframe/engine";
 import type { Insight } from "@dashframe/types";
 import { describe, expect, it } from "vite-plus/test";
-import { inReadingOrder } from "./reading-order";
+import { inReadingOrder, orderRows } from "./reading-order";
 
 const DAY = "11111111-1111-4111-8111-111111111111";
 const REGION = "22222222-2222-4222-8222-222222222222";
@@ -29,5 +29,26 @@ describe("inReadingOrder", () => {
     expect(inReadingOrder(sorted)).toBe(sorted);
     const limited = { ...INSIGHT, reporting: { limit: 10 } };
     expect(inReadingOrder(limited)).toBe(limited);
+  });
+});
+
+describe("orderRows", () => {
+  it("orders rows that share the first key, with empty groups last", () => {
+    expect(
+      orderRows(
+        [
+          { day: 2, region: "East" },
+          { day: 1, region: null },
+          { day: 1, region: "West" },
+          { day: 1, region: "East" },
+        ],
+        ["day", "region"],
+      ).map(({ day, region }) => [day, region]),
+    ).toEqual([
+      [1, "East"],
+      [1, "West"],
+      [1, null],
+      [2, "East"],
+    ]);
   });
 });

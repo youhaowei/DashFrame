@@ -21,3 +21,32 @@ export function inReadingOrder(insight: Insight): Insight {
     })),
   };
 }
+
+type Row = Record<string, unknown>;
+
+function compare(a: unknown, b: unknown): number {
+  const [left, right] = [a ?? null, b ?? null];
+  if (left === right) return 0;
+  // An empty group reads last, as the host returns it.
+  if (left === null) return 1;
+  if (right === null) return -1;
+  if (left < right) return -1;
+  return left > right ? 1 : 0;
+}
+
+/**
+ * Rows by every column in turn. The host sorts by the first key only, which
+ * leaves the regions of one day in any order.
+ */
+export function orderRows(
+  rows: readonly Row[],
+  columns: readonly string[],
+): Row[] {
+  return rows.toSorted((a, b) => {
+    for (const column of columns) {
+      const order = compare(a[column], b[column]);
+      if (order !== 0) return order;
+    }
+    return 0;
+  });
+}

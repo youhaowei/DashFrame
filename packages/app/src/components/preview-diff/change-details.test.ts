@@ -603,10 +603,10 @@ describe("getChangeDetails", () => {
 
     expect(rows).toEqual([
       ["Filters", expect.stringMatching(/…; Status is not refunded$/)],
+      ["Metrics", "“Sales”, sum of amount, only where Status equals paid"],
       ["Top groups", "Highest 5 of Region by Sales"],
       ["Period", "Region: last 7 complete days"],
       ["Selected fields", "Region"],
-      ["Metrics", "“Sales”, sum of amount, only where Status equals paid"],
     ]);
   });
 });

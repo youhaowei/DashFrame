@@ -10,7 +10,7 @@ import {
 import type { ColumnType, Insight } from "@dashframe/types";
 import { Button, Spinner, cn } from "@wystack/ui-react";
 import { useMemo, type ReactNode } from "react";
-import { inReadingOrder } from "./reading-order";
+import { inReadingOrder, orderRows } from "./reading-order";
 import {
   compareResults,
   comparisonSummary,
@@ -89,11 +89,18 @@ function useResult(definition: Insight | undefined) {
     () => (insight ? readColumns(insight, schema, columnDisplayNames) : []),
     [insight, schema, columnDisplayNames],
   );
+  const rows = useMemo(
+    () =>
+      insight && insight !== definition
+        ? orderRows(sampleRows, insight.sorts?.map(({ field }) => field) ?? [])
+        : sampleRows,
+    [insight, definition, sampleRows],
+  );
   // Total rows are left out of the sample but counted, so an insight with
   // totals is never taken as loaded whole.
   const data: ResultData = {
     columns,
-    rows: sampleRows,
+    rows,
     complete: totalCount === sampleRows.length,
   };
   return {

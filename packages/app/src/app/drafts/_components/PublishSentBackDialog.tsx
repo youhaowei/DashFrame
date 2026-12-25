@@ -31,7 +31,7 @@ export function PublishSentBackDialog({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
-  const { data: feedback } = queryStatus(
+  const { data: feedback, isError } = queryStatus(
     useQuery({
       query: api.app.listDraftFeedback,
       args: draftId === null ? "skip" : { draftId },
@@ -66,6 +66,11 @@ export function PublishSentBackDialog({
             ))}
           </ul>
         )}
+        {isError && (
+          <p role="alert" className="text-sm text-palette-danger">
+            Couldn&apos;t load your comments. They are still unanswered.
+          </p>
+        )}
         {moved && (
           <Alert color="warning" className="isolate">
             <AlertCircleIcon aria-hidden />
@@ -77,7 +82,11 @@ export function PublishSentBackDialog({
         )}
         <DialogFooter>
           <Button label="Keep reviewing" variant="outline" onClick={onCancel} />
-          <Button label="Publish anyway" disabled={moved} onClick={onConfirm} />
+          <Button
+            label="Publish anyway" // The comments are what this asks about, so they show first.
+            disabled={moved || (!feedback && !isError)}
+            onClick={onConfirm}
+          />
         </DialogFooter>
       </DialogContent>
     </Dialog>

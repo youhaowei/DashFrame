@@ -222,10 +222,15 @@ function ChangeLines({
       ? details.map(({ label, note }) => ({ label, text: note }))
       : node.intent.map(({ summary }) => ({ label: null, text: summary }));
   if (lines.length === 0) return null;
-  const more = lines.length - MAX_CARD_DETAILS;
+  // Every row that says what is left out shows, however many there are.
+  const shown = Math.max(
+    MAX_CARD_DETAILS,
+    details.filter(({ leavesRowsOut }) => leavesRowsOut).length,
+  );
+  const more = lines.length - shown;
   return (
     <span className="flex flex-col gap-0.5 text-xs text-neutral-fg-subtle">
-      {lines.slice(0, MAX_CARD_DETAILS).map(({ label, text }, index) => (
+      {lines.slice(0, shown).map(({ label, text }, index) => (
         <span key={index} className="[overflow-wrap:anywhere]">
           {label && `${label}: `}
           <span className={cn(label && "text-neutral-fg")}>{text}</span>

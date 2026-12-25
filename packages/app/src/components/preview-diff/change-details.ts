@@ -88,6 +88,8 @@ export type ChangeDetail = {
   note: string;
   /** Technical detail worth keeping but not leading with, e.g. a tile's place. */
   meta?: string;
+  /** The change decides which data is counted, so it must always be shown. */
+  leavesRowsOut?: boolean;
 };
 
 type DetailRow = Omit<ChangeDetail, "label" | "note"> & { note?: string };
@@ -627,20 +629,39 @@ export function getChangeDetails(
       ? newInsightDetails(node.proposedDefinition, names)
       : presentDetails(changeRows(node, names), names);
   if (node.kind !== "insight") return rows;
-  const limits = (row: ChangeDetail) => LEAVES_ROWS_OUT.has(row.key);
-  return [...rows.filter(limits), ...rows.filter((row) => !limits(row))];
+  const marked = rows.map((row) =>
+    leavesRowsOut(row) ? { ...row, leavesRowsOut: true } : row,
+  );
+  return marked.toSorted(
+    (a, b) =>
+      Number(b.leavesRowsOut ?? false) - Number(a.leavesRowsOut ?? false),
+  );
 }
 
-/**
- * What decides which rows an insight counts. A result can't show what it
- * leaves out, so these lead and are never folded into "2 more".
- */
 const LEAVES_ROWS_OUT = new Set([
   "filters",
   "reporting · dateRange",
   "reporting · topN",
   "reporting · limit",
 ]);
+
+function hasOwnFilters(metrics: unknown): boolean {
+  return [metrics]
+    .flat()
+    .some((metric) => isRecord(metric) && readableFilters(metric.filters));
+}
+
+/**
+ * Whether a row decides which data an insight counts, for the whole result or
+ * for one metric. A result can't show what it leaves out, so these lead and
+ * are never folded into "2 more".
+ */
+function leavesRowsOut({ key, before, after }: ChangeDetail): boolean {
+  if (LEAVES_ROWS_OUT.has(key) || key.endsWith(" · filters")) return true;
+  return key.startsWith("metric")
+    ? hasOwnFilters(before) || hasOwnFilters(after)
+    : false;
+}
 
 const NEW_INSIGHT_KEYS = [
   "filters",
