@@ -19,7 +19,6 @@ import {
   type CommandName,
   type CommandPayloads,
 } from "@dashframe/types";
-import type { ColumnReviewResult } from "@dashframe/convex-backend/column-reviews";
 import { isSecretRef } from "@wystack/secret-vault";
 import type { ApplicationOperations } from "../host/application";
 
@@ -1044,128 +1043,6 @@ function createDataTools(
   ];
 }
 
-const reviewColumnSchema = {
-  id: Type.String(),
-  name: Type.String(),
-};
-
-/** The one way an agent can get at an undecided column: a person decides. */
-function requestColumnReviewTool(
-  app: ApplicationOperations,
-  context: McpRequestContext,
-): McpTool {
-  const inputSchema = Type.Object(
-    {
-      tableId: Type.String({
-        format: "uuid",
-        description: "Data table that owns the columns.",
-      }),
-      fieldIds: Type.Array(Type.String({ minLength: 1 }), {
-        minItems: 1,
-        maxItems: 100,
-        description: "Field ids of the columns whose values you need.",
-      }),
-      reason: Type.String({
-        minLength: 1,
-        maxLength: 300,
-        description:
-          "What you need the values for, in one sentence. The person reads " +
-          "it while deciding, so write it in their language.",
-      }),
-    },
-    CLOSED_SCHEMA,
-  );
-  return {
-    name: "request_column_review",
-    title: "Ask a person to review columns",
-    description:
-      "Ask a person to decide whether agents may read columns that nobody has " +
-      "classified yet. Ask only for columns the task needs, all in one call. " +
-      "It changes no access and does not wait: the person answers in " +
-      "DashFrame by marking each column Safe or Sensitive. Tell them the " +
-      "request is waiting, go on with what does not need these columns, and " +
-      "read the table's column sensitivity later to see the answer. Columns " +
-      "already marked are returned in notRequested; do not ask again for a " +
-      "Sensitive one. Repeating a waiting request returns the same one.",
-    inputSchema,
-    outputSchema: Type.Object(
-      {
-        requestId: Type.Union([Type.String(), Type.Null()]),
-        tableId: Type.String({ format: "uuid" }),
-        status: Type.Union([
-          Type.Literal("pending"),
-          Type.Literal("nothing_to_review"),
-        ]),
-        columns: Type.Array(Type.Object(reviewColumnSchema, CLOSED_SCHEMA)),
-        notRequested: Type.Array(
-          Type.Object(
-            {
-              ...reviewColumnSchema,
-              sensitivity: Type.Union([
-                Type.Literal("cleared"),
-                Type.Literal("sensitive"),
-              ]),
-            },
-            CLOSED_SCHEMA,
-          ),
-        ),
-        reviewUrl: Type.Optional(
-          Type.String({
-            description: "Where the person answers. Give them this link.",
-          }),
-        ),
-      },
-      CLOSED_SCHEMA,
-    ),
-    annotations: {
-      readOnlyHint: false,
-      destructiveHint: false,
-      idempotentHint: true,
-      openWorldHint: false,
-    },
-    async execute(args) {
-      const checked = validateToolArgs(inputSchema, args);
-      if (!checked.ok) throw new Error(checked.error.message);
-      const { dataSourceId, ...review } = (await app.execute(
-        "requestColumnReview",
-        checked.value,
-        { principal: context.principal },
-      )) as ColumnReviewResult;
-      const pending = review.status === "pending";
-      const reviewUrl =
-        pending && context.appOrigin
-          ? `${context.appOrigin}/data-sources/${dataSourceId}?table=${review.tableId}`
-          : undefined;
-      const names = (columns: ReadonlyArray<{ name: string }>) =>
-        columns.map(({ name }) => name).join(", ");
-      const decided = (sensitivity: "cleared" | "sensitive", text: string) => {
-        const columns = review.notRequested.filter(
-          (column) => column.sensitivity === sensitivity,
-        );
-        return columns.length ? `${text}: ${names(columns)}.` : undefined;
-      };
-      return {
-        content: [
-          {
-            type: "text",
-            text: [
-              pending
-                ? `Waiting for a person to review: ${names(review.columns)}.`
-                : "Nothing to review.",
-              reviewUrl && `They can answer at ${reviewUrl}`,
-              decided("cleared", "Already readable"),
-              decided("sensitive", "Marked Sensitive, so not asked for"),
-            ]
-              .filter(Boolean)
-              .join(" "),
-          },
-        ],
-        structuredContent: { ...review, ...(reviewUrl ? { reviewUrl } : {}) },
-      };
-    },
-  };
-}
-
 /** One entry of the write tool's batch, as the agent supplies it. */
 interface DraftBatchCommandInput {
   type: string;
@@ -2015,7 +1892,6 @@ export function createMcpTools(
             })
           : reviseDraft(revision),
     }),
-    requestColumnReviewTool(app, context),
     toMcpTool(writeTool as AssistantTool, false, mode, app, context),
   ];
 }

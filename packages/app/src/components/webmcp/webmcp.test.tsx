@@ -32,6 +32,7 @@ const EXPECTED_TOOLS = [
   "list_data_sources",
   "describe_table",
   "query_data",
+  "request_column_review",
   "propose_insight",
   "propose_chart",
   "add_to_dashboard",
@@ -159,6 +160,7 @@ function fixture(options?: {
     },
     mutations: {
       stageDraft: options?.stageDraft ?? (async () => ({ draftId: "draft-1" })),
+      requestColumnReview: vi.fn(),
     },
     ui: {
       navigateToDraft:
@@ -191,10 +193,13 @@ describe("DashFrame WebMCP registry", () => {
     ).toEqual([]);
   });
 
-  it("can reach only the draft staging mutation", () => {
+  it("can reach only draft staging and column review requests", () => {
     const { dependencies } = fixture();
     expect(Object.keys(dependencies)).toEqual(["read", "mutations", "ui"]);
-    expect(Object.keys(dependencies.mutations)).toEqual(["stageDraft"]);
+    expect(Object.keys(dependencies.mutations)).toEqual([
+      "stageDraft",
+      "requestColumnReview",
+    ]);
     expect(() =>
       createWebMCPTools({
         ...dependencies,
@@ -203,7 +208,7 @@ describe("DashFrame WebMCP registry", () => {
           stageApply: vi.fn(),
         },
       } as WebMCPToolDependencies),
-    ).toThrow("only the draft staging mutation");
+    ).toThrow("may only stage drafts");
   });
 
   it("annotates read and imported-content tools honestly", () => {
@@ -227,6 +232,7 @@ describe("DashFrame WebMCP registry", () => {
       "list_data_sources",
       "describe_table",
       "query_data",
+      "request_column_review",
       "add_to_dashboard",
       "whats_on_screen",
     ]);

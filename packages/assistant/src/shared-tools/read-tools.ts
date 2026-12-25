@@ -1,4 +1,9 @@
-import { isFieldRestricted, type Field, type UUID } from "@dashframe/types";
+import {
+  getFieldSensitivity,
+  isFieldRestricted,
+  type Field,
+  type UUID,
+} from "@dashframe/types";
 import { applyFloor } from "../read/floor.js";
 import type { SharedTool, SharedToolPort } from "./contract.js";
 import {
@@ -15,11 +20,15 @@ const SENSITIVITY = {
 const WITHHELD_COLUMNS = {
   type: "array",
   description:
-    "Columns whose values are hidden because a person has not marked them Safe. Only a person can change that.",
+    "Columns whose values are hidden because a person has not marked them Safe. For an unclassified one you need, ask with request_column_review.",
   items: {
     type: "object",
-    properties: { id: { type: "string" }, name: { type: "string" } },
-    required: ["id", "name"],
+    properties: {
+      id: { type: "string" },
+      name: { type: "string" },
+      sensitivity: SENSITIVITY,
+    },
+    required: ["id", "name", "sensitivity"],
   },
 } as const;
 
@@ -51,7 +60,11 @@ function rowsByFieldName(
 function withheldColumns(fields: readonly Field[]) {
   return fields
     .filter((field) => isFieldRestricted(field))
-    .map(({ id, name }) => ({ id, name }));
+    .map((field) => ({
+      id: field.id,
+      name: field.name,
+      sensitivity: getFieldSensitivity(field),
+    }));
 }
 
 function parseTableSort(value: unknown, fields: readonly Field[]) {
@@ -66,7 +79,7 @@ function parseTableSort(value: unknown, fields: readonly Field[]) {
     // Row order would rank the values the floor hides.
     if (isFieldRestricted(field))
       throw new Error(
-        "sort contains a field that is not marked Safe. A person can mark it on the data source page.",
+        "sort contains a field that is not marked Safe. If it is unclassified, ask a person with request_column_review.",
       );
     if (item.direction !== "asc" && item.direction !== "desc")
       throw new Error("sort direction must be asc or desc.");
