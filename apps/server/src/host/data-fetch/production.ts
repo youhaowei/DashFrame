@@ -24,6 +24,7 @@ import {
 import { decodeInsight, type InsightRow } from "../insights";
 import {
   fetchSourceBinding,
+  isStoredFrameBinding,
   resolveSourceBinding,
   streamBigQueryBinding,
   streamGa4Binding,
@@ -329,7 +330,10 @@ export function productionMaterializerDependencies(): Pick<
       const effectiveSorts = runtimeSortsForCompile(insight, available);
       const sql = buildInsightSQL(base, joined, insight as never, {
         mode: "query",
-        effectiveLimit: insight.limit,
+        effectiveLimit:
+          insight.sampleRows === undefined
+            ? insight.limit
+            : Math.min(insight.sampleRows, insight.limit ?? Infinity),
         effectiveSorts,
         presentation: insight.presentation,
       });
@@ -377,23 +381,15 @@ async function resolveProductionSource(
     return replacement;
   }
   if (restOnly) throw new Error("SOURCE_NOT_REFRESHABLE");
-  const localFrameId = ["local", "convex"].includes(binding.connectorKind)
-    ? binding.table.dataFrameId
-    : undefined;
-  if (
-    localFrameId &&
-    (preferPublished ||
-      ctx.dataPlaneRuntime?.hasTable(frameTableName(localFrameId)))
-  ) {
-    // Frames are immutable per id, so a loaded or published generation already
-    // holds exactly these bytes. Prove this binding owns it without reading and
-    // re-encoding the file; the materializer imports from storage when needed.
+  if (isStoredFrameBinding(binding)) {
+    // The stored frame is the source. Prove this binding owns it without
+    // reading the file; the materializer imports from storage when needed.
     const frame = await verifyLocalBinding(ctx, binding);
     return {
       table: binding.table as never,
       fields: frame.fields,
       rowCount: frame.rowCount,
-      existingFrameId: localFrameId,
+      existingFrameId: frame.id,
       provenance: {
         connectorKind: binding.connectorKind,
         bindingVersion: binding.sourceBindingVersion,
@@ -449,10 +445,6 @@ async function resolveProductionSource(
     arrow: new Uint8Array(Buffer.from(result.arrowBuffer, "base64")),
     fields: result.fields,
     rowCount: result.rowCount,
-    ...(["local", "convex"].includes(binding.connectorKind) &&
-    binding.table.dataFrameId
-      ? { existingFrameId: binding.table.dataFrameId }
-      : {}),
     provenance: {
       connectorKind: result.provenance.connectorKind,
       bindingVersion: result.provenance.sourceBindingVersion,

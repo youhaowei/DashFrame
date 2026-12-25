@@ -1,4 +1,3 @@
-import { ConvexError } from "convex/values";
 import { validateMetric } from "./engine";
 import { Graph, graphKey, type Change } from "./graph";
 import type { Doc } from "./_generated/dataModel";
@@ -141,20 +140,9 @@ export function ga4Repair(lookup: Lookup) {
 
 // Publication and draft revision replay the original commands. Apply the
 // same repair to their final graph without rewriting the reviewed log.
-export async function guardDraftMeasures(
-  graph: Graph,
-  concurrent: Map<string, string[]>,
-) {
+export async function guardDraftMeasures(graph: Graph) {
   const repair = ga4Repair((table, id) => graph.find(table, id));
-  for (const { table, id, base, value } of await graph.changes()) {
-    // Previously normalized drafts may already have indistinguishable
-    // snapshots. Also check what the original commands actually overwrite.
-    const changed = concurrent.get(graphKey(table, id));
-    if (
-      changed?.length &&
-      editKeys(base, value).some((key) => changed.includes(key))
-    )
-      throw new ConvexError("Draft conflicts with canonical changes");
+  for (const { table, value } of await graph.changes()) {
     if (!value) continue;
     const patch = await repair(table, value);
     if (patch) graph.set(table, { ...value, ...patch });

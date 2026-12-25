@@ -332,6 +332,13 @@ export class Graph {
       [...this.current].map(([key, row]) => [key, row ? clean(row) : null]),
     );
   }
+  /** Put the working state back as it was at the snapshot, undoing later edits. */
+  restore(mark: Mark): void {
+    for (const key of this.current.keys()) {
+      const row = mark.has(key) ? mark.get(key) : this.baselineLoaded(key);
+      this.current.set(key, row ? clean(row) : null);
+    }
+  }
   /** Rows whose working value differs from the snapshot (or from baseline, if first loaded since). */
   changesSince(mark: Mark): Change[] {
     const out: Change[] = [];

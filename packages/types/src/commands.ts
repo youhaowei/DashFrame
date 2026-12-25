@@ -63,6 +63,8 @@ export interface CommandResult {
 export type ArtifactProvenance = {
   kind: "user" | "agent";
   id?: string;
+  /** What the agent calls itself. */
+  name?: string;
   runId?: string;
 };
 
@@ -140,6 +142,8 @@ export interface DashboardItemInput {
   view?: "chart" | "table";
   visualizationId?: UUID;
   content?: string;
+  /** Markdown items: the chart items the note is about. See `DashboardItem`. */
+  aboutItemIds?: UUID[];
   x: number;
   y: number;
   width: number;
@@ -258,7 +262,12 @@ export interface CommandPayloads {
   UpdateDashboardItem: {
     dashboardId: UUID;
     itemId: UUID;
-    updates: Partial<Omit<DashboardItemInput, "id" | "type" | "overrides">>;
+    updates: Partial<
+      Omit<DashboardItemInput, "id" | "type" | "overrides" | "aboutItemIds">
+    > & {
+      /** Null puts a note back to being about every chart. */
+      aboutItemIds?: UUID[] | null;
+    };
   };
   SetDashboardLayout: { dashboardId: UUID; items: DashboardItemInput[] };
   RemoveDashboardItem: { dashboardId: UUID; itemId: UUID };
@@ -389,6 +398,7 @@ export function restoreDashboardItemCommand(
         ? { visualizationId: item.visualizationId }
         : {}),
       ...(item.content !== undefined ? { content: item.content } : {}),
+      ...(item.aboutItemIds ? { aboutItemIds: item.aboutItemIds } : {}),
       x: item.x,
       y: item.y,
       width: item.width,

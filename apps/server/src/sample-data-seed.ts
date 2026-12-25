@@ -140,7 +140,7 @@ async function seedObservedTable(
       "ingestLocalDataFrame",
       {
         dataTableId: input.dataTableId,
-        arrowBase64: Buffer.from(input.arrowBuffer).toString("base64"),
+        arrow: input.arrowBuffer,
         ...(input.primaryKey ? { primaryKey: input.primaryKey } : {}),
         ...(table
           ? {

@@ -64,13 +64,17 @@ describe.runIf(live)("native host and local Convex integration", () => {
     args: unknown = {},
     bearer: string = token,
   ) => {
+    const { arrow, ...input } = args as { arrow?: Uint8Array<ArrayBuffer> };
+    const form = new FormData();
+    form.set("input", JSON.stringify(input));
+    if (arrow) form.set("arrow", new Blob([arrow]));
     const response = await fetch(`${server.url}/api/host/${name}`, {
       method: "POST",
       headers: {
-        "content-type": "application/json",
         authorization: `Bearer ${bearer}`,
+        ...(arrow ? {} : { "content-type": "application/json" }),
       },
-      body: JSON.stringify(args),
+      body: arrow ? form : JSON.stringify(args),
     });
     // An operation that answers nothing sends an empty body.
     const body = await response.text();
@@ -314,7 +318,7 @@ describe.runIf(live)("native host and local Convex integration", () => {
     );
     const importRequest = {
       dataTableId: tableId,
-      arrowBase64: Buffer.from(arrow).toString("base64"),
+      arrow,
       operationId: randomUUID(),
     };
     const [imported, retry] = (await Promise.all([
@@ -399,6 +403,7 @@ describe.runIf(live)("native host and local Convex integration", () => {
   it("withholds restricted columns from agents on every read, and follows a later mark", async () => {
     const peopleId = randomUUID(),
       insightId = randomUUID(),
+      filteredInsightId = randomUUID(),
       cityId = randomUUID(),
       payId = randomUUID();
     const field = (id: string, columnName: string, type: string) => ({
@@ -434,6 +439,16 @@ describe.runIf(live)("native host and local Convex integration", () => {
           selectedFields: [cityId],
           metrics: [savedMax] as never,
         }),
+        cmd("CreateInsight", {
+          id: filteredInsightId,
+          name: "Cities by hidden pay",
+          source: { sourceType: "dataTable", sourceId: peopleId },
+          selectedFields: [cityId],
+        }),
+        cmd("SetInsightFilter", {
+          id: filteredInsightId,
+          filters: [{ field: "pay", operator: "gt", value: 7301 }] as never,
+        }),
       ],
     });
     const arrow = await engine.queryArrow(
@@ -441,7 +456,7 @@ describe.runIf(live)("native host and local Convex integration", () => {
     );
     const imported = (await host("ingestLocalDataFrame", {
       dataTableId: peopleId,
-      arrowBase64: Buffer.from(arrow).toString("base64"),
+      arrow,
       operationId: randomUUID(),
     })) as { dataFrameId: string };
 
@@ -551,6 +566,14 @@ describe.runIf(live)("native host and local Convex integration", () => {
         expect(refused.content.code).toBe("FRAME_RESTRICTED");
         expect(refused.text).not.toMatch(/Oslo|Rome/);
       }
+      const sampled = await host("runInsight", {
+        insightId: filteredInsightId,
+        sampleRows: 1,
+        audience: "agent",
+      });
+      expect(sampled).toMatchObject({ status: "ready" });
+      expect(sampled).not.toHaveProperty("rowCount");
+      expect(sampled).not.toHaveProperty("totalRowCount");
       const { dataFrameId } = filtered.content;
       const described = await call("read_artifact", {
         kind: "dataFrame",
@@ -824,7 +847,7 @@ describe.runIf(live)("native host and local Convex integration", () => {
       const arrow = await engine.queryArrow("SELECT 42::double AS value");
       const imported = (await host("ingestLocalDataFrame", {
         dataTableId: deletedTableId,
-        arrowBase64: Buffer.from(arrow).toString("base64"),
+        arrow,
         operationId: randomUUID(),
       })) as { dataFrameId: string };
       await host("queryDataFrame", { dataFrameId: imported.dataFrameId });
