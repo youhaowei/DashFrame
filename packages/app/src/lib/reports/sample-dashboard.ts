@@ -87,7 +87,8 @@ export function planSampleDashboard(
         id: monthInsightId,
         name: "Revenue by month",
         source,
-        selectedFields: [orderDate],
+        // Both fields from the start, so the draft changes only the chart.
+        selectedFields: [orderDate, channel],
         metrics: [monthRevenue],
       }),
       cmd("CreateVisualization", {
@@ -166,10 +167,6 @@ export function planSampleDashboard(
       }),
     ],
     draft: [
-      cmd("SelectFields", {
-        id: monthInsightId,
-        fieldIds: [orderDate, channel],
-      }),
       cmd("SetChartEncoding", {
         id: monthChartId,
         encoding: { ...monthEncoding, color: fieldEncoding(channel) },
