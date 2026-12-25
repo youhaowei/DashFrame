@@ -41,6 +41,8 @@ import { tableFromIPC } from "apache-arrow";
 import { Hono } from "hono";
 import { createHash, timingSafeEqual } from "node:crypto";
 
+import { loadTableOnce } from "./load-table-once";
+
 export const ARROW_STREAM_CONTENT_TYPE = "application/vnd.apache.arrow.stream";
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -213,38 +215,20 @@ async function registerStoredFrameWithoutBatches(
   return "registered";
 }
 
-/** Loads in progress, per load scope and table name. They never reject. */
-const loadsInProgress = new WeakMap<object, Map<string, Promise<unknown>>>();
-
-/**
- * Load a frame unless the engine already holds it. A frame id always names the
- * same bytes, so a loaded table never goes stale. Charts on one dashboard ask
- * for the same frame at once: later callers wait for the first load, and load
- * the frame themselves only if it failed.
- */
+/** Load a frame unless the engine already holds it. */
 async function ensureFrameLoaded(
   options: ArrowDataPathOptions,
   id: UUID,
   name: string,
 ): Promise<FrameLoadOutcome> {
   const { engine } = options;
-  if (engine.hasTable(name)) return "registered";
-  const scope = options.loadScope ?? engine;
-  const loads = loadsInProgress.get(scope) ?? new Map();
-  loadsInProgress.set(scope, loads);
-  const pending = loads.get(name);
-  if (pending) {
-    await pending;
-    if (engine.hasTable(name)) return "registered";
-  }
-  const load = registerStoredFrame(options, id, name, true);
-  const settled = load
-    .catch(() => undefined)
-    .then(() => {
-      if (loads.get(name) === settled) loads.delete(name);
-    });
-  loads.set(name, settled);
-  return load;
+  const outcome = await loadTableOnce(
+    engine,
+    options.loadScope ?? engine,
+    name,
+    () => registerStoredFrame(options, id, name, true),
+  );
+  return outcome ?? "registered";
 }
 
 /**

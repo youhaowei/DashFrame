@@ -197,7 +197,7 @@ async function frameAccess(ctx: HostContext, frame: ReadyFrame) {
 }
 
 /**
- * The part of a ready or stale result an agent may see. The row count goes when
+ * The part of a ready or stale result an agent may see. The row counts go when
  * a restricted field chose the rows, and column names always stay.
  */
 function agentFrameMetadata<T extends ReadyFrame>(
@@ -208,10 +208,13 @@ function agentFrameMetadata<T extends ReadyFrame>(
     ...access.restrictedRows,
     ...[...access.restrictedColumns.values()].flat(),
   ];
-  const { rowCount, ...rest } = frame as T & { rowCount?: number };
+  const { rowCount, totalRowCount, ...rest } = frame as T & {
+    rowCount?: number;
+    totalRowCount?: number;
+  };
   return {
     ...rest,
-    ...(access.restrictedRows.length ? {} : { rowCount }),
+    ...(access.restrictedRows.length ? {} : { rowCount, totalRowCount }),
     schema: frame.schema.map((column) =>
       access.restrictedColumns.has(column.id) || access.restrictedRows.length
         ? { ...column, restricted: true as const }

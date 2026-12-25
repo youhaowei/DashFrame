@@ -1,4 +1,4 @@
-/** `dashframe import`: brings a CSV or JSON file in the way the app does. */
+/** `dashframe import`: brings a CSV, TSV, Excel or JSON file in the way the app does. */
 import { LocalFileConnector } from "@dashframe/connector-local";
 import {
   cmd,
@@ -86,7 +86,7 @@ async function ingest(
   const { rowCount } = (await request(connection, "ingestLocalDataFrame", {
     operationId: crypto.randomUUID(),
     dataTableId: tableId,
-    arrowBase64: Buffer.from(parsed.arrowBuffer).toString("base64"),
+    arrow: new Uint8Array(parsed.arrowBuffer),
     ...(parsed.primaryKey ? { primaryKey: parsed.primaryKey } : {}),
     ...(replacement ? { replacement } : {}),
   })) as { rowCount: number };
@@ -162,7 +162,9 @@ export async function importFile(
   const tableId = existing?.id ?? (crypto.randomUUID() as UUID);
   const parsed = await parseFile(options.file, tableId);
   const name =
-    options.name ?? existing?.name ?? fileName.replace(/\.(csv|json)$/i, "");
+    options.name ??
+    existing?.name ??
+    fileName.replace(/\.(csv|tsv|xlsx|json)$/i, "");
   const fields = existing
     ? mergeReplacementFields(parsed.fields, existing.fields)
     : parsed.fields;

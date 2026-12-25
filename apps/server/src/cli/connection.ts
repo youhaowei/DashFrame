@@ -24,7 +24,7 @@ export interface Connection {
   tools: CliTool[];
   call(name: string, input: Record<string, unknown>): Promise<ToolOutcome>;
   /** A host operation, for what reads the caller's disk. */
-  host(operation: string, input: unknown): Promise<unknown>;
+  host(operation: string, input: object): Promise<unknown>;
   close(): Promise<void>;
 }
 
@@ -39,6 +39,23 @@ function unreachable(url: string, cause: unknown): Error {
     `Could not reach DashFrame at ${url}. Start it with "dashframe serve", or set DASHFRAME_URL.`,
     { cause },
   );
+}
+
+/** Imported bytes travel beside the JSON, as `readOperationInput` expects. */
+function hostRequest(
+  input: object,
+  headers: Record<string, string>,
+): Pick<RequestInit, "body" | "headers"> {
+  if (!("arrow" in input) || !(input.arrow instanceof Uint8Array))
+    return {
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    };
+  const { arrow, ...rest } = input;
+  const body = new FormData();
+  body.set("input", JSON.stringify(rest));
+  body.set("arrow", new Blob([arrow as Uint8Array<ArrayBuffer>]));
+  return { headers, body };
 }
 
 export async function connect(
@@ -87,8 +104,7 @@ export async function connect(
     async host(operation, input) {
       const response = await fetchImpl(new URL(`/api/host/${operation}`, url), {
         method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify(input),
+        ...hostRequest(input, headers),
       });
       const body = (await response.json().catch(() => ({}))) as {
         error?: string;
