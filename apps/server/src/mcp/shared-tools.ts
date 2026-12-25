@@ -113,8 +113,9 @@ function resultText(result: Record<string, unknown>): string {
 export function unconfirmedProposal(error: unknown): unknown {
   return error instanceof HostBatchOutcomeUnknownError
     ? new Error(
-        "DashFrame could not confirm whether this proposal was saved. Check " +
-          "list_drafts and read_draft before proposing it again.",
+        "DashFrame could not confirm whether this proposal was saved. It may " +
+          "still arrive, so proposing it again can leave a duplicate. Check " +
+          "list_drafts and read_draft first.",
         { cause: error },
       )
     : error;
