@@ -1,4 +1,5 @@
 import { checkDraftedCharts, draftedChartIds } from "./chart-checks";
+import { draftOutdatedNotes, outdatedNoteLines } from "./outdated-notes";
 import {
   COMMAND_GUIDE,
   createReadTools,
@@ -406,6 +407,20 @@ const draftBatchOutputSchema = Type.Object(
   {
     draftId: Type.String({ format: "uuid" }),
     commandCount: Type.Integer({ minimum: 1 }),
+    outdatedNotes: Type.Optional(
+      Type.Array(
+        Type.Object(
+          {
+            dashboardId: Type.String(),
+            dashboardName: Type.String(),
+            noteId: Type.String(),
+            content: Type.String(),
+            chartNames: Type.Array(Type.String()),
+          },
+          CLOSED_SCHEMA,
+        ),
+      ),
+    ),
     charts: draftedChartsSchema,
   },
   CLOSED_SCHEMA,
@@ -1698,8 +1713,11 @@ function toMcpTool(
   };
 }
 
-/** The charts these commands touched, and what the agent must fix in them. */
-async function draftedChartReport(
+/**
+ * The charts these commands touched, the notes the draft leaves behind, and
+ * what the agent must fix in them.
+ */
+async function draftReport(
   app: ApplicationOperations,
   context: McpRequestContext,
   draftId: string,
@@ -1713,14 +1731,22 @@ async function draftedChartReport(
   const dense = charts.flatMap(({ code, message }) =>
     code && message ? [`${code}: ${message}`] : [],
   );
+  const outdatedNotes = await draftOutdatedNotes(app, {
+    principal: context.principal,
+    draftId,
+  });
   return {
     charts,
-    notes: dense.length
-      ? [
-          ...dense,
-          "The draft is saved. Fix these charts with SetChartEncoding or SetChartType on the same draft; do not create them again.",
-        ]
-      : [],
+    outdatedNotes,
+    notes: [
+      ...dense,
+      ...(dense.length
+        ? [
+            "The draft is saved. Fix these charts with SetChartEncoding or SetChartType on the same draft; do not create them again.",
+          ]
+        : []),
+      ...outdatedNoteLines(outdatedNotes),
+    ],
   };
 }
 
@@ -1778,10 +1804,13 @@ export function createMcpTools(
       },
       { principal: context.principal },
     )) as { draftId: string; commandCount: number; logSignature: string };
-    return {
-      ...result,
-      ...(await draftedChartReport(app, context, result.draftId, added)),
-    };
+    const { charts, notes } = await draftReport(
+      app,
+      context,
+      result.draftId,
+      added,
+    );
+    return { ...result, charts, notes };
   }
   const readTools = Object.values(
     createReadTools(createDelegatingReader(app, undefined)),
@@ -1881,7 +1910,7 @@ export function createMcpTools(
         mode === "stateful"
           ? await serializeStatefulAppend(performAppend)
           : await performAppend();
-      const { charts, notes } = await draftedChartReport(
+      const { charts, notes, outdatedNotes } = await draftReport(
         app,
         context,
         result.draftId,
@@ -1907,6 +1936,7 @@ export function createMcpTools(
           draftId: result.draftId,
           commandCount: commands.length,
           ...(charts.length ? { charts } : {}),
+          ...(outdatedNotes.length ? { outdatedNotes } : {}),
         },
       };
     },

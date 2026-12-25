@@ -139,8 +139,10 @@ async function requireSource(
     row = await graph.get("insights", str(next.sourceId, "sourceId"));
   }
 }
+/** Reads a row, and throws when it is missing. */
+type Reader = Pick<Graph, "get">;
 async function outputFields(
-  graph: Graph,
+  graph: Reader,
   source: ObjectValue,
   seen = new Set<string>(),
 ): Promise<ObjectValue[]> {
@@ -173,7 +175,7 @@ async function outputFields(
   ];
 }
 async function availableFields(
-  graph: Graph,
+  graph: Reader,
   def: ObjectValue,
   seen = new Set<string>(),
 ): Promise<ObjectValue[]> {
@@ -1272,12 +1274,19 @@ async function requireDeclaredOverride(
     throw new Error(
       "Only a chart item takes a sort, limit, or filter override.",
     );
-  const visualization = await graph.get("visualizations", item.visualizationId),
-    insight = await graph.get(
-      "insights",
-      str(visualization.insightId, "insightId"),
-    ),
-    def = definition(insight),
+  const visualization = await graph.get("visualizations", item.visualizationId);
+  await requireRunnableOverride(
+    graph,
+    await graph.get("insights", str(visualization.insightId, "insightId")),
+    patch,
+  );
+}
+async function requireRunnableOverride(
+  graph: Reader,
+  insight: ArtifactRow,
+  patch: ObjectValue,
+) {
+  const def = definition(insight),
     controls = def.runtimeControls ? record(def.runtimeControls) : {},
     name = `The Insight "${insight.name}"`;
   if (patch.kind === "limit") {
@@ -1308,6 +1317,23 @@ async function requireDeclaredOverride(
   if (patch.kind === "sorts")
     requireDeclaredSort(name, def, controls, fields, patch);
   else requireDeclaredFilter(name, def, controls, fields, record(patch.value));
+}
+/**
+ * Whether a tile runs an override it holds. One saved before the Insight
+ * dropped or changed the control is ignored, and the Insight's own setting
+ * runs instead.
+ */
+export async function tileOverrideRuns(
+  graph: Reader,
+  insight: ArtifactRow,
+  patch: ObjectValue,
+): Promise<boolean> {
+  try {
+    await requireRunnableOverride(graph, insight, patch);
+    return true;
+  } catch {
+    return false;
+  }
 }
 function requireDeclaredSort(
   name: string,
@@ -1509,6 +1535,7 @@ async function dashboardCommand(
       "visualizationId",
       "view",
       "content",
+      "aboutItemIds",
       "x",
       "y",
       "width",
@@ -1528,6 +1555,8 @@ async function dashboardCommand(
       id: old.id!,
       type: old.type!,
     };
+    // Null puts a note back to being about every chart on the dashboard.
+    if (items[i]!.aboutItemIds === null) delete items[i]!.aboutItemIds;
   }
   if (p === "patchDashboardItemOverrideCmd") {
     const item = items[itemAt()]!,

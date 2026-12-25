@@ -13,6 +13,7 @@ import type { PreviewDiff, PreviewDirectNode } from "@dashframe/types";
 import { OverlayScrollArea } from "@dashframe/ui";
 import { Badge, Button, cn, Alert, AlertDescription } from "@wystack/ui-react";
 import { AlertCircleIcon } from "@wystack/ui-react/icons";
+import { DraftOutdatedNotes } from "./DraftOutdatedNotes";
 import type { ReactNode } from "react";
 import {
   affectedArtifacts,
@@ -111,6 +112,7 @@ export function DraftChangeList({
         )}
 
         {notice}
+        <DraftOutdatedNotes diff={diff} />
 
         <ul aria-label="Changes" className="flex flex-col gap-1.5">
           {changes.map((change) => (

@@ -42,6 +42,7 @@ const storedDashboardItemSchema = z
     view: z.enum(["chart", "table"]).optional(),
     visualizationId: z.string().optional(),
     content: z.string().optional(),
+    aboutItemIds: z.array(z.string()).optional(),
     x: z.number(),
     y: z.number(),
     width: z.number(),

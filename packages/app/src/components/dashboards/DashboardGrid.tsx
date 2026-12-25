@@ -300,6 +300,15 @@ export function DashboardGrid({
               isEditable={isEditable}
               effectiveOverrides={effectiveOverridesMap.get(item.id)}
               controls={dashboard.controls ?? []}
+              dashboardItems={dashboard.items}
+              // An embed's readers cannot act on it, and see a finished report.
+              outdatedCharts={
+                embedded
+                  ? undefined
+                  : dashboard.outdatedNotes?.find(
+                      (note) => note.noteId === item.id,
+                    )?.charts
+              }
               onEditChart={onEditChart}
               canArrange={canArrange}
               onArrangeByKey={canArrange ? arrangeByKey : undefined}
