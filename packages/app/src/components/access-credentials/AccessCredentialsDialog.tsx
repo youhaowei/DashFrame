@@ -142,19 +142,8 @@ export function AccessCredentialsDialog({
                   />
                 </div>
                 <p className="text-neutral-fg-subtle">
-                  {connection.data.transport === "mcp"
-                    ? "MCP"
-                    : connection.data.transport}{" "}
-                  · Bearer authentication
+                  MCP · Bearer authentication
                 </p>
-                {connection.data.transport === "dashframe-http" && (
-                  <p className="mt-2 text-neutral-fg-subtle">
-                    WebSocket:{" "}
-                    <code>
-                      {connection.data.endpoint.replace(/^http/, "ws")}/ws
-                    </code>
-                  </p>
-                )}
               </div>
             </section>
           )}

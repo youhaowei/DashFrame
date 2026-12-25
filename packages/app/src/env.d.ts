@@ -15,3 +15,9 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+/** Both Vite hosts load a file's text through the `?raw` suffix. */
+declare module "*.csv?raw" {
+  const text: string;
+  export default text;
+}
