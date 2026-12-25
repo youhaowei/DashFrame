@@ -22,6 +22,7 @@ import path from "node:path";
 
 import {
   createDashframeServer,
+  mcpEndpoint,
   type DashframeServer,
   type DashframeServerOptions,
 } from "./app";
@@ -638,10 +639,15 @@ export async function main(
 
   startupDone();
   closeOnSignal(project, server, engine);
-  process.on("exit", recordEndpoint(dataDir, server.url, project.dir));
+  // A wildcard bind address is not one every system can connect to.
+  const port = Number(new URL(server.url).port || 80);
+  const { origin } = new URL(
+    mcpEndpoint(opts.hostname ?? "127.0.0.1", port, undefined),
+  );
+  process.on("exit", recordEndpoint(dataDir, origin, project.dir));
 
   if (installed) {
-    console.log(`\nDashFrame is running at ${server.url}`);
+    console.log(`\nDashFrame is running at ${origin}`);
     if (opts.port === undefined && server.port !== installed.port)
       console.log(
         `Another program is using port ${installed.port}, so this address will change next time. ` +
@@ -649,7 +655,7 @@ export async function main(
       );
     console.log(`Your data stays on this computer, in ${project.dir}`);
     console.log("Press Ctrl+C to stop.\n");
-    return server.url;
+    return origin;
   }
 
   console.log(`[dashframe] project: ${project.dir}`);
