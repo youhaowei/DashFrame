@@ -35,7 +35,12 @@ const answers = {
 };
 
 function showChart(
-  page: { schema: object[]; rows: object[]; withheld?: string },
+  page: {
+    schema: object[];
+    rows: object[];
+    withheld?: string;
+    totalCount?: number;
+  },
   overrides: Record<string, unknown> = {},
 ) {
   const calls: string[] = [];
@@ -126,6 +131,26 @@ it("never shows published data as a draft that changes the source", async () => 
   });
   expect(structuredContent).toMatchObject({ status: "unavailable" });
   expect(calls).not.toContain("fetchData");
+});
+
+it("counts a stacked bar as one mark, not one per row", async () => {
+  const run = (count: number) =>
+    showChart(
+      { schema: columns, rows: [row], totalCount: 120 },
+      {
+        measureFrameDensity: {
+          mark: "bar",
+          count,
+          limit: 100,
+          tooDense: count > 100,
+        },
+      },
+    ).run({ visualizationId: CHART });
+  expect((await run(60)).structuredContent).toMatchObject({ status: "ready" });
+  expect((await run(120)).structuredContent).toMatchObject({
+    status: "unavailable",
+    message: expect.stringContaining("120 bars"),
+  });
 });
 
 it("waits for a busy host, and sends only the columns the chart draws", async () => {

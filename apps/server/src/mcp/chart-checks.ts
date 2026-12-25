@@ -192,7 +192,7 @@ export function dashboardEncoding(
   return { ...encoding, color };
 }
 
-function axisInput(
+export function axisInput(
   encoding: VisualizationEncoding,
   axis: "x" | "y",
   presentationApplied: boolean,

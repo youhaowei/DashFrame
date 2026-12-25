@@ -6,6 +6,7 @@
  */
 import {
   buildChartPresentation,
+  type ChartDensity,
   fieldIdToColumnAlias,
   getMetricDisplayLabel,
   metricIdToColumnAlias,
@@ -21,8 +22,10 @@ import {
 } from "@dashframe/types";
 import type { ApplicationOperations } from "../host/application";
 
-import { dashboardEncoding, fetchInput } from "./chart-checks";
+import { axisInput, dashboardEncoding, fetchInput } from "./chart-checks";
 import type { McpTool } from "./tools";
+
+type AxisInput = ReturnType<typeof axisInput>;
 
 /** Rows sent with the tool result; the view pages through the rest. */
 const FIRST_ROWS = 100;
@@ -160,16 +163,27 @@ function resolveChannels(
   return { x, y, color, size };
 }
 
-function limitMessage(
-  chart: Visualization,
-  totalCount: number,
-): string | undefined {
-  const limit = CHART_MARK_LIMITS[chart.visualizationType]?.limit ?? Infinity;
-  const count = totalCount.toLocaleString("en-US");
-  if (totalCount > limit)
-    return `This chart would draw ${count} marks, too many to read. DashFrame draws at most ${limit.toLocaleString("en-US")} for this chart type.`;
+/** Why a chart has too much to draw here, counted as DashFrame counts it. */
+async function limitMessage(
+  app: ApplicationOperations,
+  { principal, signal }: ChartScope,
+  { visualizationType }: Visualization,
+  frame: { id: string; totalCount: number; x?: AxisInput; y?: AxisInput },
+): Promise<string | undefined> {
+  const { totalCount, x, y } = frame;
+  const limit = CHART_MARK_LIMITS[visualizationType]?.limit ?? Infinity;
+  // A stacked bar is one mark made of many rows, so rows alone don't decide.
+  if (totalCount > limit && x && y) {
+    const density = (await app.execute(
+      "measureFrameDensity",
+      { dataFrameId: frame.id, visualizationType, x, y, audience: "agent" },
+      { principal, signal },
+    )) as ChartDensity | undefined;
+    if (density?.tooDense)
+      return `This chart would draw ${density.count.toLocaleString("en-US")} ${density.mark}s, too many to read. DashFrame draws at most ${density.limit.toLocaleString("en-US")} for this chart type.`;
+  }
   if (totalCount > MAX_ROWS)
-    return `This chart has ${count} points, too many to load in a chat. Open it in DashFrame.`;
+    return `This chart has ${totalCount.toLocaleString("en-US")} points, too many to load in a chat. Open it in DashFrame.`;
   return undefined;
 }
 
@@ -259,7 +273,12 @@ export async function loadChart(
       !!resolveChannels(chart, encoding, insight, page.schema),
       page.withheld,
     );
-  const tooMany = limitMessage(chart, totalCount);
+  const tooMany = await limitMessage(app, scope, chart, {
+    id: frame.dataFrameId,
+    totalCount,
+    x: axisInput(encoding, "x", Boolean(presentation)),
+    y: axisInput(encoding, "y", Boolean(presentation)),
+  });
   if (tooMany) return unavailable(tooMany);
   const { seriesOrder, seriesColors } = encoding;
   const { x, y, color, size } = channels;
