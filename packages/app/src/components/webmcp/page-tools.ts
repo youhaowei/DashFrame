@@ -350,12 +350,22 @@ function setControls(
   if (!changes.length)
     throw new Error("values must name at least one control.");
   const before = new Map(Object.entries(live.transientControlValues));
-  const next = new Map(before);
-  for (const { id, reset, value } of changes) {
-    if (reset) next.delete(id);
-    else next.set(id, value);
-  }
-  live.setTransientControlValues(next);
+  const apply = (current: ReadonlyMap<string, ControlValue>) => {
+    const next = new Map(current);
+    for (const { id, reset, value } of changes) {
+      if (reset) next.delete(id);
+      else next.set(id, value);
+    }
+    return next;
+  };
+  live.setTransientControlValues(apply);
+  // The page publishes its values only after it renders; a second call may
+  // come sooner, and must build on this one.
+  const next = apply(before);
+  useWebMCPPageStore.getState().setDashboard({
+    ...live,
+    transientControlValues: Object.fromEntries(next),
+  });
   const ids = changes.map(({ id }) => id);
   dependencies.ui.announceControls(dashboard?.name ?? "Dashboard", () =>
     live.setTransientControlValues((current) =>

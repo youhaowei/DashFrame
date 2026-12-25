@@ -11,6 +11,7 @@ import {
   type VisualizationEncoding,
   type VisualizationType,
 } from "@dashframe/types";
+import { metricIdToColumnAlias } from "@dashframe/engine";
 import type { SharedTool, SharedToolPort } from "./contract.js";
 import {
   inputRecord,
@@ -196,7 +197,15 @@ const proposeInsightChange: SharedTool = {
       commands.push(cmd("RenameNode", { id, name }));
       changed.push("name");
     }
-    // Metrics go first: a selection or sort may rely on them.
+    // Each command is checked against the sort of that moment, so an old sort
+    // must not outlive the field it uses.
+    if (
+      input.sort !== undefined &&
+      insight.sorts?.length &&
+      (input.metrics !== undefined || input.selectedFieldIds !== undefined)
+    )
+      commands.push(cmd("SetInsightSort", { id, sorts: [] }));
+    // Metrics go before the filters and sort that may rely on them.
     if (input.metrics !== undefined) {
       next.metrics = nextMetrics(input.metrics, insight, fields);
       commands.push(cmd("SetInsightMetrics", { id, metrics: next.metrics }));
@@ -216,7 +225,15 @@ const proposeInsightChange: SharedTool = {
     }
     if (input.filters !== undefined) {
       const filters = nextFilters(input.filters, insight.filters ?? []);
-      assertInsightFields([], filters, [], executableFieldReferences(fields));
+      assertInsightFields(
+        [],
+        filters,
+        [],
+        new Set([
+          ...executableFieldReferences(fields),
+          ...(next.metrics ?? []).map(({ id }) => metricIdToColumnAlias(id)),
+        ]),
+      );
       commands.push(cmd("SetInsightFilter", { id, filters }));
       changed.push("filters");
     }
