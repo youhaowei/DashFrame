@@ -15,6 +15,7 @@ import { Badge, Button, cn, Alert, AlertDescription } from "@wystack/ui-react";
 import { AlertCircleIcon } from "@wystack/ui-react/icons";
 import { DraftOutdatedNotes } from "./DraftOutdatedNotes";
 import type { ReactNode } from "react";
+import { proposedLayout } from "./dashboard-layout";
 import {
   affectedArtifacts,
   describePath,
@@ -208,6 +209,13 @@ function ChangeLines({
   node: PreviewDirectNode;
   names?: ChangeNames;
 }) {
+  // The layout under a new dashboard shows what these steps would list.
+  if (
+    node.kind === "dashboard" &&
+    node.change === "create" &&
+    proposedLayout(node)
+  )
+    return null;
   const details = getChangeDetails(node, names);
   const lines =
     details.length > 0

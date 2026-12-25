@@ -52,11 +52,13 @@ import { artifactNames, useDraftArtifacts } from "./draft-artifacts";
 import { DraftChangeList } from "./DraftChangeList";
 import { DraftConfigPane } from "./DraftConfigPane";
 import { OpenChartButton } from "./OpenChartButton";
+import { PublishSentBackDialog } from "./PublishSentBackDialog";
 import {
   draftChangeSummary,
   draftChanges,
   draftLabels,
   mostRecentDraft,
+  publishedDashboard,
   sortDrafts,
   type DraftReview,
   type DraftSummary,
@@ -84,6 +86,29 @@ const DRAFTS_TRAIL = [{ label: "Drafts" }];
 /** The draft as the reviewer saw it when they asked to discard it. */
 interface DiscardSnapshot extends DraftSteps {
   draftId: string;
+}
+
+/** The draft as the reviewer saw it when they asked to publish it. */
+interface PublishSnapshot {
+  draftId: string;
+  logSignature: string;
+}
+
+/**
+ * Whether what the Publish dialog asked about no longer holds: the draft has
+ * other steps, or its author has answered.
+ */
+function publishMoved(
+  asked: PublishSnapshot | null,
+  review: DraftReview | undefined,
+  draft: DraftSummary,
+): boolean {
+  if (!asked) return false;
+  return (
+    review?.draftId !== asked.draftId ||
+    review.logSignature !== asked.logSignature ||
+    draft.openFeedbackCount === 0
+  );
 }
 
 /**
@@ -196,6 +221,12 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
   const lifecycleInFlight = useRef(false);
   // The draft the open Discard dialog asks about, as the reviewer saw it.
   const [discarding, setDiscarding] = useState<DiscardSnapshot | null>(null);
+  // The sent-back draft the open Publish dialog asks about, as reviewed.
+  const [confirmingPublish, setConfirmingPublish] =
+    useState<PublishSnapshot | null>(null);
+  // Set once this page is on its way to the published dashboard. Until it
+  // unmounts, pinning the next draft into the URL would take that back.
+  const leaving = useRef(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   // Selections and errors belong to the draft they were made on.
   const [selection, setSelection] = useState({ draftId: "", key: "" });
@@ -239,6 +270,7 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
   // so another draft updating in the background never takes its place.
   const resolvedDraftId = selectedDraft?.draftId ?? null;
   useEffect(() => {
+    if (leaving.current) return;
     if (resolvedDraftId && resolvedDraftId !== draftId)
       void navigate({
         to: "/drafts/$draftId",
@@ -295,11 +327,10 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
     void changeDraft((reviewed) => resolveConflicts({ ...reviewed, choices }));
 
   /**
-   * After a publish or discard: remember the draft as finished and open the
-   * most recent draft still waiting, by id. Resolves to that id, or null when
-   * none is left.
+   * After a publish or discard: remember the draft as finished and find the
+   * most recent draft still waiting, or null when none is left.
    */
-  const leaveFinishedDraft = async (id: string): Promise<string | null> => {
+  const finishDraft = async (id: string): Promise<string | null> => {
     const done = new Set(finished).add(id);
     setFinished(done);
     let remaining = drafts;
@@ -312,15 +343,55 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
     const next = mostRecentDraft(
       remaining.filter((draft) => !done.has(draft.draftId)),
     );
-    if (!next) return null;
-    void selectDraft(next.draftId);
-    return next.draftId;
+    return next?.draftId ?? null;
   };
 
-  const handlePublish = async () => {
+  /** Shows what was published; without a dashboard, the next draft does. */
+  const showPublished = async (id: string, dashboardId: string | null) => {
+    if (dashboardId) leaving.current = true;
+    const next = await finishDraft(id);
+    if (!dashboardId) {
+      toast.success("Draft published");
+      if (next) void selectDraft(next);
+      else void navigate({ to: "/", replace: true });
+      return;
+    }
+    toast.success(
+      "Draft published",
+      next
+        ? {
+            action: {
+              label: "Review next draft",
+              onClick: () =>
+                void navigate({
+                  to: "/drafts/$draftId",
+                  params: { draftId: next },
+                }),
+            },
+          }
+        : undefined,
+    );
+    void navigate({
+      to: "/dashboards/$dashboardId",
+      params: { dashboardId },
+      replace: true,
+    });
+  };
+
+  const handlePublish = () => {
+    if (!review || review.publishBlocked || lifecycleInFlight.current) return;
+    if (selectedDraft && selectedDraft.openFeedbackCount > 0) {
+      const { draftId: id, logSignature } = review;
+      setConfirmingPublish({ draftId: id, logSignature });
+    } else void publishReviewed();
+  };
+
+  const publishReviewed = async () => {
     if (!review || review.publishBlocked || lifecycleInFlight.current) return;
     lifecycleInFlight.current = true;
     const publishedId = review.draftId;
+    const dashboardId = publishedDashboard(changes);
+    setConfirmingPublish(null);
     setBusy("publish");
     setReviewError({ draftId: publishedId, message: "" });
     try {
@@ -329,9 +400,7 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
         expectedCommandCount: String(review.commandCount),
         expectedLogSignature: review.logSignature,
       });
-      toast.success("Draft published");
-      const next = await leaveFinishedDraft(publishedId);
-      if (!next) void navigate({ to: "/", replace: true });
+      await showPublished(publishedId, dashboardId);
     } catch (error) {
       const message = lifecycleMessage(error);
       setReviewError({ draftId: publishedId, message });
@@ -359,8 +428,9 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
     try {
       await discard(discardArgs(discarding));
       toast.success("Draft discarded");
-      const next = await leaveFinishedDraft(discardedId);
-      if (!next) void navigate({ to: "/drafts", replace: true });
+      const next = await finishDraft(discardedId);
+      if (next) void selectDraft(next);
+      else void navigate({ to: "/drafts", replace: true });
     } catch (error) {
       toast.error("Failed to discard draft", {
         description: lifecycleMessage(error),
@@ -511,7 +581,7 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
             label="Publish"
             loading={busy === "publish"}
             disabled={!review || review.publishBlocked || busy !== null}
-            onClick={() => void handlePublish()}
+            onClick={handlePublish}
           />
           <DropdownMenu>
             <DropdownMenuTrigger
@@ -560,6 +630,12 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
         </div>
       </Workbench>
       {discardDialog}
+      <PublishSentBackDialog
+        draftId={confirmingPublish?.draftId ?? null}
+        moved={publishMoved(confirmingPublish, review, selectedDraft)}
+        onCancel={() => setConfirmingPublish(null)}
+        onConfirm={() => void publishReviewed()}
+      />
       {historySheet}
     </AppLayout>
   );

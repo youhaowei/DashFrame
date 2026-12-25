@@ -10,6 +10,7 @@ import {
 import type { ColumnType, Insight } from "@dashframe/types";
 import { Button, Spinner, cn } from "@wystack/ui-react";
 import { useMemo, type ReactNode } from "react";
+import { inReadingOrder } from "./reading-order";
 import {
   compareResults,
   comparisonSummary,
@@ -73,7 +74,11 @@ function readColumns(
     });
 }
 
-function useResult(insight: Insight | undefined) {
+function useResult(definition: Insight | undefined) {
+  const insight = useMemo(
+    () => definition && inReadingOrder(definition),
+    [definition],
+  );
   const result = useInsightPagination({
     insight,
     showModelPreview: true,
