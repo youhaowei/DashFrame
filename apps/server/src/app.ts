@@ -501,6 +501,7 @@ export async function createDashframeServer(
     serverState.connection = {
       endpoint: mcpEndpoint(hostname, port, publicOrigin),
       authentication: requiredAuthentication(auth),
+      lastClient: null,
     };
     let stopping: Promise<void> | undefined;
     stop = () =>

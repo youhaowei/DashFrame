@@ -134,7 +134,9 @@ function Setup({ connection }: { connection: AccessConnectionInfo }) {
         <StepText>Then ask it for a first chart:</StepText>
         <CopyBlock text={FIRST_REQUEST} label="Copy request" />
       </div>
-      <ConnectionStatus lastClient={connection.lastClient} />
+      {connection.lastClient !== undefined && (
+        <ConnectionStatus lastClient={connection.lastClient} />
+      )}
     </div>
   );
 }
@@ -268,7 +270,7 @@ function AccessKeyStep({
 function ConnectionStatus({
   lastClient,
 }: {
-  lastClient: AccessConnectionInfo["lastClient"];
+  lastClient: NonNullable<AccessConnectionInfo["lastClient"]> | null;
 }) {
   const now = useNow();
   return (

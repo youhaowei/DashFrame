@@ -227,6 +227,7 @@ describe.runIf(live)("native host and local Convex integration", () => {
     expect(await host("getAccessConnectionInfo")).toEqual({
       endpoint,
       authentication: "Bearer",
+      lastClient: null,
     });
     const response = await fetch(endpoint, {
       method: "POST",

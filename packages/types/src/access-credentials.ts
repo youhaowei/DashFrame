@@ -21,8 +21,11 @@ export interface AccessConnectionInfo {
   endpoint: string;
   /** `none` only on a loopback host started without an access token. */
   authentication: "none" | "Bearer";
-  /** The latest client to connect since the host started, by its own name. */
-  lastClient?: { name: string; connectedAt: number };
+  /**
+   * The latest client to connect since the host started, by its own name; null
+   * while none has. Absent on a host that does not keep track (hosted).
+   */
+  lastClient?: { name: string; connectedAt: number } | null;
 }
 
 export interface AccessCapabilities {
