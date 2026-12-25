@@ -77,6 +77,8 @@ export async function ensureRegistered(
   // Every bound runtime can register: the engine interface is total.
   if (!runtime || !storage) throw new Error("TARGET_NOT_READY");
   if (!(await storage.exists(id))) throw new Error("FRAME_UNAVAILABLE");
+  // A frame id always names the same bytes, so a loaded table never goes stale.
+  if (runtime.hasTable(name)) return;
   await registerStoredFrame(storage, runtime, name, id);
 }
 
@@ -129,6 +131,26 @@ async function revokedDuringRegistration(
 }
 
 /**
+ * Cleanup can drop a loaded table just before the read. Load the frame again
+ * and retry once; any other failure surfaces unchanged.
+ */
+async function readReloadingEvicted<T>(
+  ctx: HostContext,
+  id: UUID,
+  name: string,
+  read: (table: string) => Promise<T>,
+): Promise<T> {
+  try {
+    return await read(name);
+  } catch (error) {
+    if (ctx.dataPlaneRuntime!.hasTable(name) || !(await frameIsOwned(ctx, id)))
+      throw error;
+    await ensureRegistered(ctx, id, name);
+    return read(name);
+  }
+}
+
+/**
  * Loads a frame and reads it, but only for as long as the project owns it.
  * Loading and reading both cross asynchronous boundaries where the frame can
  * be revoked, so ownership is checked after each, and a revoked frame leaves
@@ -150,7 +172,7 @@ export async function readOwnedFrame<T>(
     await ctx.dataPlaneRuntime?.unregisterTable(name);
     return undefined;
   }
-  const value = await read(name);
+  const value = await readReloadingEvicted(ctx, id, name, read);
   // Never return what was read unless the project still owns the frame.
   if (!(await frameIsOwned(ctx, id))) {
     await ctx.dataPlaneRuntime?.unregisterTable(name);
