@@ -239,8 +239,10 @@ describe("query", () => {
   });
 
   it.each([[{ "a.b": 1, a: { b: 2 } }], [{ a: { b: 2 }, "a.b": 1 }]])(
-    "refuses two values for one column: %j",
+    "lists but refuses two values for one column: %j",
     async (record) => {
+      const { connector } = source({ [ENDPOINT]: { json: [record] } });
+      expect((await connector.connect())[0]?.description).toBe("a.b");
       await expect(read({ [ENDPOINT]: { json: [record] } })).rejects.toThrow(
         "REST_COLUMN_CLASH",
       );
