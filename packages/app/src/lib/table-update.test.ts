@@ -184,6 +184,10 @@ describe("chartsUsingColumns", () => {
       insight("joined", { ...joined, selectedFields: ["id-channel_j1"] }),
       insight("fine"),
       insight("joined fine", joined),
+      insight("filters its own table's column", {
+        ...joined,
+        filters: [{ field: "channel", ...online }],
+      }),
       insight("other table", {
         source: { sourceType: "dataTable", sourceId: "stores" },
         filters: [{ field: "channel", ...online }],
@@ -199,7 +203,10 @@ describe("chartsUsingColumns", () => {
     }));
 
     expect(
-      chartsUsingColumns(table, [field("channel")], insights, charts),
+      chartsUsingColumns(table, [field("channel")], insights, charts, [
+        table,
+        { ...table, id: "stores", name: "stores" },
+      ]),
     ).toEqual([
       "on built",
       "built",

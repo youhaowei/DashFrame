@@ -602,8 +602,10 @@ const NAMED_FETCH_FAILURES: Record<
 function definitionFailure(
   error: unknown,
 ): { code: string; message: string } | undefined {
-  const cause =
-    error instanceof PublishedSourceMaterializationError ? error.cause : error;
+  // Every insight this one is built on wraps the failure once more.
+  let cause = error;
+  while (cause instanceof PublishedSourceMaterializationError)
+    cause = cause.cause;
   if (cause instanceof InvalidInsightReferenceError)
     return { code: "FETCH_INVALID_REFERENCE", message: cause.detail() };
   if (cause instanceof MissingColumnError)

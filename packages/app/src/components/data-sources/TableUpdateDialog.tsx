@@ -153,9 +153,20 @@ function AffectedCharts({
     query: api.app.listVisualizations,
     args: {},
   });
-  if (insights.status !== "success" || charts.status !== "success")
+  const tables = useArtifactList({ query: api.app.listDataTables, args: {} });
+  if (
+    insights.status !== "success" ||
+    charts.status !== "success" ||
+    tables.status !== "success"
+  )
     return `Charts that use ${missing.length === 1 ? "it" : "them"} will stop working.`;
-  const names = chartsUsingColumns(table, missing, insights.data, charts.data);
+  const names = chartsUsingColumns(
+    table,
+    missing,
+    insights.data,
+    charts.data,
+    tables.data,
+  );
   if (names.length === 0)
     return `No charts use ${missing.length === 1 ? "it" : "them"}.`;
   const more = names.length - SHOWN_CHARTS;

@@ -149,12 +149,27 @@ function usesColumns(
   insight: Insight,
   table: DataTable,
   columns: readonly Field[],
+  tables: readonly DataTable[],
 ): boolean {
   const joins = insight.joins ?? [];
   const isBase = insight.source.sourceId === table.id;
   if (!isBase && !joins.some((join) => join.rightTableId === table.id))
     return false;
   const names = new Set(columns.map(fieldColumnName));
+  // A filter's bare name reads the first table that has such a column.
+  const order = [
+    insight.source.sourceId,
+    ...joins.map(({ rightTableId }) => rightTableId),
+  ];
+  const earlier = order.slice(0, order.indexOf(table.id));
+  const readsEarlierTable = (name: string) =>
+    tables.some(
+      ({ id, fields }) =>
+        earlier.includes(id) &&
+        fields.some((field) => fieldColumnName(field) === name),
+    );
+  const filtersOn = ({ field }: { field: string }) =>
+    isColumn(field) && !readsEarlierTable(field);
   // A joined table's fields carry a suffix after the id: `<id>_j1`.
   const isColumn = (reference: string) =>
     names.has(reference) ||
@@ -172,9 +187,9 @@ function usesColumns(
         (sourceTable === table.id &&
           columnName !== undefined &&
           isColumn(columnName)) ||
-        filters?.some(({ field }) => isColumn(field)),
+        filters?.some(filtersOn),
     ) ||
-    (insight.filters ?? []).some(({ field }) => isColumn(field)) ||
+    (insight.filters ?? []).some(filtersOn) ||
     joins.some(
       ({ rightTableId, leftKey, rightKey }) =>
         (rightTableId === table.id && names.has(rightKey)) ||
@@ -189,10 +204,11 @@ export function chartsUsingColumns(
   columns: readonly Field[],
   insights: readonly Insight[],
   charts: readonly Visualization[],
+  tables: readonly DataTable[],
 ): string[] {
   const broken = new Set(
     insights
-      .filter((insight) => usesColumns(insight, table, columns))
+      .filter((insight) => usesColumns(insight, table, columns, tables))
       .map(({ id }) => id),
   );
   // An insight built on a broken one has nothing to read either.

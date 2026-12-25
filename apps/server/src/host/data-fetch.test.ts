@@ -985,8 +985,13 @@ describe("runInsight", () => {
     expect(await failWith(new Error("connection lost"))).toHaveProperty(
       "lastSuccessful",
     );
+    const wrapped = (error: Error) =>
+      new PublishedSourceMaterializationError(error, []);
+    // As thrown by an insight two levels below this one.
     const result = await failWith(
-      new MissingColumnError("filter", ["Channel", countryFieldId]),
+      wrapped(
+        wrapped(new MissingColumnError("filter", ["Channel", countryFieldId])),
+      ),
     );
     expect(result).toMatchObject({
       status: "failed",
