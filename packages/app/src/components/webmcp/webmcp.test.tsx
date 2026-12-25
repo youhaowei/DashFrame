@@ -624,14 +624,13 @@ describe("DashFrame WebMCP registry", () => {
       selectedFieldIds: ["field-status"],
     };
 
-    for (const field of ["field-status", "Status"]) {
-      await expect(
-        proposeInsight.execute({
-          ...base,
-          filters: [{ field, operator: "eq", value: "open" }],
-        }),
-      ).rejects.toThrow("filters contains a field outside this source");
-    }
+    // The display name; a query knows only the source column.
+    await expect(
+      proposeInsight.execute({
+        ...base,
+        filters: [{ field: "Status", operator: "eq", value: "open" }],
+      }),
+    ).rejects.toThrow("filters contains a field outside this source");
     await expect(
       proposeInsight.execute({
         ...base,

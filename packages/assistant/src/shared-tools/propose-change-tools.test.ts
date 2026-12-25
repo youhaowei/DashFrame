@@ -201,8 +201,22 @@ describe("propose_insight_change", () => {
       },
     ];
     const { run, staged } = setup();
-    await run("propose_insight_change", { insightId: "insight-1", filters });
-    expect(staged()[0]!.args).toMatchObject({ filters });
+    await run("propose_insight_change", {
+      insightId: "insight-1",
+      // By id, as an agent reads it, or by the alias the query uses.
+      filters: [
+        { field: TOTAL, operator: "gt", value: 10 },
+        { field: REGION, operator: "eq", value: "US" },
+        ...filters,
+      ],
+    });
+    expect(staged()[0]!.args).toMatchObject({
+      filters: [
+        ...filters,
+        { id: "f1", field: "region", operator: "eq", value: "US" },
+        ...filters,
+      ],
+    });
     await expect(
       run("propose_insight_change", {
         insightId: "insight-1",
