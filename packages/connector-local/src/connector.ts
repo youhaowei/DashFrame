@@ -31,6 +31,7 @@ import {
   type UUID,
   type ValidationResult,
 } from "@dashframe/engine";
+import { sampleArrowColumns } from "@dashframe/engine-browser";
 import { jsonToDataFrame, type JSONData } from "@dashframe/json";
 import { readWorkbook } from "./excel";
 
@@ -120,6 +121,19 @@ export class LocalFileConnector extends FileSourceConnector {
   }
 
   override async openTables(file: File): Promise<FileTable[]> {
+    return (await this.readTables(file)).map((table) => ({
+      ...table,
+      parse: async (tableId) => {
+        const result = await table.parse(tableId);
+        return {
+          ...result,
+          columnValues: sampleArrowColumns(result.arrowBuffer),
+        };
+      },
+    }));
+  }
+
+  private async readTables(file: File): Promise<FileTable[]> {
     // Validate file size
     if (this.maxSizeMB && file.size > this.maxSizeMB * 1024 * 1024) {
       throw new Error(`File size exceeds ${this.maxSizeMB}MB limit.`);

@@ -11,6 +11,7 @@ import {
   type ReportTarget,
 } from "@/components/dashboards/ReportPickerDialog";
 import { RefreshTableButton } from "@/components/data-sources/RefreshTableButton";
+import { UpdateFileTableButton } from "@/components/data-sources/UpdateFileTableButton";
 import { AppLayout } from "@/components/layouts/AppLayout";
 import {
   APP_SECTIONS,
@@ -471,6 +472,7 @@ export default function DataSourcePageContent({
               table={selectedTable}
               importAction={importButton("outline")}
               canRefresh={isRemoteSource}
+              fromFile={isFileSource}
               // Only a Google Analytics refresh reports an expired sign-in.
               onSignInExpired={() => setIsSignInOpen(true)}
               isStartingReport={isStartingReport}
@@ -866,6 +868,7 @@ function TableActions({
   table,
   importAction,
   canRefresh,
+  fromFile,
   onSignInExpired,
   isStartingReport,
   onStartReport,
@@ -876,6 +879,8 @@ function TableActions({
   table: DataTable;
   importAction: React.ReactNode;
   canRefresh: boolean;
+  /** A table from a file takes a newer file. */
+  fromFile: boolean;
   onSignInExpired?: () => void;
   isStartingReport: boolean;
   onStartReport: () => void;
@@ -888,6 +893,7 @@ function TableActions({
   return (
     <>
       {importAction}
+      {fromFile && <UpdateFileTableButton key={table.id} table={table} />}
       {canRefresh && (
         <RefreshTableButton
           key={table.id}

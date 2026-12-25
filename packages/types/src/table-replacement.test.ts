@@ -40,6 +40,25 @@ describe("table replacement metadata", () => {
     ).toMatchObject([{ id: "new-revenue" }, { id: "duplicate" }]);
   });
 
+  it("resets a Safe mark on new data unless the person kept it", () => {
+    const cleared = (id: string, columnName: string): Field => ({
+      ...field(id, columnName),
+      sensitivity: "cleared",
+      sensitivitySource: "user",
+    });
+
+    expect(
+      mergeReplacementFields(
+        [field("new-a", "amount"), field("new-b", "notes")],
+        [cleared("amount", "amount"), cleared("notes", "notes")],
+        new Set(["amount"]),
+      ),
+    ).toMatchObject([
+      { id: "amount", sensitivity: "cleared", sensitivitySource: "user" },
+      { id: "notes", sensitivity: "unclassified" },
+    ]);
+  });
+
   it("retains count and metrics backed by columns that still exist", () => {
     const metrics: Metric[] = [
       { id: "count", tableId: "table", name: "Count", aggregation: "count" },
@@ -124,6 +143,7 @@ describe("table replacement metadata", () => {
       },
       { ...field("note", "note", "string"), ...reset },
       field("phone", "phone", "string"),
+      field("late", "late", "string"),
     ];
     const replacement = [
       // Matched by id: the stored marker is carried over.
@@ -140,6 +160,11 @@ describe("table replacement metadata", () => {
       { ...field("note", "note", "string"), ...marker },
       // The snapshot said sensitive; the stored field was never classified.
       { ...field("phone", "phone", "string"), ...marker },
+      // Kept Safe in the snapshot; the user withdrew that meanwhile.
+      {
+        ...field("late", "late", "string"),
+        sensitivity: "cleared" as const,
+      },
       // No stored counterpart: untouched.
       field("added", "added", "number"),
     ];
@@ -160,7 +185,13 @@ describe("table replacement metadata", () => {
         sensitivityReason: undefined,
         sensitivitySource: undefined,
       },
-      replacement[5],
+      {
+        ...replacement[5],
+        sensitivity: undefined,
+        sensitivityReason: undefined,
+        sensitivitySource: undefined,
+      },
+      replacement[6],
     ]);
     expect(reconcileReplacementSensitivity(replacement, [])).toEqual(
       replacement,

@@ -3,28 +3,15 @@ import {
   importErrorMessage,
   useFileTableImport,
 } from "@/components/data-sources/useFileTableImport";
-import {
-  getConnectorById,
-  useRegistryVersion,
-} from "@/lib/connectors/registry";
+import { localFilesConnector } from "@/lib/connectors/local-files";
+import { useRegistryVersion } from "@/lib/connectors/registry";
 import { matchesFileAccept } from "@/lib/file-accept";
 import { createSampleDashboard } from "@/lib/reports/sample-dashboard";
-import type { FileSourceConnector } from "@dashframe/engine";
 import { LOCAL_FILE_ACCEPT } from "@dashframe/types";
 import { useNavigate } from "@tanstack/react-router";
 import { Button, cn } from "@wystack/ui-react";
 import { AlertCircleIcon, ArrowRightIcon } from "@wystack/ui-react/icons";
 import { type DragEvent, useEffect, useRef, useState } from "react";
-
-/** The one file-backed connector; its catalog entry says what it accepts. */
-const LOCAL_FILES_CONNECTOR_ID = "local";
-
-function localFilesConnector(): FileSourceConnector | undefined {
-  const connector = getConnectorById(LOCAL_FILES_CONNECTOR_ID);
-  return connector?.sourceType === "file"
-    ? (connector as FileSourceConnector)
-    : undefined;
-}
 
 /** Only a drag carrying files is a drop candidate; dragged text is not. */
 function carriesFiles(event: DragEvent) {
