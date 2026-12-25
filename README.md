@@ -35,7 +35,7 @@ CSV and JSON files, Postgres, BigQuery, Google Analytics 4, Notion, Convex, and 
 
 ## Connect your agent
 
-On the welcome page, choose **Set up** beside "Connect your agent" and follow the steps for your client. Then ask for what you want to see, for example:
+Choose **Set up** on the welcome page, or open **Settings → Agents**, and follow the steps for your client. Then ask for what you want to see, for example:
 
 > Look at the sample orders in DashFrame. Why did revenue drop in August? Draft a chart that shows it.
 
