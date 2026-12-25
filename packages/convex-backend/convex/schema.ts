@@ -186,6 +186,8 @@ export default defineSchema({
      * on drafts made before this was recorded.
      */
     channel: v.optional(v.literal("host")),
+    /** What the draft is for, as its author stated it. */
+    intent: v.optional(v.string()),
   })
     .index("by_workspaceId_and_draftId", ["workspaceId", "draftId"])
     .index("by_workspaceId_and_owner", ["workspaceId", "owner"]),
@@ -210,6 +212,16 @@ export default defineSchema({
   })
     .index("by_workspaceId_and_draftId", ["workspaceId", "draftId"])
     .index("by_draft_artifact", ["workspaceId", "draftId", "table", "id"]),
+  /** What a person asked to change in a draft, and what its author answered. */
+  draftFeedback: defineTable({
+    workspaceId: v.string(),
+    draftId: v.string(),
+    feedbackId: v.string(),
+    author: v.string(),
+    message: v.string(),
+    createdAt: v.number(),
+    reply: v.optional(v.object({ text: v.string(), createdAt: v.number() })),
+  }).index("by_workspaceId_and_draftId", ["workspaceId", "draftId"]),
   /** Agents' requests for a person to classify columns; see columnReviews.ts. */
   columnReviews: defineTable({
     workspaceId: v.string(),
@@ -299,6 +311,7 @@ export default defineSchema({
     commands: v.optional(v.array(command)),
     mode: v.optional(v.union(v.literal("commit"), v.literal("draft"))),
     draftId: v.optional(v.string()),
+    intent: v.optional(v.string()),
     stagedRefs: v.array(v.string()),
     createdAt: v.number(),
   })

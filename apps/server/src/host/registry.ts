@@ -66,7 +66,10 @@ export const hostOperations = {
     return result;
   }),
   draftBatch: operation(
-    batch.extend({ draftId: z.string().uuid().optional() }),
+    batch.extend({
+      draftId: z.string().uuid().optional(),
+      intent: z.string().optional(),
+    }),
     async (ctx, input) => {
       const result = await executeHostCommandBatch(ctx, input, "draft");
       if (!result || !("draftId" in result))
