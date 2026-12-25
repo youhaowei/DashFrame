@@ -9,6 +9,7 @@ import {
 } from "@dashframe/engine";
 import {
   AGGREGATIONS,
+  isFieldRestricted,
   cmd,
   isEncodingValue,
   validateVisualizationEncoding,
@@ -630,6 +631,12 @@ export function createWebMCPTools(
           const fieldId = stringValue(item, "fieldId");
           if (!knownFieldIds.has(fieldId as UUID))
             throw new Error("sort contains a field outside this table.");
+          // Row order would rank the values the floor hides below.
+          const field = table.fields.find(({ id }) => id === fieldId);
+          if (!field || isFieldRestricted(field))
+            throw new Error(
+              "sort contains a field that is not marked Safe. A person can mark it on the data source page.",
+            );
           if (item.direction !== "asc" && item.direction !== "desc")
             throw new Error("sort direction must be asc or desc.");
           return {

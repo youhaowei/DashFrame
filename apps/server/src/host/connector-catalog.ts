@@ -12,6 +12,7 @@ import type {
   ConnectorFormField,
 } from "@dashframe/types";
 import {
+  LOCAL_FILE_ACCEPT,
   LOCAL_FILE_HELPER_TEXT,
   LOCAL_FILE_SOURCE_LIMIT_MB,
 } from "@dashframe/types";
@@ -65,12 +66,12 @@ function toCatalogEntry(connector: AnyConnector): ConnectorCatalogEntry {
 export const LOCAL_CATALOG_ENTRY: ConnectorCatalogEntry = Object.freeze({
   id: "local",
   name: "Local Files",
-  description: "Upload a CSV or JSON file from your computer.",
+  description: "Upload a CSV, TSV, Excel or JSON file from your computer.",
   sourceType: "file",
   icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="M9 15l3-3 3 3"/></svg>`,
   authKind: "none",
   formFields: Object.freeze([] as ConnectorFormField[]) as ConnectorFormField[],
-  accept: ".csv,.json,text/csv,application/json",
+  accept: LOCAL_FILE_ACCEPT,
   maxSizeMB: LOCAL_FILE_SOURCE_LIMIT_MB,
   helperText: LOCAL_FILE_HELPER_TEXT,
 });

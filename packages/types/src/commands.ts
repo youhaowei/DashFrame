@@ -11,7 +11,7 @@ import type {
   DashboardItem,
   DashboardItemOverridePatch,
 } from "./dashboards";
-import type { Field, SourceSchema } from "./field";
+import type { Field, FieldSensitivity, SourceSchema } from "./field";
 import type { TableOrigin } from "./data-tables";
 import type {
   Insight,
@@ -194,7 +194,13 @@ export interface CommandPayloads {
   RefreshDataTable: { id: UUID; dataFrameId: UUID };
   // Fields & Metrics (targets DataTable or Insight via nodeId)
   AddField: { nodeId: UUID; field: Field };
-  UpdateField: { nodeId: UUID; fieldId: UUID; updates: Partial<Field> };
+  UpdateField: {
+    nodeId: UUID;
+    fieldId: UUID;
+    updates: Partial<Field>;
+    /** Skips the update when the field's sensitivity is no longer this. */
+    onlyIfSensitivity?: FieldSensitivity;
+  };
   RemoveField: { nodeId: UUID; fieldId: UUID };
   AddMetric: { nodeId: UUID; metric: Metric | InsightMetric };
   UpdateMetric: { nodeId: UUID; metricId: UUID; updates: Partial<Metric> };

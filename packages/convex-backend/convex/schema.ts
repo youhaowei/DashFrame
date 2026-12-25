@@ -285,6 +285,15 @@ export default defineSchema({
     publicationId: v.string(),
     dashboardId: v.string(),
   }).index("by_workspaceId_and_dashboardId", ["workspaceId", "dashboardId"]),
+  /** Agents' requests for a person to classify columns; see columnReviews.ts. */
+  columnReviews: defineTable({
+    workspaceId: v.string(),
+    requestId: v.string(),
+    tableId: v.string(),
+    fieldIds: v.array(v.string()),
+    reason: v.string(),
+    createdAt: v.number(),
+  }).index("by_workspaceId", ["workspaceId"]),
   revokedCredentials: defineTable({
     workspaceId: v.string(),
     credentialId: v.string(),

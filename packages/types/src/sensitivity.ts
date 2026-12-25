@@ -28,22 +28,22 @@ const NAME_RULES: NameRule[] = [
   // Person names
   {
     pattern:
-      /^name$|first[ _-]?name|last[ _-]?name|full[ _-]?name|sur[ _-]?name|given[ _-]?name|middle[ _-]?name|maiden|nick[ _-]?name/i,
+      /^name$|first[ _-]?name|last[ _-]?name|full[ _-]?name|sur[ _-]?name|given[ _-]?name|middle[ _-]?name|maiden|nick[ _-]?name|姓名|昵称/i,
     reason: "Column name suggests personal names",
   },
   // Contact details
   {
-    pattern: /e[ _-]?mail/i,
+    pattern: /e[ _-]?mail|邮箱|邮件/i,
     reason: "Column name suggests email addresses",
   },
   {
-    pattern: /phone|mobile|telephone|\bfax\b|\bcell\b/i,
+    pattern: /phone|mobile|telephone|\bfax\b|\bcell\b|手机|电话|微信/i,
     reason: "Column name suggests phone numbers",
   },
   {
-    pattern: /address|street|zip[ _-]?code|postal|postcode/i,
+    pattern: /address|street|zip[ _-]?code|postal|postcode|地址|住址|邮编/i,
     // "email_address", "ip_address", etc. are covered by their own rules
-    exclude: /(e[ _-]?mail|ip|mac|web|url)[ _-]?address/i,
+    exclude: /(e[ _-]?mail|ip|mac|web|url)[ _-]?(address|地址)|邮箱地址/i,
     reason: "Column name suggests physical addresses",
   },
   {
@@ -53,31 +53,32 @@ const NAME_RULES: NameRule[] = [
   // Government / financial identifiers
   {
     pattern:
-      /\bssn\b|social[ _-]?security|passport|driver[ _-]?s?[ _-]?licen[sc]e|national[ _-]?id|tax[ _-]?id/i,
+      /\bssn\b|social[ _-]?security|passport|driver[ _-]?s?[ _-]?licen[sc]e|national[ _-]?id|tax[ _-]?id|身份证|证件|护照|社保/i,
     reason: "Column name suggests government identifiers",
   },
   {
     pattern:
-      /salary|income|iban|credit[ _-]?card|card[ _-]?num|account[ _-]?num|routing[ _-]?num/i,
+      /salary|income|iban|credit[ _-]?card|card[ _-]?num|account[ _-]?num|routing[ _-]?num|工资|薪资|薪酬|银行卡|卡号/i,
     reason: "Column name suggests financial details",
   },
   // Credentials
   {
     pattern:
-      /password|passwd|secret(?!ar)|api[ _-]?key|private[ _-]?key|auth[ _-]?token|access[ _-]?token/i,
+      /password|passwd|secret(?!ar)|api[ _-]?key|private[ _-]?key|auth[ _-]?token|access[ _-]?token|密码|密钥/i,
     reason: "Column name suggests credentials or secrets",
   },
   // Personal attributes
   {
-    pattern: /birth|\bdob\b/i,
+    pattern: /birth|\bdob\b|生日|出生/i,
     reason: "Column name suggests dates of birth",
   },
   {
-    pattern: /gender|\bsex\b|ethnicity|religion|nationality/i,
+    pattern:
+      /gender|\bsex\b|ethnicity|religion|nationality|性别|民族|宗教|国籍/i,
     reason: "Column name suggests demographic attributes",
   },
   {
-    pattern: /diagnosis|medical|health[ _-]?record/i,
+    pattern: /diagnosis|medical|health[ _-]?record|病历|诊断/i,
     reason: "Column name suggests health information",
   },
 ];
@@ -122,6 +123,41 @@ export function suggestSensitivityFromName(name: string): string[] {
   ).map((rule) => rule.reason);
 }
 
+function looksLikeEmail(value: string): boolean {
+  const [local, domain, ...rest] = value.split("@");
+  return Boolean(
+    local && domain?.includes(".", 1) && !rest.length && !/\s/.test(value),
+  );
+}
+
+/** Sentences, notes and addresses: long values made of several words. */
+function looksLikeFreeText(samples: readonly string[]): boolean {
+  const length = samples.reduce((sum, value) => sum + value.length, 0);
+  const worded = samples.filter((value) => /\S\s+\S/.test(value)).length;
+  return (
+    samples.length > 0 &&
+    length / samples.length >= FREE_TEXT_MIN_AVG_LENGTH &&
+    worded >= samples.length * SAMPLE_MATCH_THRESHOLD
+  );
+}
+
+const FREE_TEXT_REASON = "Free-text values may contain personal information";
+
+/** Sensitivity signals from sample values of a text column. */
+export function suggestSensitivityFromValues(
+  values: readonly string[],
+): string[] {
+  const samples = values.filter((value) => value.length > 0);
+  const mostly = (matches: (value: string) => boolean) =>
+    samples.length > 0 &&
+    samples.filter(matches).length >= samples.length * SAMPLE_MATCH_THRESHOLD;
+  return [
+    ...(mostly(looksLikeEmail) ? ["Values look like email addresses"] : []),
+    ...(mostly(looksLikePhone) ? ["Values look like phone numbers"] : []),
+    ...(looksLikeFreeText(samples) ? [FREE_TEXT_REASON] : []),
+  ];
+}
+
 /**
  * Data-driven sensitivity signals from a column analysis.
  */
@@ -131,25 +167,19 @@ export function suggestSensitivityFromAnalysis(
   const reasons: string[] = [];
 
   if (analysis.dataType === "string") {
-    if (analysis.semantic === "email") {
-      reasons.push("Values look like email addresses");
-    }
-
-    const samples = analysis.sampleValues
-      .map((v) => String(v))
-      .filter((v) => v.length > 0);
-    if (samples.length > 0) {
-      const phoneCount = samples.filter(looksLikePhone).length;
-      if (phoneCount >= samples.length * SAMPLE_MATCH_THRESHOLD) {
-        reasons.push("Values look like phone numbers");
-      }
-    }
+    reasons.push(
+      ...suggestSensitivityFromValues(analysis.sampleValues.map(String)),
+    );
+    const emailReason = "Values look like email addresses";
+    if (analysis.semantic === "email" && !reasons.includes(emailReason))
+      reasons.unshift(emailReason);
 
     if (
       analysis.semantic === "text" &&
-      (analysis.avgLength ?? 0) >= FREE_TEXT_MIN_AVG_LENGTH
+      (analysis.avgLength ?? 0) >= FREE_TEXT_MIN_AVG_LENGTH &&
+      !reasons.includes(FREE_TEXT_REASON)
     ) {
-      reasons.push("Free-text values may contain personal information");
+      reasons.push(FREE_TEXT_REASON);
     }
   }
 

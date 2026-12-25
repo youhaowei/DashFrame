@@ -904,6 +904,68 @@ describe("existing command behavior on native Convex", () => {
       ),
     ).rejects.toThrow();
   });
+  it("should keep reading the same column when a field without a columnName is renamed", async () => {
+    const sourceId = id();
+    const tableId = id();
+    const fieldId = id();
+    await commit(
+      cmd("CreateDataSource", { id: sourceId, type: "csv", name: "S" }),
+      cmd("CreateDataTable", {
+        id: tableId,
+        dataSourceId: sourceId,
+        name: "T",
+        table: "t.csv",
+        fields: [{ id: fieldId, name: "city", tableId, type: "string" }],
+      }),
+      cmd("UpdateField", {
+        nodeId: tableId,
+        fieldId,
+        updates: { name: "salary" },
+      }),
+    );
+    const [row] = await tablesById(tableId);
+    expect(row?.fields).toMatchObject([{ name: "salary", columnName: "city" }]);
+  });
+  it("should skip a conditional UpdateField once the field is marked sensitive, and still apply the rest", async () => {
+    const sourceId = id();
+    const tableId = id();
+    const [marked, open] = [id(), id()];
+    const field = (fieldId: string, name: string) => ({
+      id: fieldId,
+      name,
+      columnName: name,
+      tableId,
+      type: "string" as const,
+    });
+    const clear = (fieldId: string) =>
+      cmd("UpdateField", {
+        nodeId: tableId,
+        fieldId,
+        updates: { sensitivity: "cleared" },
+        onlyIfSensitivity: "unclassified",
+      });
+    await commit(
+      cmd("CreateDataSource", { id: sourceId, type: "csv", name: "S" }),
+      cmd("CreateDataTable", {
+        id: tableId,
+        dataSourceId: sourceId,
+        name: "T",
+        table: "t.csv",
+        fields: [field(marked, "pay"), field(open, "city")],
+      }),
+      cmd("UpdateField", {
+        nodeId: tableId,
+        fieldId: marked,
+        updates: { sensitivity: "sensitive" },
+      }),
+    );
+    await commit(clear(marked), clear(open));
+    const [row] = await tablesById(tableId);
+    expect(row?.fields).toMatchObject([
+      { sensitivity: "sensitive" },
+      { sensitivity: "cleared" },
+    ]);
+  });
   it("SetDataSourceConfig sink guard: extra.apiKey throws and leaves config unchanged, while apiKey replaces the credential", async () => {
     const sourceId = id();
     await commit(

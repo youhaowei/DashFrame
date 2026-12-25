@@ -72,6 +72,7 @@ vi.mock("convex/react", async (importOriginal) => ({
     if (ref._path === "listDataTables") return mockUseDataTables();
     if (ref._path === "listDataFrames") return mockUseDataFrames();
     if (ref._path === "listDashboards") return { data: reports.current };
+    if (ref._path === "listWaiting") return { data: [] };
     throw new Error(`Unexpected query: ${ref._path}`);
   }),
   useMutation: nativeMutationMock((ref: { _path: string }) => {
@@ -626,6 +627,57 @@ describe("DataSourcePageContent — table actions", () => {
         FRAME_ID,
       ),
     );
+  });
+
+  it("marks only undecided columns safe, after confirmation", async () => {
+    const user = userEvent.setup();
+    const secret = field("field-secret", "Margin", {
+      sensitivity: "sensitive",
+    });
+    mockUseDataFrameData.mockReturnValue(ORDERS_PREVIEW);
+    // An empty column: no values to check, and no type either.
+    const remarks = field("field-remarks", "Remarks", { type: "unknown" });
+    givenSource(FILE_SOURCE, [
+      { ...ORDERS, fields: [...ORDERS.fields, secret, remarks] },
+    ]);
+    render(<Page />);
+
+    await user.click(
+      screen.getByRole("button", { name: "More table actions" }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", { name: /columns safe/ }),
+    );
+    const dialog = screen.getByRole("alertdialog", {
+      name: "Mark 2 columns safe",
+    });
+    expect(dialog.textContent).toContain("left unclassified: Customer email.");
+    expect(dialog.textContent).toContain("left unclassified: Remarks.");
+    expect(dialog.textContent).not.toContain("Margin");
+    expect(mockCommitBatch).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Mark safe" }));
+
+    await waitFor(() => expect(mockCommitBatch).toHaveBeenCalledTimes(1));
+    const { commands } = mockCommitBatch.mock.calls[0]![0] as {
+      commands: {
+        args: {
+          fieldId: string;
+          updates: Partial<Field>;
+          onlyIfSensitivity?: string;
+        };
+      }[];
+    };
+    expect(
+      commands.map(({ args }) => [
+        args.fieldId,
+        args.updates.sensitivity,
+        args.onlyIfSensitivity,
+      ]),
+    ).toEqual([
+      ["field-region", "cleared", "unclassified"],
+      ["field-amount", "cleared", "unclassified"],
+    ]);
   });
 
   it("deletes the open table only after confirmation", async () => {

@@ -483,6 +483,57 @@ export function applyInsightRuntime(
   return definition;
 }
 
+/** Result columns, and source column names, that an agent may not read. */
+export type HeldColumns = { columnIds: string[]; names: string[] };
+
+/**
+ * The same query without held columns, or `undefined` when none can simply be
+ * left out: nothing would remain, or a row limit would keep arbitrary rows.
+ */
+export function withoutHeldColumns(
+  insight: EffectiveInsightDefinition,
+  { columnIds, names }: HeldColumns,
+): EffectiveInsightDefinition | undefined {
+  const held = new Set([...columnIds, ...names]);
+  const isHeld = (reference: string) =>
+    held.has(reference) ||
+    held.has(fieldIdToColumnAlias(reference)) ||
+    held.has(metricIdToColumnAlias(reference));
+  const selectedFields = insight.selectedFields.filter((id) => !isHeld(id));
+  const sorts = insight.sorts?.filter(
+    ({ field, pivotValues }) =>
+      !isHeld(field) && !pivotValues?.some(({ fieldId }) => isHeld(fieldId)),
+  );
+  const sortsDropped = sorts?.length !== insight.sorts?.length;
+  const limited =
+    insight.limit !== undefined || insight.reporting?.limit !== undefined;
+  if (
+    insight.presentation ||
+    (!selectedFields.length && !insight.metrics.length) ||
+    (selectedFields.length === insight.selectedFields.length &&
+      !sortsDropped) ||
+    (sortsDropped && limited)
+  )
+    return undefined;
+  const { reporting } = insight;
+  return {
+    ...insight,
+    selectedFields,
+    ...(sorts ? { sorts } : {}),
+    ...(reporting?.pivotFields
+      ? {
+          reporting: {
+            ...reporting,
+            pivotFields: reporting.pivotFields.filter((id) => !isHeld(id)),
+          },
+        }
+      : {}),
+  };
+}
+
+const heldColumnsSchema = z.custom<HeldColumns>().optional();
+const NOTHING_LEFT_OUT = "The query can't run without the held columns.";
+
 function applyInsightPresentation(
   definition: EffectiveInsightDefinition,
   presentation: InsightPresentation | undefined,
@@ -668,9 +719,10 @@ export function createDataFetchFunctions(execute: LiveFetchExecutor) {
         insight: z.unknown(),
         presentation: z.unknown().optional(),
         exclusive: z.literal(true).optional(),
+        omit: heldColumnsSchema,
       })
       .strict(),
-    run: async (ctx, { insight, presentation, exclusive }) => {
+    run: async (ctx, { insight, presentation, exclusive, omit }) => {
       const parsed = definitionSchema.safeParse(insight);
       if (!parsed.success)
         return failed(
@@ -696,9 +748,11 @@ export function createDataFetchFunctions(execute: LiveFetchExecutor) {
           validateReferences: true,
         };
         applyInsightPresentation(effective, parsedPresentation.data);
+        const narrowed = omit ? withoutHeldColumns(effective, omit) : effective;
+        if (!narrowed) return failed("FETCH_COLUMNS_HELD", NOTHING_LEFT_OUT);
         return materialize(
           ctx,
-          effective,
+          narrowed,
           exclusive ? { kind: "ephemeral", exclusive } : { kind: "ephemeral" },
         );
       } catch (error) {
@@ -734,9 +788,10 @@ export function createDataFetchFunctions(execute: LiveFetchExecutor) {
         insightId: z.string().uuid(),
         runtime: z.unknown().optional(),
         presentation: z.unknown().optional(),
+        omit: heldColumnsSchema,
       })
       .strict(),
-    run: async (ctx, { insightId, runtime, presentation }) => {
+    run: async (ctx, { insightId, runtime, presentation, omit }) => {
       const parsedRuntime = runtimeSchema.optional().safeParse(runtime);
       const parsedPresentation = insightPresentationSchema
         .optional()
@@ -748,8 +803,12 @@ export function createDataFetchFunctions(execute: LiveFetchExecutor) {
         );
       try {
         const saved = await getInsightForFetch(ctx, insightId as UUID);
-        const effective = applyInsightRuntime(saved, parsedRuntime.data);
-        applyInsightPresentation(effective, parsedPresentation.data);
+        const requested = applyInsightRuntime(saved, parsedRuntime.data);
+        applyInsightPresentation(requested, parsedPresentation.data);
+        const effective = omit
+          ? withoutHeldColumns(requested, omit)
+          : requested;
+        if (!effective) return failed("FETCH_COLUMNS_HELD", NOTHING_LEFT_OUT);
         // Viewer filters, sorts, limits, selections, and chart presentation
         // all change the fingerprint. Only the saved definition itself may
         // become the insight's current result.
