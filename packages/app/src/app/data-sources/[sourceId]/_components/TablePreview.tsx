@@ -33,13 +33,13 @@ export function sampleColumnValues(
   limit: number,
 ): string[] {
   const columnName = fieldColumnName(field);
-  const values: string[] = [];
+  const values = new Set<string>();
   for (const row of rows) {
     const value = formatColumnValue(row[columnName], field.type);
-    if (value && !values.includes(value)) values.push(value);
-    if (values.length >= limit) break;
+    if (value) values.add(value);
+    if (values.size >= limit) break;
   }
-  return values;
+  return [...values];
 }
 
 export interface TablePreviewProps {

@@ -243,3 +243,30 @@ export function draftLabels(drafts: DraftSummary[]): Map<string, string> {
     ]),
   );
 }
+
+/**
+ * The dashboard to open once these changes are published: one the draft makes,
+ * else one it edits, else the only one its charts are on. Null when the draft
+ * reaches none, or several without naming any.
+ */
+export function publishedDashboard(changes: DraftChange[]): string | null {
+  const nodes = changes.flatMap((change) =>
+    change.type === "node" && change.node.change !== "noop" ? [change] : [],
+  );
+  const dashboards = nodes
+    .map(({ node }) => node)
+    .filter(
+      ({ kind, proposedDefinition }) =>
+        kind === "dashboard" && proposedDefinition.deleted !== true,
+    );
+  const direct =
+    dashboards.find(({ change }) => change === "create") ?? dashboards[0];
+  if (direct) return direct.nodeId;
+  const reached = new Set(
+    nodes
+      .flatMap(({ downstream }) => downstream)
+      .filter(({ kind }) => kind === "dashboard")
+      .map(({ nodeId }) => nodeId),
+  );
+  return reached.size === 1 ? ([...reached][0] ?? null) : null;
+}

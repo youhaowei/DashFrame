@@ -3,6 +3,7 @@
  * `@dashframe/assistant/shared-tools`; this file only says how the host reads
  * the project and stages a draft.
  */
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   SHARED_TOOLS,
   type ProjectLists,
@@ -104,6 +105,24 @@ export function createSharedMcpTools(options: {
 /** Clients that read only text get the same answer as structured clients. */
 function resultText(result: Record<string, unknown>): string {
   return JSON.stringify(result);
+}
+
+const CONFIRM_AFTER_MS = [250, 1000, 3000];
+
+/**
+ * Asks again while the host cannot tell whether a batch was saved. `save` must
+ * send the same operation id each time, so the batch is saved at most once.
+ */
+export async function confirmed<T>(save: () => Promise<T>): Promise<T> {
+  for (const delay of CONFIRM_AFTER_MS) {
+    try {
+      return await save();
+    } catch (error) {
+      if (!(error instanceof HostBatchOutcomeUnknownError)) throw error;
+    }
+    await sleep(delay);
+  }
+  return save();
 }
 
 /**

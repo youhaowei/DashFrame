@@ -85,6 +85,7 @@ vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => mockNavigate,
 }));
 
+import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
   TopBarTabsProvider,
@@ -124,6 +125,7 @@ const NEWER = {
 };
 
 const INSIGHT_ID = "11111111-1111-4111-8111-111111111111";
+const DASHBOARD_ID = "33333333-3333-4333-8333-333333333333";
 
 /** A new insight with a filter whose value the agent left to the reviewer. */
 function newerReview() {
@@ -485,6 +487,58 @@ describe("DraftsPageContent — centre and lifecycle", () => {
     );
   });
 
+  it("opens the published dashboard and stays there, offering the next draft", async () => {
+    givenDrafts([OLDER, NEWER]);
+    mockClientQuery.mockResolvedValue([NEWER]);
+    const review = olderReview();
+    mockReview.mockImplementation((draftId: string) => ({
+      data:
+        draftId === OLDER.draftId
+          ? {
+              ...review,
+              diff: {
+                ...review.diff,
+                affectedDownstream: [
+                  {
+                    nodeId: DASHBOARD_ID,
+                    kind: "dashboard",
+                    name: "Weekly sales",
+                    edge: "visualization->dashboard",
+                    via: {
+                      kind: "dataTable",
+                      id: review.diff.directNodes[0]?.nodeId,
+                    },
+                    flag: "stale",
+                  },
+                ],
+              },
+            }
+          : newerReview(),
+    }));
+    render(<Page initialDraftId={OLDER.draftId} />);
+    mockNavigate.mockClear();
+
+    await userEvent.click(screen.getByRole("button", { name: "Publish" }));
+
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalled());
+    // Nothing pins the next draft into the URL over the dashboard.
+    expect(mockNavigate.mock.calls).toEqual([
+      [
+        {
+          to: "/dashboards/$dashboardId",
+          params: { dashboardId: DASHBOARD_ID },
+          replace: true,
+        },
+      ],
+    ]);
+    expect(toast.success).toHaveBeenCalledWith(
+      "Draft published",
+      expect.objectContaining({
+        action: expect.objectContaining({ label: "Review next draft" }),
+      }),
+    );
+  });
+
   it("never reopens a published draft the list still shows", async () => {
     givenDrafts([OLDER, NEWER]);
     // Both the subscription and the refresh still list the published draft.
@@ -784,6 +838,41 @@ describe("DraftsPageContent — sending a draft back", () => {
     expect(mockSendBack).toHaveBeenLastCalledWith({
       draftId: NEWER.draftId,
       message: "Group by channel",
+    });
+  });
+
+  it("asks before publishing while a comment is unanswered, and only for the draft it asked about", async () => {
+    const user = userEvent.setup();
+    givenDrafts([{ ...OLDER, openFeedbackCount: 1 }]);
+    mockListFeedback.mockReturnValue({
+      data: [
+        { feedbackId: "f1", message: "Leave out refunds", reply: null },
+        { feedbackId: "f2", message: "Use euros", reply: "Done" },
+      ],
+    });
+    const { rerender } = render(<Page />);
+
+    await user.click(screen.getByRole("button", { name: "Publish" }));
+    const dialog = within(screen.getByRole("dialog"));
+    dialog.getByText("Leave out refunds");
+    expect(dialog.queryByText("Use euros")).toBeNull();
+    expect(mockPublish).not.toHaveBeenCalled();
+
+    // The agent revises the draft before the reviewer confirms.
+    mockReview.mockReturnValue({
+      data: { ...olderReview(), logSignature: "sig-replaced" },
+    });
+    rerender(<Page />);
+    const confirm = dialog.getByRole("button", { name: "Publish anyway" });
+    expect(confirm).toHaveProperty("disabled", true);
+
+    mockReview.mockReturnValue({ data: olderReview() });
+    rerender(<Page />);
+    await user.click(confirm);
+    expect(mockPublish).toHaveBeenCalledWith({
+      draftId: OLDER.draftId,
+      expectedCommandCount: "1",
+      expectedLogSignature: "sig-older",
     });
   });
 });

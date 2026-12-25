@@ -1,4 +1,5 @@
-import type { DashboardItem, PreviewDirectNode } from "@dashframe/types";
+import type { PreviewDirectNode } from "@dashframe/types";
+import { dashboardItems } from "./dashboard-layout";
 
 export interface NoteChange {
   id: string;
@@ -8,10 +9,9 @@ export interface NoteChange {
 }
 
 function notes(items: unknown): Map<string, string> {
-  if (!Array.isArray(items)) return new Map();
   return new Map(
-    (items as DashboardItem[])
-      .filter((item) => item?.type === "markdown")
+    dashboardItems(items)
+      .filter((item) => item.type === "markdown")
       .map((item) => [item.id, item.content ?? ""]),
   );
 }

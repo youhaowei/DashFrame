@@ -78,6 +78,8 @@ export async function handleFileConnectorResult(
     overrideTableId?: string;
     /** Names the table when the file name alone does not, as for a sheet. */
     tableName?: string;
+    /** Fields of the existing table that agents may keep reading. */
+    keepCleared?: ReadonlySet<string>;
   },
 ): Promise<LocalCSVResult> {
   const { fields, sourceSchema, arrowBuffer, primaryKey } = parseResult;
@@ -97,6 +99,7 @@ export async function handleFileConnectorResult(
     const replacementFields = mergeReplacementFields(
       fields,
       overrideTable.fields,
+      options?.keepCleared,
     );
     const metrics = retainReplacementMetrics(
       ensureCountMetric(overrideTable.metrics, dataTableId),

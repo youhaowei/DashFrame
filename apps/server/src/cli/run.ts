@@ -35,8 +35,10 @@ Publishing a draft is a person's decision, made on its review page, so there is
 no command for it.
 
 Options for every command except serve:
-  --url <url>       Server address (default: DASHFRAME_URL, or the server that
-                    "dashframe serve" last started on this computer)
+  --url <url>       Server address (default: DASHFRAME_URL, or the server
+                    running on this computer)
+  --project <dir>   Use the running server that has this project open; needed
+                    when more than one is
   --token <token>   Access token (default: DASHFRAME_TOKEN)
   --input <json>    A tool's whole input as JSON; @file reads a file, - reads
                     standard input. Flags override it.
@@ -72,6 +74,7 @@ export const processIo: CliIo = {
 
 export interface GlobalOptions {
   url?: string;
+  project?: string;
   token?: string;
   input?: string;
   text: boolean;
@@ -91,11 +94,11 @@ export function takeGlobalOptions(args: readonly string[]): {
     const arg = args[index]!;
     const isValue = afterFlag;
     afterFlag = false;
-    const match = /^--(url|token|input)(?:=([\s\S]*))?$/.exec(arg);
+    const match = /^--(url|project|token|input)(?:=([\s\S]*))?$/.exec(arg);
     if (match) {
       const value = match[2] ?? args[++index];
       if (value === undefined) throw new UsageError(`${arg} needs a value.`);
-      options[match[1] as "url" | "token" | "input"] = value;
+      options[match[1] as "url" | "project" | "token" | "input"] = value;
     } else if (arg === "--text") options.text = true;
     else if (arg === "--help" || (arg === "-h" && !isValue))
       options.help = true;

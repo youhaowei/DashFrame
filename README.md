@@ -199,6 +199,9 @@ tools, so the two always offer the same abilities. Shared tools are defined once
 in `packages/assistant/src/shared-tools`. Changes go into a draft, and only a
 person can publish it, on its review page.
 
+With more than one project open, name the one you mean with
+`--project <folder>`; a command stops instead of guessing.
+
 For a server that needs a token, or one started elsewhere (such as the desktop
 app), set `DASHFRAME_URL` and `DASHFRAME_TOKEN`. Importing a file needs the
 server's own token; a named access credential cannot import.
@@ -260,7 +263,7 @@ DashFrame supports importing data directly from Notion databases:
   convention guards, and `bun format:check` for formatting — the two are separate
   gates in CI, and `bun check` does not run Oxfmt
 - Follow the shared Vite+ lint and format config (`bun lint` / `bun format`)
-- Product, design, and vocabulary live in [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md), and [GLOSSARY.md](GLOSSARY.md); architecture specs are maintained separately (release/versioning process stays in `docs/versioning.md`)
+- Product, design, and vocabulary live in [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md), and [GLOSSARY.md](GLOSSARY.md); architecture specs are maintained separately (the release process stays in `docs/release-checklist.md`)
 - Prefer incremental commits per module (app, packages)
 
 ## License
