@@ -81,15 +81,14 @@ export const COMMAND_GUIDE: readonly CommandGuideEntry[] = [
   // A connector KIND (file, notion, rest, postgres) is first-party shipped code.
   // A connector CONFIG is per-source declarative data in DataSource.config — the
   // pair below authors that config. A REST source, for example, is a DataSource
-  // of type "rest" whose config holds { endpoint, method, authRef, pagination,
-  // rowPath, fieldMap }; no new connector kind is registered.
+  // of type "rest" whose config holds { endpoint }; no new connector kind is registered.
   //
   // ASSISTANT SCOPE: `CreateDataSource` and `SetDataSourceConfig` ARE draft-safe —
   // the assistant may author data sources. Credentials must be supplied as raw
   // PLAINTEXT: the draft path stores them in the vault (capture-before-log) and
   // releases at the publish/discard transition. NEVER pass a vault ref
-  // (`secret:<uuid>`) in ANY field — including nested connector config such as a
-  // REST source's `extra.authRef` — it is REJECTED (the assistant cannot adopt a
+  // (`secret:<uuid>`) in ANY field, including nested connector config — it is
+  // REJECTED (the assistant cannot adopt a
   // secret it does not own). `GetOrCreateDataSource` stays human-only (legacy
   // coarse create, no capture-before-log path).
   {
@@ -131,13 +130,11 @@ export const COMMAND_GUIDE: readonly CommandGuideEntry[] = [
     notes:
       "Draft-safe. Supply credentials as raw PLAINTEXT. `extra` carries the " +
       "declarative connector config and must NOT contain apiKey/connectionString " +
-      "(rejected — use the typed fields). REST config shape: { endpoint, method, " +
-      "authRef, pagination (offset|cursor|page-number|link-header), rowPath, " +
-      "fieldMap }. Do NOT supply a vault ref in any field, including " +
-      "`extra.authRef` — caller-supplied refs are rejected; an authenticated REST " +
-      "source's credential is set through the credential write path, not by " +
-      "referencing an existing secret. The REST connector also rejects a " +
-      "private/internal endpoint host (SSRF guard).",
+      "(rejected — use the typed fields). REST config shape: { endpoint }, a public " +
+      "http(s) address that returns JSON to a plain GET. REST sources take no " +
+      "credential, and an endpoint with a key in it or on a private network is " +
+      "refused. Do NOT supply a vault ref in any field — caller-supplied refs " +
+      "are rejected.",
   },
   // --- DataTable ---
   {

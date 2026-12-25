@@ -62,6 +62,7 @@ export type {
   DefinitionCompatibility,
   DefinitionQueryOptions,
   FileParseResult,
+  FileTable,
   FormField,
   FormFieldType,
   QueryOptions,
@@ -132,12 +133,19 @@ export { applyDateTransformToSql } from "./sql";
 
 export {
   buildChartPresentation,
+  buildChartQuery,
+  buildThinnedChartQuery,
+  chartExpression,
   canGroupDates,
   pivotColor,
   DATE_GRAINS,
   measureChartDensity,
+  profileColumns,
+  type ChartChannel,
   type ChartDensity,
   type ChartDensityInput,
+  type ChartQueryInput,
+  type ColumnProfileInput,
 } from "./sql";
 export { frameTableName } from "./sql";
 

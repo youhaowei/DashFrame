@@ -481,8 +481,8 @@ export function createStandaloneServerOptions(
         }
       : undefined,
     hostname: opts.hostname,
-    port: opts.port ?? installed?.port,
-    portFallback: opts.port === undefined,
+    port: opts.port,
+    preferredPort: opts.port === undefined ? installed?.port : undefined,
     mcpMode: opts.mcpMode,
     corsOrigin: opts.corsOrigin,
     publicOrigin: opts.publicOrigin,

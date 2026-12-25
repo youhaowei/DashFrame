@@ -122,14 +122,27 @@ const frameFieldSchema = Type.Object(
     id: Type.String(),
     name: Type.String(),
     type: Type.String(),
+    restricted: Type.Optional(
+      Type.Literal(true, {
+        description:
+          "This column's values are withheld because a column behind it is not marked Safe. Rows omit it.",
+      }),
+    ),
   },
   CLOSED_SCHEMA,
+);
+const withheldSchema = Type.Optional(
+  Type.String({
+    description:
+      "Which columns are withheld from agents, and how to change it.",
+  }),
 );
 const frameMetadataSchema = Type.Object(
   {
     dataFrameId: Type.String({ format: "uuid" }),
     schema: Type.Array(frameFieldSchema),
-    rowCount: Type.Integer({ minimum: 0 }),
+    rowCount: Type.Optional(Type.Integer({ minimum: 0 })),
+    withheld: withheldSchema,
     provenance: Type.Object(
       {
         connectorKind: Type.String(),
@@ -172,6 +185,7 @@ const materializationOutputSchema = Type.Object(
     dataFrameId: Type.Optional(Type.String({ format: "uuid" })),
     schema: Type.Optional(Type.Array(frameFieldSchema)),
     rowCount: Type.Optional(Type.Integer({ minimum: 0 })),
+    withheld: withheldSchema,
     provenance: Type.Optional(
       Type.Object(
         {
@@ -209,7 +223,7 @@ function publicMaterializationResult(
       status: "ready",
       dataFrameId: value.dataFrameId,
       schema: value.schema,
-      rowCount: value.rowCount,
+      ...restrictedMetadata(value),
       provenance: value.provenance,
       fetchedAt: value.fetchedAt,
     };
@@ -234,12 +248,20 @@ function publicMaterializationResult(
   };
 }
 
+/** The host omits the row count when a restricted column chose the rows. */
+function restrictedMetadata(value: Record<string, unknown>) {
+  return {
+    ...(value.rowCount === undefined ? {} : { rowCount: value.rowCount }),
+    ...(value.withheld === undefined ? {} : { withheld: value.withheld }),
+  };
+}
+
 function publicStaleFrame(value: Record<string, unknown>) {
   return {
     stale: true,
     dataFrameId: value.dataFrameId,
     schema: value.schema,
-    rowCount: value.rowCount,
+    ...restrictedMetadata(value),
     provenance: value.provenance,
     fetchedAt: value.fetchedAt,
   };
@@ -371,8 +393,8 @@ const draftedChartsSchema = Type.Optional(
         dates: Type.Optional(
           Type.Object(
             {
-              from: Type.String(),
-              to: Type.String(),
+              from: Type.Optional(Type.String()),
+              to: Type.Optional(Type.String()),
               counts: Type.Record(Type.String(), Type.Integer({ minimum: 0 })),
             },
             CLOSED_SCHEMA,
@@ -440,9 +462,11 @@ function dataTool(
     async execute(args) {
       const checked = validateToolArgs(inputSchema, args);
       if (!checked.ok) throw new Error(checked.error.message);
-      const response = await app.execute(path, checked.value, {
-        principal: context.principal,
-      });
+      const response = await app.execute(
+        path,
+        { ...(checked.value as object), audience: "agent" },
+        { principal: context.principal },
+      );
       const rawResult = response as Record<string, unknown>;
       const result =
         path === "queryDataFrame"
@@ -456,7 +480,11 @@ function dataTool(
             // Clients that read only text still get the host-authored code
             // and message, which are the same safe fields structuredContent
             // carries.
-            text: failed ? failureText(name, result) : `${name} completed.`,
+            text: failed
+              ? failureText(name, result)
+              : [`${name} completed.`, result.withheld]
+                  .filter((part) => typeof part === "string")
+                  .join(" "),
           },
         ],
         ...(failed ? { isError: true } : {}),
@@ -497,11 +525,17 @@ function frameEntry(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-type FrameField = { id: string; name: string; type: string };
+type FrameField = {
+  id: string;
+  name: string;
+  type: string;
+  restricted?: true;
+};
 type ReadyFramePage = {
   schema: FrameField[];
   rows: Array<Record<string, unknown>>;
   totalCount: number;
+  withheld?: string;
   page: { offset: number; limit: number; returned: number };
 };
 
@@ -551,6 +585,9 @@ function readyFramePage(value: unknown): ReadyFramePage | null {
     schema: result.schema,
     rows: rows.filter((row): row is Record<string, unknown> => row !== null),
     totalCount: result.totalCount,
+    ...(typeof result.withheld === "string"
+      ? { withheld: result.withheld }
+      : {}),
     page: {
       offset: page.offset,
       limit: page.limit,
@@ -629,14 +666,6 @@ function renderDataFrameTool(
     },
     closed,
   );
-  const fieldSchema = Type.Object(
-    {
-      id: Type.String(),
-      name: Type.String(),
-      type: Type.String(),
-    },
-    closed,
-  );
   const pageSchema = Type.Object(
     {
       offset: Type.Integer({ minimum: 0 }),
@@ -661,10 +690,13 @@ function renderDataFrameTool(
               Type.Literal("overview"),
             ]),
             dataFrameId: Type.String({ format: "uuid" }),
-            schema: Type.Array(fieldSchema, { maxItems: REPORT_SCHEMA_LIMIT }),
+            schema: Type.Array(frameFieldSchema, {
+              maxItems: REPORT_SCHEMA_LIMIT,
+            }),
             rows: Type.Array(Type.Record(Type.String(), Type.Any()), {
               maxItems: REPORT_PREVIEW_LIMIT,
             }),
+            withheld: withheldSchema,
             columnCount: Type.Integer({ minimum: 0 }),
             totalCount: Type.Integer({ minimum: 0 }),
             page: pageSchema,
@@ -727,7 +759,12 @@ function renderDataFrameTool(
         ),
         app.execute(
           "queryDataFrame",
-          { dataFrameId, offset: 0, limit: REPORT_INITIAL_PAGE_LIMIT },
+          {
+            dataFrameId,
+            offset: 0,
+            limit: REPORT_INITIAL_PAGE_LIMIT,
+            audience: "agent",
+          },
           { principal: context.principal },
         ),
       ]);
@@ -740,7 +777,9 @@ function renderDataFrameTool(
       }
       const freshness = frameFreshness(entry);
       const title = frameTitle((checked.value as { title?: unknown }).title);
-      const schema = page.schema.slice(0, REPORT_SCHEMA_LIMIT);
+      // The report shows only what the agent may see; `withheld` names the rest.
+      const visible = page.schema.filter((field) => !field.restricted);
+      const schema = visible.slice(0, REPORT_SCHEMA_LIMIT);
       const report = {
         status: "ready" as const,
         report: {
@@ -749,7 +788,8 @@ function renderDataFrameTool(
           dataFrameId,
           schema,
           rows: boundedFrameRows(schema, page.rows),
-          columnCount: page.schema.length,
+          ...(page.withheld ? { withheld: page.withheld } : {}),
+          columnCount: visible.length,
           totalCount: page.totalCount,
           page: page.page,
           freshness,
@@ -761,9 +801,10 @@ function renderDataFrameTool(
             type: "text",
             text:
               `${title}: ${String(page.totalCount)} rows across ` +
-              `${page.schema.length} columns. ` +
+              `${visible.length} columns. ` +
               "The structured result contains a bounded preview; use " +
-              "query_data_frame for additional pages.",
+              "query_data_frame for additional pages." +
+              (page.withheld ? ` ${page.withheld}` : ""),
           },
         ],
         structuredContent: report,
@@ -883,6 +924,7 @@ function createDataTools(
       schema: Type.Optional(Type.Array(frameFieldSchema)),
       rows: Type.Optional(Type.Array(Type.Record(Type.String(), Type.Any()))),
       totalCount: Type.Optional(Type.Integer({ minimum: 0 })),
+      withheld: withheldSchema,
       page: Type.Optional(
         Type.Object(
           {
@@ -908,6 +950,7 @@ function createDataTools(
             schema: Type.Array(frameFieldSchema),
             rows: Type.Array(Type.Record(Type.String(), Type.Any())),
             totalCount: Type.Integer({ minimum: 0 }),
+            withheld: withheldSchema,
             page: Type.Object(
               {
                 offset: Type.Integer({ minimum: 0 }),
@@ -941,7 +984,7 @@ function createDataTools(
       app,
       context,
       "fetch_data",
-      "Materialize an ephemeral Insight result from an already configured DashFrame source. Returns reusable frame metadata only, never rows or credentials.",
+      "Materialize an ephemeral Insight result from an already configured DashFrame source. Selected or sorting columns not marked Safe are left out, and `withheld` names them. Returns reusable frame metadata only, never rows or credentials.",
       Type.Object({ insight }, closed),
       materializationOutputSchema,
       "fetchData",
@@ -950,7 +993,7 @@ function createDataTools(
       app,
       context,
       "run_insight",
-      "Materialize a saved Insight under its distinct authorization and durable-generation lifecycle. A run with runtime controls returns a temporary frame and leaves the Insight's current result unchanged. Returns reusable frame metadata only, never rows or credentials.",
+      "Materialize a saved Insight under its distinct authorization and durable-generation lifecycle. A run with runtime controls returns a temporary frame and leaves the Insight's current result unchanged. Selected or sorting columns not marked Safe are left out, and `withheld` names them. Returns reusable frame metadata only, never rows or credentials.",
       Type.Object(
         {
           insightId: Type.String({ format: "uuid" }),
@@ -965,7 +1008,7 @@ function createDataTools(
       app,
       context,
       "query_data_frame",
-      "Read one bounded page from a project-owned DataFrame. Accepts no SQL, table name, provider, credential, or paging token.",
+      "Read one bounded page from a project-owned DataFrame. Columns not marked Safe, and results computed, grouped, filtered, joined or sorted by them, are withheld; the answer names the columns to ask for with request_column_review. Accepts no SQL, table name, provider, credential, or paging token.",
       Type.Object(
         {
           dataFrameId: Type.String({ format: "uuid" }),
@@ -1220,6 +1263,9 @@ function draftBatchDescription(mode: McpMode): string {
     "- Credential material in CreateDataSource. The",
     "  ChatGPT plugin never accepts credentials. Configure them in DashFrame's",
     "  trusted UI or provider OAuth flow, then retry without credential fields.",
+    "- Marking a field `cleared`, or changing an existing field's columnName.",
+    "  Sensitivity decides what agents may read, so a person sets it. Ask with",
+    "  request_column_review.",
     "- Lifecycle procedures (publishDraft, commitBatch, discardDraft). These are",
     "  not commands and are not on this surface at all.",
     "  Publishing is a person's decision.",
@@ -1242,6 +1288,34 @@ function containsCredentialMaterial(value: unknown): boolean {
       /api.?key|connection.?string|password|secret|token|auth.?ref/i.test(
         key,
       ) || containsCredentialMaterial(child),
+  );
+}
+
+/**
+ * Sensitivity decides what agents may read, so an agent never proposes to lift
+ * it, nor to give a cleared field another column's values.
+ */
+function changesAgentAccess(
+  type: string,
+  args: Record<string, unknown>,
+): boolean {
+  const clears = (value: unknown): boolean => {
+    if (Array.isArray(value)) return value.some(clears);
+    if (typeof value !== "object" || value === null) return false;
+    return Object.entries(value).some(
+      ([key, child]) =>
+        (key === "sensitivity" && child === "cleared") || clears(child),
+    );
+  };
+  const updates = args.updates;
+  return (
+    clears(args) ||
+    (type === "UpdateField" &&
+      typeof updates === "object" &&
+      updates !== null &&
+      ["id", "columnName", "tableId"].some((key) =>
+        Object.hasOwn(updates, key),
+      ))
   );
 }
 
@@ -1279,6 +1353,13 @@ function assertDraftSafeBatch(
             `${Object.keys(CHART_TYPE_METADATA).join(", ")}.`,
         );
       }
+    }
+    if (changesAgentAccess(type, args)) {
+      throw new Error(
+        `${DRAFT_BATCH_TOOL_NAME}: an agent cannot mark a column as not ` +
+          "sensitive or point an existing field at another column. Call " +
+          "request_column_review to ask a person.",
+      );
     }
     // A table origin's definition passes connector-specific keys through, so
     // it is scanned on every command that carries one.

@@ -15,6 +15,7 @@ export type {
   Field,
   FieldSensitivity,
   FieldSensitivitySource,
+  FieldSensitivityUpdate,
   SourceSchema,
 } from "./field";
 
@@ -205,6 +206,7 @@ export type {
 
 export {
   LOCAL_ARROW_LIMIT_MB,
+  LOCAL_FILE_ACCEPT,
   LOCAL_FILE_HELPER_TEXT,
   LOCAL_FILE_SOURCE_LIMIT_MB,
   MAX_LOCAL_ARROW_BYTES,
@@ -217,6 +219,7 @@ export { CARDINALITY_THRESHOLDS, looksLikeIdentifier } from "./column-analysis";
 export {
   suggestSensitivityFromAnalysis,
   suggestSensitivityFromName,
+  suggestSensitivityFromValues,
   suggestSensitivityReasons,
 } from "./sensitivity";
 
