@@ -15,12 +15,16 @@ describe("column-analysis", () => {
         expect(looksLikeIdentifier("customer_id")).toBe(true);
         expect(looksLikeIdentifier("order_id")).toBe(true);
         expect(looksLikeIdentifier("product_ID")).toBe(true);
+        expect(looksLikeIdentifier("Order ID")).toBe(true);
+        expect(looksLikeIdentifier("Invoice No.")).toBe(true);
+        expect(looksLikeIdentifier("订单编号")).toBe(true);
       });
     });
 
     describe("non-identifier column names", () => {
       it("should NOT detect columns with 'id' in the middle", () => {
         expect(looksLikeIdentifier("video")).toBe(false);
+        expect(looksLikeIdentifier("Casino")).toBe(false);
         expect(looksLikeIdentifier("friday")).toBe(false);
         expect(looksLikeIdentifier("idea")).toBe(false);
       });

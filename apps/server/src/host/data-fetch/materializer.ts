@@ -24,6 +24,7 @@ import {
   type TransferLimits,
 } from "./transfer";
 import { PublishedSourceMaterializationError } from "./published-source-error";
+import { computeFrameLineage, type FrameLineage } from "./lineage";
 import { CoalescedOperation, supportsStreaming } from "./streaming";
 
 export type EffectiveInsightDefinition = InsightFetchDefinition & {
@@ -72,6 +73,8 @@ export type SourceGeneration = {
   rowCount: number;
   provenance: { connectorKind: string; bindingVersion: string };
   existingFrameId?: UUID;
+  /** Set when the source is another Insight's result. */
+  lineage?: FrameLineage;
 };
 
 export type PendingFrame = {
@@ -79,6 +82,8 @@ export type PendingFrame = {
   fieldIds: UUID[];
   rowCount: number;
   schema: InsightFetchReady["schema"];
+  /** Present on query results; a table's own frame needs none. */
+  lineage?: FrameLineage;
 };
 
 export type PublishMaterialization = {
@@ -400,6 +405,12 @@ function sourceGenerations(
   }));
 }
 
+type TransientResult = {
+  id: UUID;
+  registered: boolean;
+  lineage?: FrameLineage;
+};
+
 async function materializeOnce(
   dependencies: InsightMaterializerDependencies,
   args: {
@@ -408,7 +419,7 @@ async function materializeOnce(
     insight: EffectiveInsightDefinition;
   },
   ancestry: readonly UUID[] = [],
-  transientResults: Array<{ id: UUID; registered: boolean }> = [],
+  transientResults: TransientResult[] = [],
   publishedSourceGenerations: InsightSourceGeneration[] = [],
   transfer: TransferBudget,
   preferPublishedSources = false,
@@ -551,6 +562,14 @@ async function materializeOnce(
       },
       reused,
     );
+    result.lineage = computeFrameLineage({
+      insight: args.insight,
+      tables,
+      columnIds: result.schema.map(({ id }) => id),
+      upstream: sources.find(
+        ({ table }) => table.id === args.insight.baseTableId,
+      )?.lineage,
+    });
     // Keep upstream's conservative cleanup for wrappers that register then
     // discard a result when a request is cancelled.
     created.at(-1)!.registered = true;
@@ -595,7 +614,11 @@ async function materializeOnce(
       ...sourceGenerations(pendingSources, fetchedAt),
     );
     if (args.target.kind === "transient") {
-      transientResults.push({ id: result.id, registered: true });
+      transientResults.push({
+        id: result.id,
+        registered: true,
+        lineage: result.lineage,
+      });
     }
     return {
       status: "ready",
@@ -634,7 +657,7 @@ async function cleanupFailedMaterialization(
   dependencies: InsightMaterializerDependencies,
   target: MaterializationTarget,
   created: Array<{ id: UUID; registered: boolean }>,
-  transientResults: Array<{ id: UUID; registered: boolean }>,
+  transientResults: TransientResult[],
   publicationAttempted: boolean,
   error: unknown,
 ): Promise<void> {
@@ -655,7 +678,7 @@ async function resolveMaterializationSource(
   },
   tableId: UUID,
   ancestry: readonly UUID[],
-  transientResults: Array<{ id: UUID; registered: boolean }>,
+  transientResults: TransientResult[],
   publishedSourceGenerations: InsightSourceGeneration[],
   transfer: TransferBudget,
   preferPublishedSources: boolean,
@@ -706,6 +729,8 @@ async function resolveMaterializationSource(
     rowCount: ready.rowCount,
     provenance: ready.provenance,
     existingFrameId: ready.dataFrameId,
+    lineage: transientResults.find(({ id }) => id === ready.dataFrameId)
+      ?.lineage,
   };
 }
 

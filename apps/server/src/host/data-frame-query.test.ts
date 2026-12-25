@@ -53,6 +53,7 @@ describe("queryDataFrame", () => {
     } satisfies HostDataPlaneRuntime;
     const getDataFrame = vi.fn<() => Promise<unknown>>(async () => row);
     const ctx = {
+      principal: { kind: "user", userId: "local-user" },
       metadata: { getDataFrame },
       dataFrameStorage: storage,
       dataPlaneRuntime: runtime,
@@ -123,6 +124,7 @@ describe("queryDataFrame", () => {
         nativeTransfer: true,
       } satisfies HostDataPlaneRuntime;
       const ctx = {
+        principal: { kind: "user", userId: "local-user" },
         metadata: { getDataFrame: vi.fn(getDataFrame) },
         dataFrameStorage: storage,
         dataPlaneRuntime: runtime,

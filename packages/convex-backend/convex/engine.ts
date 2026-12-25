@@ -1057,7 +1057,23 @@ async function run(
           const updates = record(a.updates);
           if (!Object.keys(updates).length)
             throw new Error("Updates are required");
-          list[at] = { ...list[at], ...updates, id: key };
+          const current = list[at]!;
+          if (
+            isField &&
+            a.onlyIfSensitivity !== undefined &&
+            (current.sensitivity ?? "unclassified") !== a.onlyIfSensitivity
+          )
+            return { ok: true, skipped: true };
+          list[at] = {
+            ...current,
+            // Without a columnName the name is also the physical column. Keep
+            // it, so a rename never points the field at another column's data.
+            ...(isField && current.columnName === undefined
+              ? { columnName: current.name }
+              : {}),
+            ...updates,
+            id: key,
+          };
         }
       }
       if (!isField) for (const m of list) validateMetric(m, t === "insights");

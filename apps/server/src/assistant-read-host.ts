@@ -58,13 +58,26 @@ type ServerDataFrameRead = DataFrameRead & {
   analysis?: unknown;
 };
 
+/**
+ * How many rows a filter left is an answer about the filtered column, so a
+ * result's row count is given only when nothing chose its rows.
+ */
+function rowCountIsChosen(analysis: unknown): boolean {
+  const { definitionFingerprint, lineage } = (analysis ?? {}) as {
+    definitionFingerprint?: unknown;
+    lineage?: { rows?: unknown };
+  };
+  if (definitionFingerprint === undefined) return false;
+  return !Array.isArray(lineage?.rows) || lineage.rows.length > 0;
+}
+
 function toDataFrameRead(frame: ServerDataFrameRead): DataFrameRead {
   return {
     id: frame.id,
     name: frame.name,
     insightId: frame.insightId,
     fieldIds: frame.fieldIds,
-    rowCount: frame.rowCount,
+    ...(rowCountIsChosen(frame.analysis) ? {} : { rowCount: frame.rowCount }),
     columnCount: frame.columnCount,
     createdAt: frame.createdAt,
     lastRefreshedAt: frame.lastRefreshedAt,

@@ -3,11 +3,9 @@ import {
   createFieldsFromColumns,
   createSourceSchema,
   detectPrimaryKeyColumn,
-  inferStringColumnType,
-  isIsoMonth,
-  parseStringValueByType,
 } from "@dashframe/engine";
 import { createArrowIPCBufferFromRows } from "@dashframe/engine-browser";
+import { readColumn, readingHints } from "./column-types";
 
 /**
  * Represents CSV data as an array of string arrays.
@@ -38,87 +36,26 @@ export interface CSVConversionResult {
   columnCount: number;
 }
 
-const ZONELESS_ISO_DATE_TIME =
-  /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const ISO_OFFSET = /[+-]\d{2}:?\d{2}$/;
-
-function isValidIsoDate(raw: string): boolean {
-  if (!ISO_DATE.test(raw)) return false;
-  const date = new Date(`${raw}T00:00:00Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(raw);
-}
-
-function isValidZonelessIsoDateTime(raw: string): boolean {
-  if (!ZONELESS_ISO_DATE_TIME.test(raw)) return false;
-  const separatorIndex = raw.search(/[T ]/);
-  const datePart = raw.slice(0, separatorIndex);
-  const timeParts = raw.slice(separatorIndex + 1).split(":");
-  const hour = Number(timeParts[0]);
-  const minute = Number(timeParts[1]);
-  const second = Number(timeParts[2] ?? "0");
-  return (
-    isValidIsoDate(datePart) &&
-    Number.isInteger(hour) &&
-    hour >= 0 &&
-    hour <= 23 &&
-    Number.isInteger(minute) &&
-    minute >= 0 &&
-    minute <= 59 &&
-    second >= 0 &&
-    second < 60
-  );
-}
-
-function isIsoDateOrDateTime(raw: string): boolean {
-  if (ISO_DATE.test(raw)) return isValidIsoDate(raw);
-  if (ZONELESS_ISO_DATE_TIME.test(raw)) {
-    return isValidZonelessIsoDateTime(raw);
-  }
-  const zoneless = raw.endsWith("Z")
-    ? raw.slice(0, -1)
-    : raw.replace(ISO_OFFSET, "");
-  return zoneless !== raw && isValidZonelessIsoDateTime(zoneless);
-}
-
-function inferCsvStringColumnType(raw: string | undefined): Field["type"] {
-  const type = inferStringColumnType(raw);
-  if (type !== "date" || raw === undefined) return type;
-  return isIsoDateOrDateTime(raw) ? "date" : "string";
-}
-
-function inferCsvColumnType(
-  rows: string[][],
-  columnIndex: number,
-): Field["type"] {
-  let inferredType: Field["type"] = "unknown";
-  const present = rows
-    .map((row) => row[columnIndex])
-    .filter((raw): raw is string => raw !== undefined && raw !== "");
-  // `2024-01` reads as a month only when every value is one.
-  if (present.length > 0 && present.every(isIsoMonth)) return "date";
-
-  for (const raw of present) {
-    const valueType = inferCsvStringColumnType(raw);
-    if (inferredType === "unknown") {
-      inferredType = valueType;
-    } else if (valueType !== inferredType) {
-      return "string";
+/**
+ * Gives every column its own name. Rows are keyed by name, so a repeated or
+ * missing heading would otherwise lose a column's values.
+ */
+function columnNames(header: string[]): string[] {
+  const taken = new Set(header);
+  const seen = new Set<string>();
+  return header.map((heading, index) => {
+    const base = heading.trim() === "" ? `Column ${index + 1}` : heading;
+    const isFree = (name: string) =>
+      !seen.has(name) && (name === heading || !taken.has(name));
+    let name = base;
+    let copy = 2;
+    while (!isFree(name)) {
+      name = `${base} ${copy}`;
+      copy += 1;
     }
-  }
-
-  return inferredType;
-}
-
-function parseCsvStringValue(
-  raw: string | undefined,
-  type: Field["type"],
-): unknown {
-  const normalized =
-    type === "date" && raw !== undefined && ZONELESS_ISO_DATE_TIME.test(raw)
-      ? `${raw.replace(" ", "T")}Z`
-      : raw;
-  return parseStringValueByType(normalized, type);
+    seen.add(name);
+    return name;
+  });
 }
 
 /**
@@ -127,6 +64,12 @@ function parseCsvStringValue(
 export async function csvToDataFrame(
   csvData: CSVData,
   dataTableId: UUID,
+  options: {
+    /** What separated the values; it hints at how numbers are written. */
+    delimiter?: string;
+    /** Overrides the locale for dates like `03/04/2026`. */
+    dayFirst?: boolean;
+  } = {},
 ): Promise<CSVConversionResult> {
   // Step 1: Parse CSV and infer schema
   const data = Array.isArray(csvData[0])
@@ -141,24 +84,28 @@ export async function csvToDataFrame(
     row.some((cell) => cell !== undefined && cell !== ""),
   );
 
-  // Create columns from CSV headers and infer types
-  const userColumns = header.map((name, index) => {
-    return {
-      name,
-      type: inferCsvColumnType(rowsData, index),
-    };
-  });
+  const names = columnNames(header);
+  const columns = names.map((_, index) => rowsData.map((row) => row[index]));
+  const hints = readingHints(
+    columns,
+    options.delimiter ?? ",",
+    options.dayFirst,
+  );
+  const readers = columns.map((raws) => readColumn(raws, hints));
+  const userColumns = names.map((name, index) => ({
+    name,
+    type: readers[index]!.type,
+  }));
 
   const primaryKey = detectPrimaryKeyColumn(userColumns);
 
   // Create rows with parsed values
-  const rows = rowsData.map((row) =>
-    header.reduce<Record<string, unknown>>((acc, key, colIndex) => {
-      const column = userColumns[colIndex];
-      if (column) acc[key] = parseCsvStringValue(row[colIndex], column.type);
-      return acc;
-    }, {}),
-  );
+  const rows = rowsData.map((row) => {
+    const record: Record<string, unknown> = {};
+    for (let index = 0; index < names.length; index++)
+      record[names[index]!] = readers[index]!.read(row[index]);
+    return record;
+  });
 
   const sourceSchema: SourceSchema = createSourceSchema(userColumns);
   const fields: Field[] = createFieldsFromColumns(userColumns, dataTableId);
@@ -178,4 +125,5 @@ export async function csvToDataFrame(
 // Parser Utility
 // ============================================================================
 
-export { parseCSV } from "./parser";
+export { decodeText } from "./decode";
+export { detectDelimiter, parseCSV } from "./parser";

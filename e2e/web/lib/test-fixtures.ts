@@ -61,7 +61,7 @@ async function openLocalFilesConnector(page: Page): Promise<void> {
   // uploaded a data source called "Local Files" also appears in the picker.
   await page
     .getByRole("button", {
-      name: /Upload a CSV or JSON file from your computer/,
+      name: /Upload a CSV, TSV, Excel or JSON file from your computer/,
     })
     .click();
   await expect(fileInput).toHaveCount(1);

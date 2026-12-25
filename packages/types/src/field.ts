@@ -87,10 +87,15 @@ export function isFieldRestricted(field: Pick<Field, "sensitivity">): boolean {
  * @param reasons - Classifier suggestion reasons when the user is confirming
  *   a suggestion; their presence records the marking as classifier-sourced.
  */
+export type FieldSensitivityUpdate = Pick<
+  Field,
+  "sensitivity" | "sensitivityReason" | "sensitivitySource"
+>;
+
 export function buildSensitivityUpdate(
   sensitivity: FieldSensitivity,
   reasons?: string[],
-): Pick<Field, "sensitivity" | "sensitivityReason" | "sensitivitySource"> {
+): FieldSensitivityUpdate {
   if (sensitivity === "sensitive" && reasons?.length) {
     return {
       sensitivity,

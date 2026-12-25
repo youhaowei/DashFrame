@@ -7,6 +7,7 @@ export type HostOperationName =
   | "ingestLocalDataFrame"
   | "queryDataFrame"
   | "measureFrameDensity"
+  | "requestColumnReview"
   | "profileDataFrame"
   | "countTableColumns"
   | "removeDataFrameEntry"

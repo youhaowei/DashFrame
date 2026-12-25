@@ -72,7 +72,7 @@ export interface UseInsightPaginationOptions {
 
 /** A sampled frame holds fewer rows than its result; the host counted them. */
 function wholeRowCount(
-  frame: { rowCount: number; totalRowCount?: number },
+  frame: { rowCount?: number; totalRowCount?: number },
   inFrame: number,
 ) {
   return frame.totalRowCount ?? inFrame;
