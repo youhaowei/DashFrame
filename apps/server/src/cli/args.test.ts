@@ -78,10 +78,10 @@ it.each<[string, boolean]>([
   expect(isServe(line.split(" "))).toBe(expected);
 });
 
-it("leaves `-h` alone where a command's flag takes it as its value", () => {
-  const args = ["request-column-review", "--reason", "-h"];
-  expect(takeGlobalOptions(args)).toMatchObject({
-    options: { help: false },
-    rest: args,
-  });
+it.each([
+  ["request-column-review --reason -h", false],
+  ["request-column-review --reason=--help", false],
+  ["review --print -h", true],
+])("reads `dashframe %s` as asking for help: %s", (line, help) => {
+  expect(takeGlobalOptions(line.split(" ")).options.help).toBe(help);
 });

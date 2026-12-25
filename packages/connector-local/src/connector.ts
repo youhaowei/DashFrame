@@ -153,6 +153,7 @@ export class LocalFileConnector extends FileSourceConnector {
           name: DEFAULT_SHEET.test(sheet.name)
             ? name
             : `${name} - ${sheet.name}`,
+          sheet: sheet.name,
           parse: (id) => csvToDataFrame(sheet.rows, id),
         }));
       }

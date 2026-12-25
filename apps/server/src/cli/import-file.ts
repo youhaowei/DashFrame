@@ -15,6 +15,7 @@ import {
 } from "@dashframe/types";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { UsageError } from "./args";
 import { HostError, type Connection } from "./connection";
 
 function countMetric(tableId: UUID): Metric {
@@ -40,13 +41,30 @@ async function readTable(
   return table;
 }
 
-type ParsedFile = Awaited<ReturnType<LocalFileConnector["parse"]>>;
+type FileTable = Awaited<ReturnType<LocalFileConnector["openTables"]>>[number];
+type ParsedFile = Awaited<ReturnType<FileTable["parse"]>>;
 
-async function parseFile(file: string, tableId: UUID): Promise<ParsedFile> {
-  const parsed = await new LocalFileConnector().parse(
+/** The file's one table, or the sheet named when a workbook has several. */
+async function openTable(file: string, sheet?: string): Promise<FileTable> {
+  const tables = await new LocalFileConnector().openTables(
     new File([new Uint8Array(await readFile(file))], path.basename(file)),
-    tableId,
   );
+  const sheets = tables.flatMap((table) => table.sheet ?? []);
+  if (sheet !== undefined && !sheets.length)
+    throw new UsageError("--sheet is for Excel files.");
+  const table =
+    sheet === undefined && tables.length === 1
+      ? tables[0]
+      : tables.find((candidate) => candidate.sheet === sheet);
+  if (!table)
+    throw new UsageError(
+      `Name one sheet with --sheet: ${sheets.map((name) => JSON.stringify(name)).join(", ")}.`,
+    );
+  return table;
+}
+
+async function parseTable(table: FileTable, id: UUID): Promise<ParsedFile> {
+  const parsed = await table.parse(id);
   if (!localArrowSizeIsAllowed(parsed.arrowBuffer.byteLength))
     throw new Error(
       `This file is too large to store once imported (limit ${LOCAL_ARROW_LIMIT_MB}MB).`,
@@ -151,7 +169,7 @@ function replaceTable(
 
 export async function importFile(
   connection: Connection,
-  options: { file: string; name?: string; replace?: string },
+  options: { file: string; name?: string; replace?: string; sheet?: string },
 ) {
   const fileName = path.basename(options.file);
   const dataSourceId = await deterministicDataSourceId("local");
@@ -161,11 +179,9 @@ export async function importFile(
   if (existing && existing.dataSourceId !== dataSourceId)
     throw new Error("Only a table imported from a file can be replaced.");
   const tableId = existing?.id ?? (crypto.randomUUID() as UUID);
-  const parsed = await parseFile(options.file, tableId);
-  const name =
-    options.name ??
-    existing?.name ??
-    fileName.replace(/\.(csv|tsv|xlsx|json)$/i, "");
+  const table = await openTable(options.file, options.sheet);
+  const parsed = await parseTable(table, tableId);
+  const name = options.name ?? existing?.name ?? table.name;
   const fields = existing
     ? mergeReplacementFields(parsed.fields, existing.fields)
     : parsed.fields;

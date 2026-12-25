@@ -115,8 +115,11 @@ function flagValue(
 ): { raw: string; used: 0 | 1 } {
   if (flagKind(schema) === "boolean" && next !== "true" && next !== "false")
     return { raw: "true", used: 0 };
-  if (next === undefined || next.startsWith("--"))
-    throw new UsageError(`${flag} needs a value.`);
+  if (next === undefined) throw new UsageError(`${flag} needs a value.`);
+  if (next.startsWith("--"))
+    throw new UsageError(
+      `${flag} needs a value. Write ${flag}=${next} if that is the value.`,
+    );
   return { raw: next, used: 1 };
 }
 

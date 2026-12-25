@@ -96,6 +96,8 @@ export interface FileParseResult {
 export interface FileTable {
   /** The table's name, without the file extension. */
   name: string;
+  /** The sheet it comes from, in a workbook. */
+  sheet?: string;
   parse(tableId: UUID): Promise<FileParseResult>;
 }
 
