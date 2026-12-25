@@ -1,6 +1,7 @@
 import {
   getFieldSensitivity,
   isFieldRestricted,
+  type DataTable,
   type Field,
   type UUID,
 } from "@dashframe/types";
@@ -38,6 +39,26 @@ async function findTable(port: SharedToolPort, tableId: string) {
   );
   if (!table) throw new Error("Data table not found.");
   return table;
+}
+
+/** One page, and the table as it was when the host decided what to withhold. */
+async function readRows(
+  port: SharedToolPort,
+  table: DataTable,
+  dataFrameId: UUID,
+  options: Parameters<SharedToolPort["queryRows"]>[1],
+) {
+  const page = await port.queryRows(dataFrameId, options);
+  const readable = new Set<string>(
+    table.fields
+      .filter((field) => !isFieldRestricted(field))
+      .map(({ id }) => id),
+  );
+  // A person marked a column between the two reads.
+  const changed =
+    page.status === "ready" &&
+    page.schema?.some(({ id, restricted }) => restricted && readable.has(id));
+  return { page, table: changed ? await findTable(port, table.id) : table };
 }
 
 function rowsByFieldName(
@@ -249,15 +270,15 @@ const describeTable: SharedTool = {
   },
   annotations: { readOnlyHint: true, untrustedContentHint: true },
   async run(port, rawInput) {
-    const table = await findTable(
+    const found = await findTable(
       port,
       stringValue(inputRecord(rawInput), "tableId"),
     );
     // A table whose columns are all hidden can refuse the read; its columns
     // are still worth describing.
-    const page = table.dataFrameId
-      ? await port.queryRows(table.dataFrameId, { limit: 5 })
-      : null;
+    const { page, table } = found.dataFrameId
+      ? await readRows(port, found, found.dataFrameId, { limit: 5 })
+      : { page: null, table: found };
     const allHidden = table.fields.every((field) => isFieldRestricted(field));
     if (page?.status === "failed" && !allHidden) throw new Error(page.message);
     const ready = page?.status === "ready" ? page : null;
@@ -356,16 +377,16 @@ const queryData: SharedTool = {
   annotations: { readOnlyHint: true, untrustedContentHint: true },
   async run(port, rawInput) {
     const input = inputRecord(rawInput);
-    const table = await findTable(port, stringValue(input, "tableId"));
-    if (!table.dataFrameId) throw new Error("Data table has no loaded data.");
+    const found = await findTable(port, stringValue(input, "tableId"));
+    if (!found.dataFrameId) throw new Error("Data table has no loaded data.");
     const fieldIds = new Set(optionalStringArray(input, "fieldIds"));
-    const known = new Set<string>(table.fields.map((field) => field.id));
+    const known = new Set<string>(found.fields.map((field) => field.id));
     if ([...fieldIds].some((id) => !known.has(id)))
       throw new Error("fieldIds contains a field outside this table.");
-    const page = await port.queryRows(table.dataFrameId, {
+    const { page, table } = await readRows(port, found, found.dataFrameId, {
       offset: boundedInteger(input.offset, 0, 0, 1_000_000, "offset"),
       limit: boundedInteger(input.limit, 50, 1, 100, "limit"),
-      sort: parseTableSort(input.sort, table.fields),
+      sort: parseTableSort(input.sort, found.fields),
     });
     if (page.status === "failed") throw new Error(page.message);
     const selected = fieldIds.size

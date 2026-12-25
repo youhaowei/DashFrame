@@ -33,6 +33,8 @@ export interface ProjectLists {
 export type RowPage =
   | {
       status: "ready";
+      /** Columns the host left out are marked restricted. */
+      schema?: readonly { id: string; restricted?: true }[];
       rows: readonly Record<string, unknown>[];
       totalCount: number;
       page: { offset: number; limit: number; returned: number };
