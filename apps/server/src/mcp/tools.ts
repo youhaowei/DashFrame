@@ -550,7 +550,7 @@ function queryInput(input: {
     )
   )
     throw new Error(
-      "With groupDates, a filter on a metric would drop single dates before they are added up. Read the grouped result and pick the periods from it. To filter rows by a metric's source column, name it field_<field id> with - written as _.",
+      "With groupDates, a filter on a metric would drop single dates before they are added up. Read the grouped result and pick the periods from it. To filter rows by a metric's source column, name it by its field id.",
     );
   return {
     ...rest,
@@ -917,7 +917,11 @@ function createDataTools(
   const filter = Type.Object(
     {
       id: Type.Optional(Type.String()),
-      field: Type.String({ minLength: 1 }),
+      field: Type.String({
+        minLength: 1,
+        description:
+          "A field id or column name, which filters rows before they are added up, or metric_<metric id> with - written as _, which filters the totals. The column name of a metric's source filters its total; use the field id to filter its rows. Unknown fields fail with FETCH_INVALID_REFERENCE.",
+      }),
       operator: Type.Union([
         Type.Literal("eq"),
         Type.Literal("ne"),

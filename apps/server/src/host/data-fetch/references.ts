@@ -1,8 +1,8 @@
 /**
  * Caller-supplied reference checks for ephemeral `fetchData` definitions.
  *
- * The SQL builder skips a `selectedFields` entry it cannot find and ignores a
- * sort column outside the result, which turns a caller's typo into a silently
+ * The SQL builder skips a `selectedFields` entry or a filter it cannot find and
+ * ignores a sort column outside the result, which turns a caller's typo into a silently
  * different result. A preview definition comes straight from its caller, so
  * those references fail here, by name, before compilation.
  */
@@ -212,9 +212,59 @@ function unknownSorts(
   );
 }
 
+function filterProblem(
+  reference: string,
+  insight: EffectiveInsightDefinition,
+  fields: readonly Field[],
+): string | undefined {
+  if (
+    fields.some(
+      ({ id }) => id === reference || fieldIdToColumnAlias(id) === reference,
+    )
+  )
+    return undefined;
+  const named = fields.filter((field) => columnName(field) === reference);
+  if (named.length > 1)
+    return `${quoted(reference)} (ambiguous column name; use ${listed(
+      named.map(({ id }) => quoted(id)),
+    )})`;
+  if (named.length) return undefined;
+  if (
+    insight.metrics.some(
+      (metric) =>
+        metric.columnName === reference ||
+        metricIdToColumnAlias(metric.id) === reference,
+    )
+  )
+    return undefined;
+  return insight.metrics.some(({ id }) => id === reference)
+    ? `${quoted(reference)} (metric filters use ${quoted(metricIdToColumnAlias(reference))})`
+    : quoted(reference);
+}
+
+function unknownFilters(
+  insight: EffectiveInsightDefinition,
+  fields: readonly Field[],
+): string | undefined {
+  const references = new Set(insight.filters?.map(({ field }) => field));
+  const described = [...references].flatMap(
+    (reference) => filterProblem(reference, insight, fields) ?? [],
+  );
+  if (!described.length) return undefined;
+  return (
+    `Unknown filter fields: ${listed(described)}. ` +
+    `Filter by a field id or column name, or by metric_<metric id> for a ` +
+    `metric's total. Valid fields: ${listed(
+      fields.map(
+        (field) => `${truncate(field.id)} (${quoted(columnName(field))})`,
+      ),
+    )}.`
+  );
+}
+
 /**
- * Fails a caller-supplied definition whose `selectedFields` or `sorts` name
- * something the compiled query cannot produce. `fields` are the available
+ * Fails a caller-supplied definition whose `selectedFields`, `filters` or
+ * `sorts` name something the compiled query cannot produce. `fields` are the available
  * fields of the base and joined tables (or the base Insight's outputs).
  */
 export function assertInsightReferences(
@@ -223,6 +273,7 @@ export function assertInsightReferences(
 ): void {
   const problems = [
     unknownSelectedFields(insight, fields),
+    unknownFilters(insight, fields),
     unknownSorts(insight, fields),
   ].filter((problem): problem is string => problem !== undefined);
   if (problems.length)

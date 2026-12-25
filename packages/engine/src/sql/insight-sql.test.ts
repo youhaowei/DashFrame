@@ -855,6 +855,14 @@ describe("buildInsightSQL — null handling and edge cases", () => {
     expect(sql).not.toContain("GROUP BY");
   });
 
+  it("filters rows, not the total, when a filter names a metric's source by field id", () => {
+    const sql = build(
+      groupedInsight([{ field: AMOUNT_FIELD_ID, operator: "gt", value: 10 }]),
+    );
+    expect(sql).toContain(`WHERE "${amountAlias}" > 10`);
+    expect(sql).not.toContain("HAVING");
+  });
+
   it("routes a shared dimension+metric column to WHERE (dimension membership wins)", () => {
     // `amount` is both selected as a grouped dimension AND the metric's source.
     // Dimension membership takes precedence → WHERE (the grouped value is in
