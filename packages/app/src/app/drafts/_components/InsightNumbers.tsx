@@ -78,7 +78,9 @@ function readColumns(
         id,
         label: labels[id] ?? id,
         metric,
-        grain: group ? JSON.stringify(group) : grain,
+        // The host groups by the insight's own periods first: a year's total put
+        // in January is not January's, so both groupings must match.
+        grain: group ? JSON.stringify([grains.get(id), group]) : grain,
         format: (value) => {
           if (metric)
             return formatted.has(id)
