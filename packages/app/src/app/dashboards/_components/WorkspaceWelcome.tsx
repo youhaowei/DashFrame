@@ -9,6 +9,7 @@ import {
   useRegistryVersion,
 } from "@/lib/connectors/registry";
 import { matchesFileAccept } from "@/lib/file-accept";
+import { createSampleDashboard } from "@/lib/reports/sample-dashboard";
 import type { FileSourceConnector } from "@dashframe/engine";
 import { useNavigate } from "@tanstack/react-router";
 import { Button, cn } from "@wystack/ui-react";
@@ -37,8 +38,10 @@ export type WelcomeSession = ReturnType<typeof useWelcomeSession>;
  * What the welcome is doing, held by the reports page rather than the welcome
  * itself. A first import creates Local Files before its table is stored, so the
  * project stops being empty mid-import; the page keeps the welcome up while
- * `held`, and the progress and any failure survive that flip. One synchronous
- * lock covers every way off the welcome — a drop, a chosen file, a blank
+ * `held`, and the progress and any failure survive that flip. The sample goes
+ * further: its dashboard is listed, and taken back if its draft fails, before
+ * it settles, so the session must outlive the empty state itself. One synchronous
+ * lock covers every way off the welcome — a file, the sample, a blank
  * dashboard — since a second action can land before the first re-renders.
  */
 export function useWelcomeSession({
@@ -56,6 +59,7 @@ export function useWelcomeSession({
   const activeRef = useRef(true);
   const [importing, setImporting] = useState<string | null>(null);
   const [creatingBlank, setCreatingBlank] = useState(false);
+  const [loadingSample, setLoadingSample] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -117,15 +121,41 @@ export function useWelcomeSession({
     }
   };
 
+  /** A finished dashboard over made-up orders, with a draft to review. */
+  const openSample = async () => {
+    if (lockRef.current || isCreating) return;
+    const connector = localFilesConnector();
+    if (!connector) {
+      setError("Sample data isn't ready yet. Try again in a moment.");
+      return;
+    }
+    lockRef.current = true;
+    setError(null);
+    setLoadingSample(true);
+    try {
+      const dashboardId = await createSampleDashboard(connector);
+      if (activeRef.current)
+        navigate({ to: `/dashboards/${dashboardId}` } as never);
+    } catch (err) {
+      console.error("[WorkspaceWelcome] sample dashboard failed:", err);
+      setError("Couldn't load the sample data. Try again.");
+    } finally {
+      lockRef.current = false;
+      setLoadingSample(false);
+    }
+  };
+
   const creating = creatingBlank || isCreating;
   return {
     importing,
+    loadingSample,
     creating,
     error,
-    busy: importing !== null || creating,
+    busy: importing !== null || loadingSample || creating,
     /** The welcome's own import is running or its failure is showing. */
-    held: importing !== null || error !== null,
+    held: importing !== null || loadingSample || error !== null,
     importOne,
+    openSample,
     createBlank,
   };
 }
@@ -133,7 +163,8 @@ export function useWelcomeSession({
 /**
  * The reports page of a project with nothing in it: the one place the product
  * introduces itself. Data comes first — a file dropped here becomes a table of
- * Local Files — then the agent connection, then a report with nothing on it.
+ * Local Files, or sample data stands in for one — then the agent connection,
+ * then a report with nothing on it.
  */
 export function WorkspaceWelcome({ session }: { session: WelcomeSession }) {
   const navigate = useNavigate();
@@ -145,7 +176,16 @@ export function WorkspaceWelcome({ session }: { session: WelcomeSession }) {
   const dragDepth = useRef(0);
   const [dragging, setDragging] = useState(false);
   const [agentOpen, setAgentOpen] = useState(false);
-  const { importing, creating, error, busy, importOne, createBlank } = session;
+  const {
+    importing,
+    loadingSample,
+    creating,
+    error,
+    busy,
+    importOne,
+    openSample,
+    createBlank,
+  } = session;
 
   const endDrag = () => {
     dragDepth.current = 0;
@@ -237,6 +277,18 @@ export function WorkspaceWelcome({ session }: { session: WelcomeSession }) {
               }
             />
           </div>
+          <p className="mt-4 text-[13px] leading-5 text-neutral-fg-subtle">
+            No file at hand?{" "}
+            <Button
+              variant="link"
+              label={
+                loadingSample ? "Loading sample data…" : "Explore sample data"
+              }
+              disabled={busy}
+              onClick={openSample}
+              className="inline-flex h-auto rounded-sm p-0 text-[13px] leading-5 font-normal text-neutral-fg underline decoration-neutral-fg/25 hover:decoration-neutral-fg/60"
+            />
+          </p>
           <input
             ref={inputRef}
             type="file"
