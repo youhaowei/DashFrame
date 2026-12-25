@@ -1,15 +1,12 @@
-import { useArtifactList } from "@/data/artifact-lists";
-import { queryStatus } from "@/data/query-status";
-import { api } from "@dashframe/convex-backend/api";
+import type { ChangeNames } from "@/components/preview-diff/readable-values";
 import { Button, cn } from "@wystack/ui-react";
 import { AlertCircleIcon } from "@wystack/ui-react/icons";
-import { useId, useMemo, useState } from "react";
+import { useId, useState } from "react";
 import {
   describeSide,
   kindNoun,
   placeLabel,
   stepSummaries,
-  type ConflictNames,
   type ConflictPlace,
   type DraftConflict,
 } from "./conflict-copy";
@@ -20,7 +17,7 @@ export type ConflictChoice = { key: string; keep: Keep };
 
 export interface DraftConflictsProps {
   review: DraftReview;
-  visualizationName: (id: string) => string | undefined;
+  names: ChangeNames;
   busy: boolean;
   onResolve: (choices: ConflictChoice[]) => void;
 }
@@ -32,7 +29,7 @@ export interface DraftConflictsProps {
  */
 export function DraftConflicts({
   review,
-  visualizationName,
+  names,
   busy,
   onResolve,
 }: DraftConflictsProps) {
@@ -40,22 +37,6 @@ export function DraftConflicts({
   // Keyed by the state each conflict was read in: if the project changes
   // again, the new conflict starts unanswered.
   const [picked, setPicked] = useState<Record<string, Keep>>({});
-  const { data: tables } = queryStatus(
-    useArtifactList({ query: api.app.listDataTables, args: {} }),
-  );
-  const names = useMemo<ConflictNames>(() => {
-    const columns = new Map(
-      (tables ?? []).flatMap((table) =>
-        [...table.fields, ...table.metrics].map(
-          (column) => [column.id as string, column.name] as const,
-        ),
-      ),
-    );
-    return {
-      visualization: visualizationName,
-      column: (id) => columns.get(id),
-    };
-  }, [tables, visualizationName]);
 
   const choices = conflicts.flatMap(({ key }): ConflictChoice[] => {
     const keep = picked[key];
@@ -121,7 +102,7 @@ function Conflict({
   onKeep,
 }: {
   conflict: DraftConflict;
-  names: ConflictNames;
+  names: ChangeNames;
   steps: string[];
   keep: Keep | null;
   disabled: boolean;
@@ -186,7 +167,7 @@ function artifactLabel(places: ConflictPlace[]): string {
 
 function conflictTitle(
   { places, reason }: DraftConflict,
-  names: ConflictNames,
+  names: ChangeNames,
 ): string {
   const { kind, name } = places[0]!;
   const artifact = `${kindNoun(kind)} “${name}”`;
@@ -209,7 +190,7 @@ function Sides({
 }: {
   places: ConflictPlace[];
   side: Keep;
-  names: ConflictNames;
+  names: ChangeNames;
 }) {
   return places.map((place) => {
     const live = describeSide(place, place.live, names),

@@ -1,7 +1,7 @@
 import type { QueryCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 import type { ArtifactKind } from "@dashframe/types";
-import { execute } from "./engine";
+import { batchStep } from "./engine";
 import { conflictBaseline, historicalGraph } from "./ga4Contracts";
 import { graphKey, type Change, type Graph } from "./graph";
 import { artifactKinds, type ArtifactRow, type ArtifactTable } from "./model";
@@ -143,8 +143,8 @@ function changedParts(before: Parts, after: Parts): string[] {
 type Touches = Map<string, Set<number>>;
 
 /**
- * Run the draft one command at a time, noting what each one changes. Stops at
- * a command that no longer runs and returns its index.
+ * Run the draft one command at a time, noting what each one changes. Skips the
+ * commands that no longer run and returns their indexes.
  */
 async function trace(
   graph: Graph,
@@ -153,7 +153,7 @@ async function trace(
   now: number,
   rows: ReadonlySet<string>,
   touches: Touches,
-): Promise<number | null> {
+): Promise<Set<number>> {
   const note = (key: string, index: number) => {
     const indexes = touches.get(key) ?? new Set<number>();
     touches.set(key, indexes.add(index));
@@ -168,16 +168,20 @@ async function trace(
     ))
       note(`${row}|${part}`, index);
   };
-  for (const [index, command] of commands.entries()) {
+  const failed = new Set<number>(),
+    step = batchStep(graph, commands, workspaceId, now, { host: true });
+  for (const index of commands.keys()) {
     const mark = graph.mark();
     try {
-      await execute(graph, [command], workspaceId, now, { host: true });
+      await step(index);
     } catch {
-      return index;
+      graph.restore(mark);
+      failed.add(index);
+      continue;
     }
     for (const change of graph.changesSince(mark)) noteChange(change, index);
   }
-  return null;
+  return failed;
 }
 
 function shown(property: string, value: Json | undefined): Json | undefined {
@@ -330,8 +334,7 @@ export async function draftConflicts(
       after = rowParts(table, (await outcome.find(table, change.id)) ?? null);
     for (const part of changed) {
       const live = liveParts.get(part)?.value;
-      const overwrites =
-        failed === null && !sameValue(after.get(part)?.value, live);
+      const overwrites = !sameValue(after.get(part)?.value, live);
       const disagrees =
         edited.has(part) &&
         (change.editedKeys !== undefined ||
@@ -345,16 +348,32 @@ export async function draftConflicts(
         });
     }
   }
-  if (failed !== null)
-    for (const [row, change] of deletedTwice)
-      if (touches.get(`${row}|`)?.has(failed))
-        found.push({
-          reason: "liveDeleted",
-          row,
-          part: null,
-          place: wholePlace(change, null),
-        });
+  for (const [row, change] of deletedTwice)
+    if ([...(touches.get(`${row}|`) ?? [])].some((step) => failed.has(step)))
+      found.push({
+        reason: "liveDeleted",
+        row,
+        part: null,
+        place: wholePlace(change, null),
+      });
   return group(found, touches, failed);
+}
+
+/**
+ * The draft steps behind one conflict. A GA4 row conflicts on a whole key, so
+ * the part the live version changed may be one no step wrote; the steps that
+ * wrote the rest of that key, or failing that the row, are behind it then.
+ */
+function stepsBehind({ row, part }: Found, touches: Touches): Set<number> {
+  const exact = touches.get(`${row}|${part ?? ""}`);
+  if (exact || part === null) return new Set(exact);
+  const key = `${row}|${part.split(".")[0]!}`,
+    related = [...touches].filter(
+      ([touched]) => touched === key || touched.startsWith(`${key}.`),
+    );
+  return related.length
+    ? new Set(related.flatMap(([, steps]) => [...steps]))
+    : new Set(touches.get(`${row}|`));
 }
 
 /**
@@ -364,11 +383,11 @@ export async function draftConflicts(
 function group(
   found: Found[],
   touches: Touches,
-  failed: number | null,
+  failed: ReadonlySet<number>,
 ): DraftConflict[] {
   const groups: { entries: Found[]; steps: Set<number> }[] = [];
   for (const entry of found) {
-    const steps = new Set(touches.get(`${entry.row}|${entry.part ?? ""}`));
+    const steps = stepsBehind(entry, touches);
     const joined = groups.filter((g) => [...steps].some((s) => g.steps.has(s)));
     const merged = {
       entries: [...joined.flatMap((g) => g.entries), entry],
@@ -392,7 +411,7 @@ function group(
       commandIndexes,
       canKeepDraft:
         entries.every((e) => e.part !== null || e.reason === "draftDeletes") &&
-        (failed === null || !steps.has(failed)),
+        ![...steps].some((step) => failed.has(step)),
     };
   });
 }
