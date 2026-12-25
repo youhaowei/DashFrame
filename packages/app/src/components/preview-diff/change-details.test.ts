@@ -381,11 +381,11 @@ describe("getChangeDetails", () => {
         },
       }),
     ).toEqual([
-      ["Selected fields", "Product → Channel, an unnamed field"],
       [
         "Filters",
         "Product is not proj-004 → mrr is between 1 and 9; channel is one of direct, beta",
       ],
+      ["Selected fields", "Product → Channel, an unnamed field"],
       ["Sort", "None → Total MRR, descending"],
       ["Date grouping", "Channel month → Channel week"],
     ]);
@@ -555,18 +555,58 @@ describe("getChangeDetails", () => {
     expect(rows.some((row) => /filters:/.test(row))).toBe(false);
   });
 
-  it("does not describe detail rows for a create node", () => {
-    const node: PreviewDirectNode = {
-      ...insightNode("new-insight", "create"),
-      proposedDefinition: {
-        baseTableId: "table-1",
-        selectedFields: ["field-1"],
-      },
+  it("says what a new insight leaves out before anything else", () => {
+    const region = "34ad9fa6-a229-46ff-8c9b-ed50003507b6";
+    const sales = "2f903f6d-20c8-41d8-8b2f-29625fba60c3";
+    const names = {
+      field: (id: string) => (id === region ? "Region" : undefined),
+      metric: (id: string) => (id === sales ? "Sales" : undefined),
+      column: (column: string) => (column === "status" ? "Status" : undefined),
     };
+    const long = "x".repeat(200);
+    const rows = getChangeDetails(
+      {
+        ...insightNode("new-insight", "create"),
+        proposedDefinition: {
+          name: "Sales by region",
+          selectedFields: [region],
+          metrics: [
+            {
+              id: sales,
+              name: "Sales",
+              aggregation: "sum",
+              columnName: "amount",
+              filters: [{ field: "status", operator: "eq", value: "paid" }],
+            },
+          ],
+          filters: [
+            { field: "note", operator: "ne", value: long },
+            { field: "status", operator: "ne", value: "refunded" },
+          ],
+          sorts: [],
+          reporting: {
+            topN: {
+              fieldId: region,
+              measureId: sales,
+              count: 5,
+              direction: "desc",
+            },
+            dateRange: {
+              fieldId: region,
+              range: { type: "last_complete_days", count: 7 },
+            },
+          },
+        },
+      },
+      names,
+    ).map(({ label, note }) => [label, note]);
 
-    const rows = detailRows(node);
-
-    expect(rows.some((row) => /baseTableId:/.test(row))).toBe(false);
-    expect(rows.some((row) => /selectedFields:/.test(row))).toBe(false);
+    expect(rows).toEqual([
+      ["Filters", expect.stringMatching(/…; Status is not refunded$/)],
+      ["Metrics", "“Sales”, sum of amount, only where Status equals paid"],
+      ["Top groups", "Highest 5 of Region by Sales"],
+      ["Period", "Region: last 7 complete days"],
+      ["Selected fields", "Region"],
+    ]);
   });
 });

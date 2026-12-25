@@ -13,6 +13,7 @@ import type {
 } from "@dashframe/types";
 import {
   isRecord,
+  readableFilters,
   readableValue,
   sentenceCase,
   type ChangeNames,
@@ -87,6 +88,8 @@ export type ChangeDetail = {
   note: string;
   /** Technical detail worth keeping but not leading with, e.g. a tile's place. */
   meta?: string;
+  /** The change decides which data is counted, so it must always be shown. */
+  leavesRowsOut?: boolean;
 };
 
 type DetailRow = Omit<ChangeDetail, "label" | "note"> & { note?: string };
@@ -118,6 +121,7 @@ const SETTING_LABELS: Record<string, Record<string, string>> = {
     seriesColors: "Category colors",
   },
   reporting: {
+    dateRange: "Period",
     dateGrains: "Date grouping",
     pivotFields: "Pivot columns",
     measureIds: "Shown metrics",
@@ -185,12 +189,17 @@ function presentDetails(
   }));
 }
 
+/** The setting a row is about: "reporting · limit" → "limit". */
+function settingKey(key: string): string {
+  return key.split(" · ").at(-1) ?? key;
+}
+
 function changeNote(row: DetailRow, names?: ChangeNames): string {
   if (row.key === "chartType")
     return row.before === undefined || row.before === null
       ? `Set to ${chartTypeName(row.after)}`
       : `${chartTypeName(row.before)} → ${chartTypeName(row.after)}`;
-  const valueKey = row.key.split(" · ").at(-1)!;
+  const valueKey = settingKey(row.key);
   // A note's text is shown whole, before and after, under the change.
   if (valueKey === "content") return "Text changed";
   // Tile ids mean nothing to a reviewer, and their charts' names are not here.
@@ -460,6 +469,9 @@ function itemSummary(item: IdentifiedItem, names?: ChangeNames): string {
         ? `${item.aggregation} of ${item.columnName}`
         : item.aggregation,
     );
+  // Rows a metric leaves out change its number as much as an insight's filter.
+  const counted = readableFilters(item.filters, names);
+  if (counted) parts.push(`only where ${counted}`);
   return parts.join(", ");
 }
 
@@ -498,16 +510,7 @@ function listItemDetails(
       });
       continue;
     }
-    // A tile already reads as what it holds ("chart “Revenue”"). Keep a short
-    // chart id fallback so field rows stay distinguishable if names are loading.
-    const prefix = key === "items" ? "" : `${noun} `;
-    details.push(
-      ...changedFieldRows(
-        prefix + itemLabel(previous, names, { fallbackId: true }),
-        previous,
-        item,
-      ),
-    );
+    details.push(...keptItemDetails(key, previous, item, names));
   }
   for (const item of beforeItems)
     if (!afterIds.has(item.id))
@@ -521,6 +524,56 @@ function listItemDetails(
   if (details.length === 0) return null;
   const moved = orderDetail(noun, beforeItems, afterItems, names);
   return moved ? [...details, moved] : details;
+}
+
+function placeOf({ x, y, width, height }: Record<string, unknown>) {
+  return { x, y, width, height };
+}
+
+/** A tile's new place as one phrase; its grid numbers stay secondary. */
+function placementDetail(
+  label: string,
+  previous: IdentifiedItem,
+  item: IdentifiedItem,
+): DetailRow | null {
+  const before = placeOf(previous);
+  const after = placeOf(item);
+  if (valuesMatch(before, after)) return null;
+  const moved = before.x !== after.x || before.y !== after.y;
+  const resized =
+    before.width !== after.width || before.height !== after.height;
+  let note = moved ? "Moved" : "Resized";
+  if (moved && resized) note = "Moved and resized";
+  return {
+    key: `${label} · place`,
+    before,
+    after,
+    note,
+    meta: itemPlacement(item),
+  };
+}
+
+/** What differs in an item both lists hold. */
+function keptItemDetails(
+  key: string,
+  previous: IdentifiedItem,
+  item: IdentifiedItem,
+  names?: ChangeNames,
+): DetailRow[] {
+  const label = itemLabel(previous, names, { fallbackId: true });
+  if (key !== "items")
+    return changedFieldRows(
+      `${key.replace(/s$/, "")} ${label}`,
+      previous,
+      item,
+    );
+  // A tile already reads as what it holds ("chart “Revenue”"). Its short chart
+  // id fallback keeps rows distinguishable while names are loading.
+  const placed = placementDetail(label, previous, item);
+  return [
+    ...(placed ? [placed] : []),
+    ...changedFieldRows(label, previous, { ...item, ...placeOf(previous) }),
+  ];
 }
 
 /** One row per field that differs between two versions of an item. */
@@ -571,7 +624,87 @@ export function getChangeDetails(
   node: PreviewDirectNode,
   names?: ChangeNames,
 ): ChangeDetail[] {
-  return presentDetails(changeRows(node, names), names);
+  const rows =
+    node.kind === "insight" && node.change === "create"
+      ? newInsightDetails(node.proposedDefinition, names)
+      : presentDetails(changeRows(node, names), names);
+  if (node.kind !== "insight") return rows;
+  const marked = rows.map((row) =>
+    leavesRowsOut(row) ? { ...row, leavesRowsOut: true } : row,
+  );
+  return marked.toSorted(
+    (a, b) =>
+      Number(b.leavesRowsOut ?? false) - Number(a.leavesRowsOut ?? false),
+  );
+}
+
+const LEAVES_ROWS_OUT = new Set([
+  "filters",
+  "reporting · dateRange",
+  "reporting · topN",
+  "reporting · limit",
+]);
+
+function hasOwnFilters(metrics: unknown): boolean {
+  return [metrics]
+    .flat()
+    .some((metric) => isRecord(metric) && readableFilters(metric.filters));
+}
+
+/**
+ * Whether a row decides which data an insight counts, for the whole result or
+ * for one metric. A result can't show what it leaves out, so these lead and
+ * are never folded into "2 more".
+ */
+function leavesRowsOut({ key, before, after }: ChangeDetail): boolean {
+  if (LEAVES_ROWS_OUT.has(key) || key.endsWith(" · filters")) return true;
+  return key.startsWith("metric")
+    ? hasOwnFilters(before) || hasOwnFilters(after)
+    : false;
+}
+
+const NEW_INSIGHT_KEYS = [
+  "filters",
+  "source",
+  "selectedFields",
+  "metrics",
+  "joins",
+  "sorts",
+  "reporting",
+];
+
+/** What a new insight is set to, leaving out what it does not use. */
+function newInsightDetails(
+  definition: Record<string, unknown>,
+  names?: ChangeNames,
+): ChangeDetail[] {
+  const isSet = (value: unknown) =>
+    value !== undefined &&
+    value !== null &&
+    value !== false &&
+    !(Array.isArray(value) && value.length === 0) &&
+    !(isRecord(value) && Object.keys(value).length === 0);
+  return NEW_INSIGHT_KEYS.map((key) => ({
+    key,
+    before: undefined,
+    after: definition[key],
+  }))
+    .flatMap(settingRows)
+    .filter(({ after }) => isSet(after))
+    .map((row) => {
+      const metrics = row.key === "metrics" ? identifiedItems(row.after) : null;
+      return {
+        ...row,
+        label: row.label ?? changeLabel(row.key),
+        note: metrics
+          ? metrics.map((metric) => itemSummary(metric, names)).join("; ")
+          : readableValue(
+              settingKey(row.key),
+              redactSecretRefs(row.after),
+              names,
+            ),
+      };
+    });
 }
 
 function changeRows(node: PreviewDirectNode, names?: ChangeNames): DetailRow[] {

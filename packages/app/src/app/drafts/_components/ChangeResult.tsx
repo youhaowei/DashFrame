@@ -1,5 +1,4 @@
 import { MarkdownWidget } from "@/components/dashboards/MarkdownWidget";
-import { UnsavedVisualizationPreview } from "@/components/visualizations/VisualizationPreview";
 import { useSeenOnce } from "@/hooks/useSeenOnce";
 import type {
   Insight,
@@ -15,12 +14,14 @@ import {
   type DraftArtifacts,
 } from "./draft-artifacts";
 import type { DraftChange } from "./draft-review";
+import { ChartSide } from "./ChartSide";
+import { proposedLayout } from "./dashboard-layout";
+import { DashboardLayoutPreview } from "./DashboardLayoutPreview";
 import { InsightNumbers } from "./InsightNumbers";
 import { noteChanges, type NoteChange } from "./note-changes";
 
 type NodeChange = Extract<DraftChange, { type: "node" }>;
 
-const CHART_HEIGHT = 220; // px
 /** Charts an insight change redraws, before the rest are only counted. */
 const MAX_REDRAWN_CHARTS = 4;
 
@@ -30,7 +31,8 @@ export function hasResult({ node }: NodeChange): boolean {
   return (
     node.kind === "visualization" ||
     node.kind === "insight" ||
-    (node.kind === "dashboard" && noteChanges(node).length > 0)
+    (node.kind === "dashboard" &&
+      (noteChanges(node).length > 0 || proposedLayout(node) !== null))
   );
 }
 
@@ -54,7 +56,16 @@ export function ChangeResult({
   return (
     <div ref={ref} className="flex flex-col gap-3 px-3 pb-3">
       {node.kind === "dashboard" ? (
-        <Notes node={node} />
+        <>
+          {seen && !artifacts.isLoading && !artifacts.isError && (
+            <DashboardLayoutPreview
+              node={node}
+              diff={diff}
+              artifacts={artifacts}
+            />
+          )}
+          <Notes node={node} />
+        </>
       ) : (
         seen && (
           <ComputedResult change={change} diff={diff} artifacts={artifacts} />
@@ -184,38 +195,6 @@ function ChartComparison({
       after={
         after &&
         (sourceChanges ? <SourceChangesToo /> : <ChartSide {...after} />)
-      }
-    />
-  );
-}
-
-function ChartSide({
-  chart,
-  insight,
-  set,
-}: {
-  chart: Visualization;
-  insight: Insight;
-  set: ArtifactSet;
-}) {
-  const tables = [
-    insight.source.sourceId,
-    ...(insight.joins ?? []).map((join) => join.rightTableId),
-  ].flatMap((id) => set.tables.get(id) ?? []);
-  return (
-    <UnsavedVisualizationPreview
-      visualization={chart}
-      insight={insight}
-      dataTable={set.tables.get(insight.source.sourceId)}
-      metricLabelFields={tables.flatMap((table) => table.fields ?? [])}
-      height={CHART_HEIGHT}
-      fallback={
-        <p
-          className="flex items-center justify-center text-xs text-neutral-fg-subtle"
-          style={{ height: CHART_HEIGHT }}
-        >
-          Couldn&apos;t draw this chart.
-        </p>
       }
     />
   );

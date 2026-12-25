@@ -146,6 +146,46 @@ function readableJoin(
   return `${JOIN_LABELS[String(join.type)] ?? "Joined with"} ${table}`;
 }
 
+/** An ISO time at midnight reads as its day. */
+function readableDay(value: unknown): string {
+  return String(value).replace(/T00:00:00(?:\.000)?Z$/, "");
+}
+
+/** "Order date: last 7 complete days"; the end of a fixed range is excluded. */
+function readableDateRange(
+  value: Record<string, unknown>,
+  names: ChangeNames,
+): string | null {
+  const { fieldId, range } = value;
+  if (!isRecord(range) || typeof range.type !== "string") return null;
+  const period =
+    range.type === "absolute"
+      ? `from ${readableDay(range.start)} up to, not including, ${readableDay(range.end)}`
+      : range.type
+          .replaceAll("_", " ")
+          .replace(/^last complete/, `last ${String(range.count)} complete`);
+  return `${fieldName(String(fieldId), names)}: ${period}`;
+}
+
+/** "Highest 10 of Region by Sales". */
+function readableTopN(
+  value: Record<string, unknown>,
+  names: ChangeNames,
+): string {
+  const end = value.direction === "asc" ? "Lowest" : "Highest";
+  return `${end} ${String(value.count)} of ${fieldName(String(value.fieldId), names)} by ${metricName(String(value.measureId), names)}`;
+}
+
+/** The rows a metric counts, e.g. "Status is not refunded". */
+export function readableFilters(
+  filters: unknown,
+  names: ChangeNames = {},
+): string | null {
+  return Array.isArray(filters) && filters.length > 0
+    ? readableValue("filters", filters, names)
+    : null;
+}
+
 type ItemReader = (
   item: Record<string, unknown>,
   names: ChangeNames,
@@ -200,6 +240,10 @@ function readableKey(key: string, names: ChangeNames): string {
   return ID.test(key) ? readableText(key, names) : sentenceCase(key);
 }
 
+function shortened(text: string): string {
+  return text.length > MAX_LENGTH ? `${text.slice(0, MAX_LENGTH)}…` : text;
+}
+
 /** One value of a definition, as a reviewer would say it. */
 export function readableValue(
   key: string,
@@ -209,17 +253,22 @@ export function readableValue(
   const list = LISTS[key];
   let text: string;
   if (list && Array.isArray(value) && value.length > 0)
-    text = value
-      .map(
-        (item) =>
+    // Shortened one by one, so a long filter never hides the ones after it.
+    return value
+      .map((item) =>
+        shortened(
           (isRecord(item) ? list.read(item, names) : null) ??
-          generic(item, names),
+            generic(item, names),
+        ),
       )
       .join(list.separator);
+  else if (key === "dateRange" && isRecord(value))
+    text = readableDateRange(value, names) ?? generic(value, names);
+  else if (key === "topN" && isRecord(value)) text = readableTopN(value, names);
   else if (key === "source" && isRecord(value))
     text = names.source?.(String(value.sourceId)) ?? "another table";
   else if (FIELD_LISTS.has(key) && Array.isArray(value) && value.length > 0)
     text = value.map((id) => fieldName(String(id), names)).join(", ");
   else text = generic(value, names);
-  return text.length > MAX_LENGTH ? `${text.slice(0, MAX_LENGTH)}…` : text;
+  return shortened(text);
 }
