@@ -238,6 +238,8 @@ const ID_NAME_PATTERNS = [
   /_id$/i,
   /^id_/i,
   /Id$/, // camelCase: userId
+  /[\s-](?:id|no\.?)$/i, // spreadsheet headings: Order ID, Invoice No.
+  /(?:编号|单号|序号)$/,
   /^uuid$/i,
   /^guid$/i,
   /^_rowindex$/i,

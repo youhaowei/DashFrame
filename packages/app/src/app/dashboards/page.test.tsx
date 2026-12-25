@@ -631,7 +631,7 @@ describe("DashboardsPage – empty state", () => {
       expect(mockStoreFileTable).toHaveBeenCalledWith(
         "sales.csv",
         { fields: [] },
-        { overrideTableId: REPORT_ID },
+        { overrideTableId: REPORT_ID, tableName: "sales" },
       );
     });
 
@@ -642,7 +642,7 @@ describe("DashboardsPage – empty state", () => {
       const cases: [File[], RegExp][] = [
         [
           [new File(["x"], "notes.txt", { type: "text/plain" })],
-          /isn't a CSV or JSON file/,
+          /notes.txt" can't be imported/,
         ],
         [
           [
@@ -651,7 +651,7 @@ describe("DashboardsPage – empty state", () => {
           ],
           /one file at a time/,
         ],
-        [[], /Drop a CSV or JSON file from your computer/],
+        [[], /Drop a CSV, Excel or JSON file from your computer/],
       ];
       for (const [files, message] of cases) {
         drop(...files);
@@ -770,7 +770,7 @@ describe("DashboardsPage – empty state", () => {
       expect(
         (
           screen.getByLabelText(
-            "Choose a CSV or JSON file to import",
+            "Choose a CSV, Excel or JSON file to import",
           ) as HTMLInputElement
         ).disabled,
       ).toBe(true);
