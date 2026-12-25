@@ -901,6 +901,49 @@ it("rejects choices made before the live version moved again", async () => {
   ).rejects.toThrow("changed since review");
 });
 
+it("rejects a delete chosen before the live version changed again", async () => {
+  const { tableId } = await seed();
+  const draftId = await propose(cmd("DeleteNode", { id: tableId }));
+  const addField = (name: string) =>
+    commit(
+      cmd("AddField", {
+        nodeId: tableId,
+        field: { id: uuid(), name, tableId, type: "string" },
+      }),
+    );
+  await addField("first");
+  const review = await user().query(api.app.draftPublishReview, { draftId });
+  expect(review.conflicts).toMatchObject([
+    { reason: "draftDeletes", canKeepDraft: true },
+  ]);
+  await addField("second");
+  await expect(
+    user().mutation(api.app.resolveDraftConflicts, {
+      draftId,
+      expectedLogSignature: review.logSignature,
+      choices: [{ key: review.conflicts[0]!.key, keep: "draft" }],
+    }),
+  ).rejects.toThrow("changed since review");
+});
+
+it("still sees a live edit to a value the draft matched when a conflict was resolved", async () => {
+  const { sourceId, tableId } = await seed();
+  const draftId = await propose(
+    rename(tableId, "Same"),
+    rename(sourceId, "Draft"),
+  );
+  await commit(rename(tableId, "Same"), rename(sourceId, "Live"));
+  await resolve(draftId, "draft");
+  await commit(rename(tableId, "Later"));
+  expect(await conflictsOf(draftId)).toMatchObject([
+    { reason: "edited", places: [{ live: "Later", draft: "Same" }] },
+  ]);
+  await commit(cmd("DeleteNode", { id: tableId }));
+  expect(await conflictsOf(draftId)).toMatchObject([
+    { reason: "liveDeleted", commandIndexes: [0], canKeepDraft: false },
+  ]);
+});
+
 it("offers only the live version of an artifact deleted since the draft", async () => {
   const { tableId, sourceId } = await seed();
   const draftId = await propose(
