@@ -58,8 +58,8 @@ export async function requestHost<K extends HostOperationName>(
 let lastPreview: Promise<unknown> = Promise.resolve();
 
 /**
- * Computes unsaved results one at a time. The host runs one and refuses more
- * than a few waiting ones, and a draft's review can ask for dozens at once.
+ * Computes unsaved results one at a time. The host runs only one and its
+ * queue is bounded, and a draft's review can ask for dozens at once.
  */
 function previewInTurn<T>(run: () => Promise<T>): Promise<T> {
   const result = lastPreview.then(run);

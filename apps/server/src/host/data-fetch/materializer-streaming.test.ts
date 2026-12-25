@@ -16,7 +16,7 @@ import {
   type InsightMaterializerDependencies,
 } from "./materializer";
 import { productionMaterializerDependencies } from "./production";
-import { DEFAULT_TRANSFER_LIMITS, MAX_WAITING_TRANSFERS } from "./transfer";
+import { DEFAULT_TRANSFER_LIMITS } from "./transfer";
 
 const owned: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -161,22 +161,20 @@ describe("streaming immutable materialization", () => {
     const resolve = vi.spyOn(h.dependencies, "resolveSource");
     const first = h.run();
     await vi.waitFor(() => expect(h.observed).toHaveLength(0));
-    const queued = Array.from({ length: MAX_WAITING_TRANSFERS }, (_, index) =>
-      h.run(index + 1),
-    );
+    const queued = Array.from({ length: 64 }, (_, index) => h.run(index + 1));
     expect(h.run(1)).toBe(queued[0]);
     try {
-      await expect(h.run(MAX_WAITING_TRANSFERS + 1)).rejects.toThrow(
-        "FETCH_BUSY",
-      );
+      await expect(h.run(65)).rejects.toThrow("FETCH_BUSY");
       expect(resolve).toHaveBeenCalledOnce();
     } finally {
       resume();
     }
     expect((await first).rowCount).toBe(25_001);
     const results = await Promise.all(queued);
-    expect(results.map((result) => result.rowCount)).toEqual([1, 2, 3, 4]);
-    expect(h.publish).toHaveBeenCalledTimes(5);
+    expect(results.map((result) => result.rowCount)).toEqual(
+      queued.map((_, index) => index + 1),
+    );
+    expect(h.publish).toHaveBeenCalledTimes(65);
   });
 
   it("expires queued work without starting its source or cancelling the active run", async () => {

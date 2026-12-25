@@ -652,6 +652,9 @@ function mountStandaloneRoutes(
           csp.replace("upgrade-insecure-requests", ""),
         );
       }
+      // Hono keeps a header already set on the context over the response's own,
+      // so without this the API's no-store default would apply to every asset.
+      c.header("Cache-Control", response.headers.get("Cache-Control") ?? "");
       return response;
     });
 }

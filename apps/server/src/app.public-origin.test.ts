@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
@@ -68,10 +68,16 @@ describe.runIf(live)("runtime reply addressing", () => {
   beforeAll(async () => {
     dir = await mkdtemp(path.join(os.tmpdir(), "dashframe-public-origin-"));
     project = await openLocalProject({ dir, name: "Public origin" });
+    const webRoot = path.join(dir, "web");
+    await mkdir(path.join(webRoot, "assets"), { recursive: true });
+    await writeFile(path.join(webRoot, "index.html"), "synthetic app shell");
+    await writeFile(path.join(webRoot, "_headers"), "/*\n  X-Test: yes\n");
+    await writeFile(path.join(webRoot, "assets/app-abc123.js"), "synthetic");
     server = await createDashframeServer({
       project,
       authToken: token,
       publicOrigin: proxyOrigin,
+      web: { root: webRoot, origins: [] },
       // Every Origin the cases send must reach the handler, so the assertions
       // are about addressing rather than about the origin allowlist.
       corsOrigin: [proxyOrigin, otherOrigin, "null"],
@@ -99,6 +105,15 @@ describe.runIf(live)("runtime reply addressing", () => {
       status: "local-ready",
       config: { convexUrl: `${proxyOrigin}/api/convex` },
     });
+  });
+
+  it.each([
+    ["/assets/app-abc123.js", "public, max-age=31536000, immutable"],
+    ["/", "no-cache"],
+    ["/api/nope", "no-store"],
+  ])("sends %s with Cache-Control: %s", async (url, expected) => {
+    const reply = await fetch(`${server!.url}${url}`);
+    expect(reply.headers.get("Cache-Control")).toBe(expected);
   });
 
   it("links the OAuth callback page to the web app on the public origin", async () => {
