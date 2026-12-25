@@ -13,6 +13,12 @@ export type {
   SharedToolPort,
   StagedDraft,
 } from "./contract.js";
+export {
+  DATE_GROUP_HELP,
+  DATE_GROUP_NAMES,
+  dateGroup,
+  isoDate,
+} from "./dates.js";
 export { inputRecord, stringValue } from "./input.js";
 
 /** Add a tool here and MCP, the command line and WebMCP all offer it. */

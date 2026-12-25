@@ -12,6 +12,7 @@ import {
   type VisualizationType,
 } from "@dashframe/types";
 import type { SharedTool, SharedToolPort } from "./contract.js";
+import { GROUP_DATES_SCHEMA, groupChartDates } from "./dates.js";
 import {
   inputRecord,
   optionalDraftId,
@@ -41,6 +42,7 @@ import {
   proposalOutput,
   SORT_SCHEMA,
   stage,
+  withWarnings,
 } from "./propose-tools.js";
 
 const CHANGES_EXISTING = {
@@ -245,12 +247,8 @@ const proposeInsightChange: SharedTool = {
         "Give at least one of name, selectedFieldIds, metrics, filters, or sort.",
       );
     const staged = await stage(port, input, commands);
-    const warnings = [
-      ...(staged.warnings ?? []),
-      ...brokenCharts(charts, id, outputIds),
-    ];
     return proposal(
-      { ...staged, warnings },
+      withWarnings(staged, brokenCharts(charts, id, outputIds)),
       `Change the ${changed.join(", ")} of “${insight.name}”.`,
       {
         insightId: id,
@@ -294,7 +292,7 @@ const proposeChartChange: SharedTool = {
   name: "propose_chart_change",
   title: "Propose chart change",
   description:
-    "Stage a change to an existing chart as a draft for human review: its name, chart type, or what its channels show. Channels you leave out do not change. Every dashboard with this chart shows the change once a person publishes it. To change the data behind it, use propose_insight_change.",
+    "Stage a change to an existing chart as a draft for human review: its name, chart type, what its channels show, or how it groups dates. Channels you leave out do not change. Every dashboard with this chart shows the change once a person publishes it. To change the data behind it, use propose_insight_change.",
   inputSchema: {
     type: "object",
     properties: {
@@ -308,6 +306,7 @@ const proposeChartChange: SharedTool = {
         properties: CHANNEL_PROPERTIES,
         additionalProperties: false,
       },
+      groupDates: GROUP_DATES_SCHEMA,
       ...DRAFT_PROPERTIES,
     },
     required: ["visualizationId"],
@@ -345,20 +344,32 @@ const proposeChartChange: SharedTool = {
     let encoding = chart.encoding ?? {};
     if (input.encoding !== undefined) {
       encoding = mergeEncoding(encoding, parseEncoding(input.encoding));
-      commands.push(cmd("SetChartEncoding", { id, encoding }));
       changed.push("channels");
     }
-    if (!commands.length)
-      throw new Error("Give at least one of name, chartType, or encoding.");
-    if (input.chartType !== undefined || input.encoding !== undefined) {
+    if (input.groupDates !== undefined) changed.push("date grouping");
+    if (!changed.length)
+      throw new Error(
+        "Give at least one of name, chartType, encoding, or groupDates.",
+      );
+    let warnings: string[] = [];
+    // A new name alone needs no Insight to check it against.
+    if (changed.some((part) => part !== "name")) {
       const insight = insights.find(
         (candidate) => candidate.id === chart.insightId,
       );
       if (!insight) throw new Error("This chart's Insight is gone.");
       assertChartOutput({ ...encoding }, chartType, insight, tables, insights);
+      if (input.encoding !== undefined || input.groupDates !== undefined) {
+        ({ encoding, warnings } = groupChartDates(
+          encoding,
+          input.groupDates,
+          insightOutputFields(insight, tables, insights),
+        ));
+        commands.push(cmd("SetChartEncoding", { id, encoding }));
+      }
     }
     return proposal(
-      await stage(port, input, commands),
+      withWarnings(await stage(port, input, commands), warnings),
       `Change the ${changed.join(", ")} of chart “${chart.name}”.`,
       { visualizationId: id },
     );

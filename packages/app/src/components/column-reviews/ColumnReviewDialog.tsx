@@ -131,6 +131,12 @@ function ReviewForm({
           allowedCount
             ? `Agents can now read ${countColumns(allowedCount)} of ${tableName}`
             : `${countColumns(columns.length)} of ${tableName} stay hidden from agents`,
+          {
+            // The answer does not reach an agent whose turn has ended.
+            description:
+              "An agent that is waiting carries on by itself. If yours has stopped, tell it to continue.",
+            duration: 10_000,
+          },
         );
       onAnswered();
     } catch {

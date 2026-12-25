@@ -117,6 +117,7 @@ ${VIEW_BRIDGE_SCRIPT}
           var normalized = {};
           schema.forEach(function (field) {
             normalized[field.id] = owns(row, field.id) ? row[field.id] : owns(row, field.name) ? row[field.name] : null;
+            if (field.type === "date") normalized[field.id] = epoch(normalized[field.id]);
           });
           return normalized;
         });

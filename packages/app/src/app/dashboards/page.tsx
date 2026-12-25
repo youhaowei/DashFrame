@@ -32,6 +32,7 @@ import {
   groupByRecency,
   type CollectionGroup,
 } from "@/components/artifacts/collection-groups";
+import { ConnectAgentButton } from "@/components/connect-agent/ConnectAgentDialog";
 import { ReportMiniature } from "@/components/artifacts/ReportMiniature";
 import {
   useWelcomeSession,
@@ -260,7 +261,7 @@ function ReportsStart({
     return (
       <ArtifactEmptyState
         title="No dashboards yet"
-        description="A dashboard is a page of charts and tables over your data. Create one and add the first chart from inside it."
+        description="A dashboard is a page of charts and tables over your data. Create one and add the first chart from inside it, or let your agent draft one."
         action={
           <div className="flex flex-col items-center gap-3">
             {/* Creating a report needs no question, so the action stays; the
@@ -270,12 +271,15 @@ function ReportsStart({
                 {loadErrorMessage}
               </p>
             )}
-            <Button
-              icon={PlusIcon}
-              label="Create your first dashboard"
-              loading={isCreating}
-              onClick={() => onCreate(UNTITLED_REPORT)}
-            />
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <Button
+                icon={PlusIcon}
+                label="Create your first dashboard"
+                loading={isCreating}
+                onClick={() => onCreate(UNTITLED_REPORT)}
+              />
+              {!hasNoDataSources && <ConnectAgentButton />}
+            </div>
             {hasNoDataSources && (
               // Reads as a link at rest, not only on hover.
               <Link

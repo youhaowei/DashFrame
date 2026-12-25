@@ -7,6 +7,7 @@ import {
 } from "@dashframe/types";
 import { applyFloor } from "../read/floor.js";
 import type { SharedTool, SharedToolPort } from "./contract.js";
+import { isoDate } from "./dates.js";
 import {
   boundedInteger,
   inputRecord,
@@ -72,7 +73,12 @@ function rowsByFieldName(
         // A host that left the column out must not read as an empty cell.
         return value === undefined && isFieldRestricted(field)
           ? []
-          : [[field.name, value ?? null]];
+          : [
+              [
+                field.name,
+                (field.type === "date" ? isoDate(value) : value) ?? null,
+              ],
+            ];
       }),
     ),
   );

@@ -12,6 +12,7 @@ import {
   type VisualizationType,
 } from "@dashframe/types";
 import type { SharedTool, SharedToolPort, StagedDraft } from "./contract.js";
+import { GROUP_DATES_SCHEMA, groupChartDates } from "./dates.js";
 import {
   boundedInteger,
   inputRecord,
@@ -103,6 +104,13 @@ export function stage(
     ...(draftId === undefined ? {} : { draftId }),
     ...(intent === undefined ? {} : { intent }),
   });
+}
+
+export function withWarnings(
+  staged: StagedDraft,
+  warnings: readonly string[],
+): StagedDraft {
+  return { ...staged, warnings: [...(staged.warnings ?? []), ...warnings] };
 }
 
 export function proposal(
@@ -382,6 +390,7 @@ const proposeChart: SharedTool = {
           "Chart channels use stable field:<id> or metric:<id> references, never column names. Use selected column ids from describe_table and metric references returned by propose_insight. barY requires a metric on y; barX requires a metric on x; line and areaY require a metric on y. Example barY: {x: 'field:<region-column-id>', y: 'metric:<sum-revenue-metric-id>'}. Supply draftId when the Insight is staged in that draft.",
         properties: CHANNEL_PROPERTIES,
       },
+      groupDates: GROUP_DATES_SCHEMA,
       ...DRAFT_PROPERTIES,
     },
     required: ["insightId", "name", "chartType", "encoding"],
@@ -412,6 +421,11 @@ const proposeChart: SharedTool = {
       tables,
       insights,
     );
+    const grouped = groupChartDates(
+      encoding as VisualizationEncoding,
+      input.groupDates,
+      insightOutputFields(insight, tables, insights),
+    );
     const id = crypto.randomUUID() as UUID;
     const staged = await stage(port, input, [
       cmd("CreateVisualization", {
@@ -419,12 +433,12 @@ const proposeChart: SharedTool = {
         name,
         insightId,
         visualizationType: input.chartType as VisualizationType,
-        encoding: encoding as VisualizationEncoding,
+        encoding: grouped.encoding,
         spec: {},
       }),
     ]);
     return proposal(
-      staged,
+      withWarnings(staged, grouped.warnings),
       `Create a ${input.chartType} chart named “${name}” on Insight ${insightId}.`,
       { visualizationId: id },
     );

@@ -116,8 +116,8 @@ export function DraftFeedback({ draftId }: { draftId: string }) {
         )}
         {waiting && (
           <p className="text-neutral-fg-subtle">
-            Ask your agent to check its drafts. It will fix this one, and you
-            can review it again here.
+            An agent that is waiting picks this up by itself. If yours has
+            stopped, ask it to check its drafts.
           </p>
         )}
       </div>
