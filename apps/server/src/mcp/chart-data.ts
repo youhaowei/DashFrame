@@ -202,6 +202,15 @@ async function fetchFrame(
   }
 }
 
+/** A column can be held back, or gone from the insight since it was charted. */
+function missingColumn(isHeld: boolean, withheld?: string): ChartSide {
+  return isHeld
+    ? held(withheld)
+    : unavailable(
+        "This chart uses a field or metric that its insight no longer has. Fix the chart to show it.",
+      );
+}
+
 /** Loads one chart, or says in words a person can act on why it can't. */
 export async function loadChart(
   app: ApplicationOperations,
@@ -245,7 +254,11 @@ export async function loadChart(
   // A held column keeps its name in the schema, but the rows leave it out.
   const schema = page.schema.filter(({ restricted }) => !restricted);
   const channels = resolveChannels(chart, encoding, insight, schema);
-  if (!channels) return held(page.withheld);
+  if (!channels)
+    return missingColumn(
+      !!resolveChannels(chart, encoding, insight, page.schema),
+      page.withheld,
+    );
   const tooMany = limitMessage(chart, totalCount);
   if (tooMany) return unavailable(tooMany);
   const { seriesOrder, seriesColors } = encoding;

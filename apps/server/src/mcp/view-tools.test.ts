@@ -89,6 +89,45 @@ it("draws no chart when a column it uses is held back", async () => {
   }
 });
 
+it("blames a missing column on the chart, not on column review", async () => {
+  const { run } = showChart({
+    schema: columns.slice(0, 2),
+    rows: [{ [x]: "EU", [y]: 3 }],
+  });
+  const { structuredContent } = await run({ visualizationId: CHART });
+  expect(structuredContent).toMatchObject({
+    status: "unavailable",
+    message: expect.stringContaining("no longer has"),
+  });
+});
+
+it("never shows published data as a draft that changes the source", async () => {
+  const { run, calls } = showChart(
+    { schema: columns, rows: [row] },
+    {
+      listDrafts: [{ draftId: DRAFT }],
+      draftPublishReview: {
+        diff: {
+          directNodes: [
+            {
+              nodeId: "table",
+              kind: "dataTable",
+              change: "update",
+              proposedDefinition: { fields: [] },
+            },
+          ],
+        },
+      },
+    },
+  );
+  const { structuredContent } = await run({
+    visualizationId: CHART,
+    draftId: DRAFT,
+  });
+  expect(structuredContent).toMatchObject({ status: "unavailable" });
+  expect(calls).not.toContain("fetchData");
+});
+
 it("waits for a busy host, and sends only the columns the chart draws", async () => {
   vi.useFakeTimers();
   try {

@@ -131,6 +131,10 @@ function drawing(chart: Visualization, insight: Insight | null): string {
   ]);
 }
 
+const SOURCE_CHANGES = unavailable(
+  "This draft also changes the data behind this chart, so the new version can't be shown until you publish.",
+);
+
 /**
  * Whether the draft also changes what an insight reads. Results come from the
  * published sources, so the insight's new result can't be shown before then.
@@ -234,6 +238,22 @@ export function createViewTools(
     found: NonNullable<Awaited<ReturnType<typeof readChart>>>,
   ) => loadChart(app, readFrame, scope, found);
 
+  /** The chart as the draft in `scope` has it. */
+  async function loadDrafted(
+    scope: ChartScope,
+    found: Parameters<typeof load>[1],
+  ): Promise<ChartSide> {
+    const { diff } = (await app.execute(
+      "draftPublishReview",
+      { draftId: scope.draftId },
+      { principal: scope.principal },
+    )) as { diff: PreviewDiff };
+    return found.insight &&
+      (await draftChangesSource(app, scope, found.insight, diff))
+      ? SOURCE_CHANGES
+      : load(scope, found);
+  }
+
   const chartInput = Type.Object(
     {
       visualizationId: Type.String({ format: "uuid" }),
@@ -284,7 +304,9 @@ export function createViewTools(
         throw new Error(
           "No chart has this id. If it is still in a draft, pass its draftId.",
         );
-      const side = await load(scope, found);
+      const side = await (draftId
+        ? loadDrafted(scope, found)
+        : load(scope, found));
       const url = draftId
         ? pageUrl(`/drafts/${draftId}`)
         : await dashboardUrl(visualizationId);
@@ -343,11 +365,7 @@ export function createViewTools(
       ...(before && redraws ? { before: await load(saved, before) } : {}),
       ...(after
         ? {
-            after: sourceChanges
-              ? unavailable(
-                  "This draft also changes the data behind this chart, so the new version can't be shown until you publish.",
-                )
-              : await load(drafted, after),
+            after: sourceChanges ? SOURCE_CHANGES : await load(drafted, after),
           }
         : {}),
     };
