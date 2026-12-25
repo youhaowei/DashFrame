@@ -96,6 +96,53 @@ export const localImportClaimKind = v.union(
   v.literal("local-ingest"),
   v.literal("connector-snapshot"),
 );
+/** One artifact a publish changed, named as it was then. */
+export const publicationArtifact = v.object({
+  kind: v.union(
+    v.literal("dataSource"),
+    v.literal("dataTable"),
+    v.literal("insight"),
+    v.literal("dataFrame"),
+    v.literal("visualization"),
+    v.literal("dashboard"),
+  ),
+  id: v.string(),
+  name: v.string(),
+  change: v.union(
+    v.literal("create"),
+    v.literal("update"),
+    v.literal("delete"),
+  ),
+});
+export const publicationFields = {
+  workspaceId: v.string(),
+  publicationId: v.string(),
+  /** "restore" undoes an undo. */
+  action: v.union(
+    v.literal("publish"),
+    v.literal("undo"),
+    v.literal("restore"),
+  ),
+  publishedAt: v.number(),
+  /** The person who published. Agents cannot. */
+  publishedBy: v.string(),
+  /** Who made the draft. `name` is what the agent called itself. */
+  author: v.object({
+    kind: v.union(v.literal("user"), v.literal("agent")),
+    via: v.union(v.literal("app"), v.literal("host"), v.literal("service")),
+    name: v.optional(v.string()),
+  }),
+  /** What its first step did, for a publish that states no intent. */
+  title: v.string(),
+  intent: v.optional(v.string()),
+  steps: v.array(
+    v.object({ summary: v.string(), artifactId: v.optional(v.string()) }),
+  ),
+  artifacts: v.array(publicationArtifact),
+  /** The entry this one undid. */
+  undoOf: v.optional(v.string()),
+  undoneAt: v.optional(v.number()),
+};
 const artifactTable = () =>
   defineTable({
     ...artifactFields,
@@ -199,6 +246,8 @@ export default defineSchema({
      * on drafts made before this was recorded.
      */
     channel: v.optional(v.literal("host")),
+    /** What the agent that made the draft calls itself, for display only. */
+    agent: v.optional(v.string()),
     /** What the draft is for, as its author stated it. */
     intent: v.optional(v.string()),
   })
@@ -225,6 +274,32 @@ export default defineSchema({
   })
     .index("by_workspaceId_and_draftId", ["workspaceId", "draftId"])
     .index("by_draft_artifact", ["workspaceId", "draftId", "table", "id"]),
+  // The history of publishes. It grows for the life of a workspace, so every
+  // read pages or selects one publish; nothing here pins a frame or a secret.
+  publications: defineTable(publicationFields)
+    .index("by_workspaceId", ["workspaceId"])
+    .index("by_workspaceId_and_publicationId", [
+      "workspaceId",
+      "publicationId",
+    ]),
+  /** Each definition a publish changed, before and after: what undo reads. */
+  publicationChanges: defineTable({
+    workspaceId: v.string(),
+    publicationId: v.string(),
+    table: v.string(),
+    id: v.string(),
+    base: v.union(artifact, v.null()),
+    value: v.union(artifact, v.null()),
+  }).index("by_workspaceId_and_publicationId", [
+    "workspaceId",
+    "publicationId",
+  ]),
+  /** The dashboards each publish showed on when it was made. */
+  publicationDashboards: defineTable({
+    workspaceId: v.string(),
+    publicationId: v.string(),
+    dashboardId: v.string(),
+  }).index("by_workspaceId_and_dashboardId", ["workspaceId", "dashboardId"]),
   /** What a person asked to change in a draft, and what its author answered. */
   draftFeedback: defineTable({
     workspaceId: v.string(),
@@ -324,6 +399,7 @@ export default defineSchema({
     commands: v.optional(v.array(command)),
     mode: v.optional(v.union(v.literal("commit"), v.literal("draft"))),
     draftId: v.optional(v.string()),
+    agent: v.optional(v.string()),
     intent: v.optional(v.string()),
     stagedRefs: v.array(v.string()),
     createdAt: v.number(),

@@ -25,6 +25,8 @@ const DASHFRAME_ICON =
 export interface McpRequestContext {
   principal: unknown;
   draftId?: string;
+  /** What the client called itself when it connected; a stateless call cannot know. */
+  agent?: string;
   /** Where people open the app, when the host knows; for links in results. */
   appOrigin?: string;
 }
@@ -450,6 +452,7 @@ export function createMcpRoute(opts: McpRouteOptions) {
         const opened = await openSession(
           principal,
           key,
+          clientName(parsedBody),
           opts.appOrigin?.(c.req.raw),
         );
         // Keep admission reserved through handleRequest: the transport inserts
@@ -472,9 +475,14 @@ export function createMcpRoute(opts: McpRouteOptions) {
   async function openSession(
     principal: unknown,
     key: string,
+    agent: string | undefined,
     appOrigin: string | undefined,
   ): Promise<ActiveMcpSession> {
-    const context: McpRequestContext = { principal, appOrigin };
+    const context: McpRequestContext = {
+      principal,
+      appOrigin,
+      ...(agent ? { agent } : {}),
+    };
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: () => crypto.randomUUID(),
       enableJsonResponse: true,

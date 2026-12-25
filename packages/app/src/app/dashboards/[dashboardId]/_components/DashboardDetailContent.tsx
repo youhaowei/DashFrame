@@ -14,6 +14,7 @@ import { useMutation } from "convex/react";
 import { DashboardControlBar } from "@/components/dashboards/DashboardControlBar";
 import { DashboardControlsManager } from "@/components/dashboards/DashboardControlsManager";
 import { DashboardGrid } from "@/components/dashboards/DashboardGrid";
+import { PublishHistorySheet } from "@/components/publish-history/PublishHistorySheet";
 import { ReportChartTab } from "@/components/dashboards/ReportChartTab";
 import { useTopBarTabs } from "@/components/shell/topbar-tabs";
 import {
@@ -71,7 +72,7 @@ import {
   PlusIcon,
 } from "@wystack/ui-react/icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BookmarkIcon } from "lucide-react";
+import { BookmarkIcon, HistoryIcon } from "lucide-react";
 import { toast } from "sonner";
 
 const REPORT_TRAIL = [APP_SECTIONS.reports];
@@ -415,6 +416,7 @@ export default function DashboardDetailContent({
   // ── Local UI state ────────────────────────────────────────────────────────
   const [isEditable, setIsEditable] = useState(false);
   const [isSavedViewOpen, setIsSavedViewOpen] = useState(false);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isAddPending, setIsAddPending] = useState(false);
   const [selectedVizId, setSelectedVizId] = useState<string>("");
 
@@ -602,6 +604,14 @@ export default function DashboardDetailContent({
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
+            <Button
+              size="sm"
+              variant="ghost"
+              iconOnly
+              icon={HistoryIcon}
+              label="Publish history"
+              onClick={() => setIsHistoryOpen(true)}
+            />
             {isEditable ? (
               <Button
                 size="sm"
@@ -706,6 +716,12 @@ export default function DashboardDetailContent({
       </div>
 
       {chartPicker}
+
+      <PublishHistorySheet
+        open={isHistoryOpen}
+        onOpenChange={setIsHistoryOpen}
+        dashboardId={dashboardId}
+      />
 
       <Dialog open={isSavedViewOpen} onOpenChange={setIsSavedViewOpen}>
         <DialogContent>

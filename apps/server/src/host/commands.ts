@@ -144,6 +144,8 @@ export async function executeHostCommandBatch(
     commands: unknown;
     operationId?: string;
     draftId?: string;
+    /** Labels a new draft. Not part of the request's identity. */
+    agent?: string;
     intent?: string;
   },
   mode: "commit" | "draft",
@@ -189,6 +191,7 @@ export async function executeHostCommandBatch(
         mode,
         stagedRefs,
         ...(input.draftId ? { draftId: input.draftId } : {}),
+        ...(input.agent ? { agent: input.agent } : {}),
         ...(input.intent === undefined ? {} : { intent: input.intent }),
       });
     }

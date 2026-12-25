@@ -1689,6 +1689,10 @@ describe("MCP route", () => {
       const second = await writeDashboard(client, "Stateful second");
       const draftId = (first.structuredContent as { draftId: string }).draftId;
       expect(second.structuredContent).toMatchObject({ draftId });
+      // The draft keeps the name the client gave when it connected.
+      expect(
+        await native.run((ctx) => ctx.db.query("drafts").collect()),
+      ).toMatchObject([{ draftId, agent: "dashframe-mcp-test" }]);
 
       const read = await client.callTool({
         name: "find_nodes",
