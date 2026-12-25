@@ -25,12 +25,13 @@ export interface InstalledApp {
 /** One updating line in a terminal; elsewhere, such as in a log, a line per tenth. */
 function progressReporter() {
   const inPlace = process.stderr.isTTY;
-  let shown = -1;
+  const step = inPlace ? 1 : 10;
+  let shown = -step;
   return (received: number, total: number | undefined): void => {
     if (!total) return;
     const percent = Math.floor((received / total) * 100);
-    if (percent < shown + (inPlace ? 1 : 10)) return;
-    shown = percent;
+    if (percent < shown + step) return;
+    shown = percent - (percent % step);
     const line = `  ${percent}% of ${Math.round(total / 1_000_000)} MB`;
     const end = inPlace && percent < 100 ? "" : "\n";
     process.stderr.write(`${inPlace ? "\r" : ""}${line}${end}`);
