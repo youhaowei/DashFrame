@@ -98,6 +98,7 @@ export const prepareHostBatch = internalMutation({
     commands: v.array(command),
     mode: v.union(v.literal("commit"), v.literal("draft")),
     draftId: v.optional(v.string()),
+    agent: v.optional(v.string()),
     intent: v.optional(v.string()),
     stagedRefs: v.array(v.string()),
   },
@@ -127,6 +128,7 @@ export const prepareHostBatch = internalMutation({
           commands: args.commands,
           mode: args.mode,
           draftId: args.draftId,
+          agent: args.agent,
           intent: args.intent,
           stagedRefs: args.stagedRefs,
           result: null,
@@ -175,7 +177,8 @@ export const executeHostBatch = internalMutation({
         : await runHostDraft(ctx, {
             ...input,
             ...(row.draftId ? { draftId: row.draftId } : {}),
-            ...(row.intent ? { intent: row.intent } : {}),
+            ...(row.agent ? { agent: row.agent } : {}),
+            ...(row.intent === undefined ? {} : { intent: row.intent }),
           });
     await ctx.db.patch(row._id, { status: "completed", result });
     await enqueueCleanup(
@@ -243,6 +246,7 @@ export const settleHostBatch = internalMutation({
           commands: undefined,
           mode: undefined,
           draftId: undefined,
+          agent: undefined,
           intent: undefined,
           stagedRefs: [],
         });

@@ -81,15 +81,14 @@ export const COMMAND_GUIDE: readonly CommandGuideEntry[] = [
   // A connector KIND (file, notion, rest, postgres) is first-party shipped code.
   // A connector CONFIG is per-source declarative data in DataSource.config — the
   // pair below authors that config. A REST source, for example, is a DataSource
-  // of type "rest" whose config holds { endpoint, method, authRef, pagination,
-  // rowPath, fieldMap }; no new connector kind is registered.
+  // of type "rest" whose config holds { endpoint }; no new connector kind is registered.
   //
   // ASSISTANT SCOPE: `CreateDataSource` and `SetDataSourceConfig` ARE draft-safe —
   // the assistant may author data sources. Credentials must be supplied as raw
   // PLAINTEXT: the draft path stores them in the vault (capture-before-log) and
   // releases at the publish/discard transition. NEVER pass a vault ref
-  // (`secret:<uuid>`) in ANY field — including nested connector config such as a
-  // REST source's `extra.authRef` — it is REJECTED (the assistant cannot adopt a
+  // (`secret:<uuid>`) in ANY field, including nested connector config — it is
+  // REJECTED (the assistant cannot adopt a
   // secret it does not own). `GetOrCreateDataSource` stays human-only (legacy
   // coarse create, no capture-before-log path).
   {
@@ -131,13 +130,11 @@ export const COMMAND_GUIDE: readonly CommandGuideEntry[] = [
     notes:
       "Draft-safe. Supply credentials as raw PLAINTEXT. `extra` carries the " +
       "declarative connector config and must NOT contain apiKey/connectionString " +
-      "(rejected — use the typed fields). REST config shape: { endpoint, method, " +
-      "authRef, pagination (offset|cursor|page-number|link-header), rowPath, " +
-      "fieldMap }. Do NOT supply a vault ref in any field, including " +
-      "`extra.authRef` — caller-supplied refs are rejected; an authenticated REST " +
-      "source's credential is set through the credential write path, not by " +
-      "referencing an existing secret. The REST connector also rejects a " +
-      "private/internal endpoint host (SSRF guard).",
+      "(rejected — use the typed fields). REST config shape: { endpoint }, a public " +
+      "http(s) address that returns JSON to a plain GET. REST sources take no " +
+      "credential, and an endpoint with a key in it or on a private network is " +
+      "refused. Do NOT supply a vault ref in any field — caller-supplied refs " +
+      "are rejected.",
   },
   // --- DataTable ---
   {
@@ -382,10 +379,12 @@ export const COMMAND_GUIDE: readonly CommandGuideEntry[] = [
     summary: "Place a viz panel or markdown block on a dashboard.",
     args: {
       dashboardId: "UUID",
-      item: "{ id, type:'visualization'|'markdown', visualizationId?|content?, x,y,width,height, overrides?: DashboardItemOverridesInput }",
+      item: "{ id, type:'visualization'|'markdown', visualizationId?|content?, aboutItemIds?, x,y,width,height, overrides?: DashboardItemOverridesInput }",
     },
     notes:
       "Rejects a duplicate item id. " +
+      "On a markdown item, set aboutItemIds to the ids of the chart items its conclusion comes from: " +
+      "when one of them changes, the note is marked as possibly outdated. Omitted means every chart on the dashboard; [] means none. " +
       "overrides is optional — omit for a plain panel; supply to pin filters/sorts/limit at the item level. " +
       "overrides.sorts takes one key; a longer list is rejected. " +
       "Use FanOutDashboardItems to batch-create N items with distinct field-value pins.",
@@ -398,10 +397,10 @@ export const COMMAND_GUIDE: readonly CommandGuideEntry[] = [
       dashboardId: "UUID",
       itemId: "UUID",
       updates:
-        "{ visualizationId?, content?, x?, y?, width?, height? } (id, type, and overrides are not editable here)",
+        "{ visualizationId?, content?, aboutItemIds?, x?, y?, width?, height? } (id, type, and overrides are not editable here)",
     },
     notes:
-      "Rejects a missing itemId. Use PatchDashboardItemOverride for filter, sort, or limit changes.",
+      "Rejects a missing itemId. aboutItemIds: null puts a note back to being about every chart. Use PatchDashboardItemOverride for filter, sort, or limit changes.",
   },
   {
     name: "SetDashboardLayout",

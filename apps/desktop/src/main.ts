@@ -63,6 +63,9 @@ const lifecycle = new Lifecycle((code) => app.exit(code));
 let secretRegistry: SecretRegistry | null = null;
 let secretVault: SecretVault | null = null;
 
+/** Below the ephemeral ranges, so another program rarely holds it. */
+const DESKTOP_PORT = 24680;
+
 function createLoopbackToken(): string {
   return randomBytes(32).toString("base64url");
 }
@@ -353,6 +356,7 @@ function startPrimaryInstance(): void {
           ),
           accessCredentials: new ApiAccessCredentials(accessVault, accessRoot),
           corsOrigin,
+          preferredPort: DESKTOP_PORT,
           // The server calls this only once it holds the project's runtime
           // lock, so a launch that loses the lock never writes the vault
           // mappings or serve-token.ref the running owner depends on. The

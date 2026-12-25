@@ -37,11 +37,7 @@ describe("useConnectorForm", () => {
   });
 
   describe("execute - validation errors", () => {
-    it("should call setFieldMeta when validation fails", async () => {
-      // NOTE: TanStack Form's setFieldMeta only works when Field components are mounted.
-      // Since we're testing with renderHook (no Field components), we verify the behavior
-      // by checking that validation errors cause execute() to return null and don't set
-      // submitError (which is for action errors, not validation errors).
+    it("shows the message on its field instead of running the action", async () => {
       const connector = createMockConnector({
         formFields: [
           {
@@ -64,8 +60,9 @@ describe("useConnectorForm", () => {
         actionResult = await result.current.execute(async () => "success");
       });
 
-      // Validation failure returns null but doesn't set submitError
-      // (submitError is for action errors, not validation errors)
+      expect(result.current.form.getFieldMeta("apiKey")?.errors).toEqual([
+        "API key is required",
+      ]);
       expect(actionResult).toBeNull();
       expect(result.current.submitError).toBeNull();
     });

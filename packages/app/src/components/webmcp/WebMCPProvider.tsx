@@ -33,6 +33,8 @@ function draftLists(client: ConvexReactClient, draftId: string): DraftLists {
     dashboards: () => listAllArtifacts(client, api.app.listDashboards, args),
   };
 }
+/** WebMCP does not say which agent calls it, so its drafts name the route. */
+const BROWSER_AGENT = "Browser agent";
 
 /**
  * Shared web/Electron capability provider. Browsers without WebMCP, including
@@ -94,6 +96,7 @@ export function WebMCPProvider({ children }: { children: ReactNode }) {
             ) => {
               const staged = await draftBatch({
                 commands: [...commands],
+                agent: BROWSER_AGENT,
                 ...(draftId ? { draftId } : {}),
                 ...(intent ? { intent } : {}),
               });

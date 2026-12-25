@@ -725,6 +725,12 @@ describe("DashFrame WebMCP registry", () => {
       rows: [{ Status: "<text>", "Created at": "2026-09-02" }],
     });
     await expect(
+      tool("query_data").execute({
+        tableId: "table-1",
+        sort: [{ fieldId: "field-status", direction: "asc" }],
+      }),
+    ).rejects.toThrow("not marked Safe");
+    await expect(
       tool("describe_table").execute({ tableId: "table-1" }),
     ).resolves.toMatchObject({
       masked: true,

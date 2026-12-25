@@ -10,6 +10,7 @@ export type HostedMetadata = Pick<
   HostMetadata,
   | "getDataSource"
   | "getDataTable"
+  | "requestColumnReview"
   | "listDataTableResources"
   | "getDataFrame"
   | "getInsight"
@@ -63,6 +64,8 @@ export function createHostedMetadata(
       (await client()).query(api.hostedMetadata.getDataSource, { id }),
     getDataTable: async (id) =>
       (await client()).query(api.hostedMetadata.getDataTable, { id }),
+    requestColumnReview: async (input) =>
+      (await client()).mutation(api.hostedMetadata.requestColumnReview, input),
     getDataFrame: async (id) =>
       (await client()).query(api.hostedMetadata.getDataFrame, { id }),
     getInsight: async (id) =>

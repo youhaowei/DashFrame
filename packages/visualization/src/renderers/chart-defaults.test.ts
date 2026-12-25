@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { createAPIContext } from "@uwdata/vgplot";
 import type { Plot } from "@observablehq/plot";
 import type { ChartConfig } from "../chart-renderers";
-import { createVgplotRenderer, MAX_BAR_THICKNESS } from "./vgplot-renderer";
+import { MAX_BAR_THICKNESS } from "./bar-marks";
+import { createPlotRenderer } from "./plot-renderer";
 
-type Row = { category: string; value: number | null; series?: string | null };
+type Row = {
+  category: string | Date;
+  value: number | null;
+  series?: string | null;
+};
 type ChartType = "barY" | "barX" | "line" | "areaY" | "dot";
 const cleanups: Array<() => void> = [];
 
@@ -19,19 +23,18 @@ async function renderChart(
   type: ChartType,
   config: Partial<ChartConfig> = {},
 ) {
-  const api = createAPIContext();
-  vi.spyOn(api.context.coordinator, "connect").mockImplementation(() => {});
-  const color = config.encoding?.color as keyof Row;
-  const domain = [...new Set(rows.map((row) => row[color]))].sort();
-  vi.spyOn(api.context.coordinator, "query").mockResolvedValue(
-    domain.map((val) => ({ val })),
-  );
-  // Exercise the installed vgplot → Plot path with in-memory rows. SQL and
-  // query aggregation are covered separately; no DuckDB fixture is needed.
-  const renderer = createVgplotRenderer({
-    ...api,
-    from: () => rows,
-  } as unknown as typeof api);
+  // The SQL is covered against DuckDB; here the rows are already fetched.
+  const renderer = createPlotRenderer(async ({ encoding }) => ({
+    length: rows.length,
+    columns: Object.fromEntries(
+      (["x", "y", "color"] as const)
+        .filter((channel) => encoding[channel])
+        .map((channel) => [
+          channel,
+          rows.map((row) => row[encoding[channel] as keyof Row]),
+        ]),
+    ),
+  }));
   const container = document.createElement("div");
   document.body.appendChild(container);
   cleanups.push(
@@ -450,6 +453,54 @@ const tickTexts = (svg: SVGSVGElement, axis: "x" | "y") => [
   ...svg.querySelectorAll(`[aria-label="${axis}-axis tick label"] text`),
 ];
 
+it("formats measure axes as report tables do, and leaves categories alone", async () => {
+  const dot = await renderChart(
+    [
+      { category: 1000 as unknown as string, value: 0.25 },
+      { category: 2000 as unknown as string, value: 0.5 },
+    ],
+    "dot",
+    {
+      measureFormats: {
+        category: { style: "currency", currency: "EUR", decimals: 2 },
+        value: { style: "percent", decimals: 1 },
+      },
+    },
+  );
+  const text = (svg: SVGSVGElement, axis: "x" | "y") =>
+    tickTexts(svg, axis).map((tick) => tick.textContent);
+  expect(text(dot, "x")).toContain("€2,000.00");
+  expect(text(dot, "y")).toContain("50.0%");
+
+  const bar = await renderChart([{ category: "Chile", value: 4000 }], "barX", {
+    measureFormats: {
+      value: { style: "currency", currency: "USD", decimals: 0 },
+    },
+  });
+  expect(text(bar, "x")).toContain("$4,000");
+  expect(text(bar, "y")).toEqual(["Chile"]);
+});
+
+it.each([
+  ["barY", "x", false],
+  ["barY", "x", true],
+  ["barX", "y", false],
+  ["barX", "y", true],
+] as const)(
+  "gives each date its own %s band on %s (preview: %s)",
+  async (type, axis, preview) => {
+    const svg = await renderChart(
+      [
+        { category: new Date("2026-01-01"), value: 1 },
+        { category: new Date("2026-02-01"), value: 2 },
+      ],
+      type,
+      { preview },
+    );
+    expect(svg.scale(axis)!.type).toBe("band");
+  },
+);
+
 it("fits horizontal-bar category labels and keeps each full label", async () => {
   const rows = [
     { category: "Marketplace", value: 40 },
@@ -755,15 +806,7 @@ it("refits categories at the 30% measure margin cap and resets it on empty data"
     "Product1",
   );
 
-  const plot = svg.parentElement as HTMLElement & {
-    value: {
-      marks: [{ queryResult(rows: Row[]): void }];
-      render(): Promise<void>;
-    };
-  };
-  plot.value.marks[0].queryResult([]);
-  await plot.value.render();
-  const empty = plot.querySelector("svg") as SVGSVGElement & Plot;
+  const empty = await renderChart([], "barY", { width: 320 });
   expect(empty.scale("x")!.range![0]).toBe(56);
 });
 
@@ -789,6 +832,7 @@ it("labels both line series with their rendered colors and omits preview legends
       svg.scale("color")!.apply!(item.textContent),
     );
   }
+  expect(svg.querySelectorAll('[aria-label="line"] path')).toHaveLength(2);
   expect(Number(svg.getAttribute("height")) + 36).toBe(360);
   expect(
     svg.querySelector('[aria-label="line"]')?.getAttribute("stroke-width"),
@@ -800,7 +844,7 @@ it("labels both line series with their rendered colors and omits preview legends
 
 it("renders an explicitly black accent without replacing it with gray", async () => {
   // jsdom has no canvas. Supply the black pixel that a real canvas returns;
-  // the chart still goes through the installed vgplot and Plot renderers.
+  // the chart still goes through the installed Plot renderer.
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
     () =>
       ({

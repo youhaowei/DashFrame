@@ -27,6 +27,10 @@ export interface McpRequestContext {
   draftId?: string;
   /** Web address where a person reviews a draft; absent without a web app. */
   draftReviewUrl?: (draftId: string) => string | undefined;
+  /** What the client called itself when it connected; a stateless call cannot know. */
+  agent?: string;
+  /** Where people open the app, when the host knows; for links in results. */
+  appOrigin?: string;
 }
 
 export type McpMode = "stateful" | "stateless";
@@ -38,6 +42,10 @@ interface McpRouteOptions {
   statefulSessionTtlMs?: number;
   now?: () => number;
   draftReviewUrl?: McpRequestContext["draftReviewUrl"];
+  /** The origin that serves the web app to a person, if one does. */
+  appOrigin?(request: Request): string | undefined;
+  /** Told the client's own name each time one completes `initialize`. */
+  onClientConnected?: (name: string) => void;
   resolveContext(request: Request): Promise<Record<string, unknown>>;
 }
 
@@ -287,6 +295,15 @@ function createServer(tools: McpTool[]): Server {
   return server;
 }
 
+/** What a connecting client calls itself; untrusted, so bounded. */
+function clientName(body: unknown): string | undefined {
+  if (!isInitializeRequest(body)) return undefined;
+  const { title, name } = body.params.clientInfo;
+  // The bridge Claude Desktop uses appends itself; people know the app's name.
+  const own = (title || name).replace(/ \(via mcp-remote [^)]*\)$/, "");
+  return (own === "claude-ai" ? "Claude Desktop" : own).slice(0, 80);
+}
+
 /** In-process Streamable HTTP route; all auth remains in the server resolver. */
 export function createMcpRoute(opts: McpRouteOptions) {
   const mode = opts.mode ?? "stateful";
@@ -325,6 +342,12 @@ export function createMcpRoute(opts: McpRouteOptions) {
       : handleStateless(c, context.principal);
   };
 
+  function reportClient(body: unknown, response: Response): Response {
+    const name = response.ok ? clientName(body) : undefined;
+    if (name) opts.onClientConnected?.(name);
+    return response;
+  }
+
   async function handleStateless(
     c: Context,
     principal: unknown,
@@ -361,6 +384,7 @@ export function createMcpRoute(opts: McpRouteOptions) {
         opts.app,
         {
           principal,
+          appOrigin: opts.appOrigin?.(c.req.raw),
           draftId: requestDraftId(parsedBody),
           draftReviewUrl: opts.draftReviewUrl,
         },
@@ -369,7 +393,10 @@ export function createMcpRoute(opts: McpRouteOptions) {
     );
     try {
       await server.connect(transport);
-      return await transport.handleRequest(c.req.raw, { parsedBody });
+      return reportClient(
+        parsedBody,
+        await transport.handleRequest(c.req.raw, { parsedBody }),
+      );
     } finally {
       await server.close();
     }
@@ -426,10 +453,18 @@ export function createMcpRoute(opts: McpRouteOptions) {
           }
           await closeSession(eligible[0]);
         }
-        const opened = await openSession(principal, key);
+        const opened = await openSession(
+          principal,
+          key,
+          clientName(parsedBody),
+          opts.appOrigin?.(c.req.raw),
+        );
         // Keep admission reserved through handleRequest: the transport inserts
         // into `sessions` only from onsessioninitialized during this call.
-        return opened.transport.handleRequest(c.req.raw, { parsedBody });
+        return reportClient(
+          parsedBody,
+          await opened.transport.handleRequest(c.req.raw, { parsedBody }),
+        );
       });
     } else {
       return jsonRpcError(
@@ -444,10 +479,14 @@ export function createMcpRoute(opts: McpRouteOptions) {
   async function openSession(
     principal: unknown,
     key: string,
+    agent: string | undefined,
+    appOrigin: string | undefined,
   ): Promise<ActiveMcpSession> {
     const context: McpRequestContext = {
       principal,
       draftReviewUrl: opts.draftReviewUrl,
+      appOrigin,
+      ...(agent ? { agent } : {}),
     };
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: () => crypto.randomUUID(),
