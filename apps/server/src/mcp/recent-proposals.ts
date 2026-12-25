@@ -62,14 +62,21 @@ export class RecentProposals {
     const earlier = this.calls.get(key);
     if (earlier) {
       // It may still be running: a client can stop waiting before the host does.
-      const { result, draftId, stepCount, steps } = await earlier.saved;
-      const now = draftId === undefined ? null : await readSteps(draftId);
+      // If it fails, its own caller gets the error and this call saves instead:
+      // the dropped connection may be what stopped it.
+      const [outcome] = await Promise.allSettled([earlier.saved]);
       if (
-        draftId !== undefined &&
-        now &&
-        JSON.stringify(now.slice(0, stepCount), sortedKeys) === steps
-      )
-        return repeated(result, draftId);
+        outcome.status === "fulfilled" &&
+        outcome.value.draftId !== undefined
+      ) {
+        const { result, draftId, stepCount, steps } = outcome.value;
+        const now = await readSteps(draftId);
+        if (
+          now &&
+          JSON.stringify(now.slice(0, stepCount), sortedKeys) === steps
+        )
+          return repeated(result, draftId);
+      }
       // Unless another repeat got here first and is saving it anew.
       if (this.calls.get(key) !== earlier)
         return this.run(call, readSteps, save);

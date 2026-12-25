@@ -22,6 +22,7 @@ import { createConvexIdentity } from "../convex-identity";
 import type { ApplicationOperations } from "../host/application";
 import { createHostMetadata } from "../host/convex-metadata";
 import { createApplicationOperations } from "../host/dispatch";
+import { RecentProposals } from "./recent-proposals";
 import { createMcpRoute, type McpMode } from "./route";
 
 const modules = import.meta.glob(
@@ -286,5 +287,30 @@ describe("MCP durable batch retries", () => {
     expect(await draftOf(note("D", second))).toBe(second);
     expect(await draftOf(note("A"))).toBe(second);
     expect(await names(second)).toEqual(["C", "D", "A"]);
+  });
+
+  it("saves for a waiting repeat when the first attempt fails", async () => {
+    const proposals = new RecentProposals();
+    const call = { principal: "p", tool: "propose_dashboard", args: {} };
+    const result = { content: [], structuredContent: { draftId: "d" } };
+    const stopped = Promise.withResolvers<typeof result>();
+    let saves = 0;
+    const save = async () => {
+      saves += 1;
+      return result;
+    };
+    const readSteps = async () => [];
+    const attempts = Promise.allSettled([
+      proposals.run(call, readSteps, () => stopped.promise),
+      proposals.run(call, readSteps, save),
+      proposals.run(call, readSteps, save),
+    ]);
+    stopped.reject(new Error("connection closed"));
+    expect((await attempts).map(({ status }) => status)).toEqual([
+      "rejected",
+      "fulfilled",
+      "fulfilled",
+    ]);
+    expect(saves).toBe(1);
   });
 });
