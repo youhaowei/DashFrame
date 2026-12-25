@@ -79,7 +79,11 @@ export interface McpTool {
     openWorldHint: boolean;
   };
   _meta?: Record<string, unknown>;
-  execute(args: unknown): Promise<{
+  execute(
+    args: unknown,
+    /** Aborts when the client cancels the call. */
+    signal?: AbortSignal,
+  ): Promise<{
     content: Array<{ type: "text"; text: string }>;
     isError?: boolean;
     structuredContent?: Record<string, unknown>;
@@ -523,7 +527,8 @@ function queryInput(input: {
   groupDates?: Array<{ fieldId: string; by: string }>;
   insight?: {
     selectedFields: string[];
-    metrics: unknown[];
+    metrics: Array<{ columnName?: string }>;
+    filters?: Array<{ field: string }>;
     sorts?: Array<{ field: string }>;
   };
 }): object {
@@ -532,11 +537,20 @@ function queryInput(input: {
   if (!groupDates?.length) return { ...rest, insight };
   if (!insight.metrics.length)
     throw new Error("groupDates needs at least one metric to add up.");
-  // The host orders the raw dates before it groups them, so a metric's order
-  // would be the best single date's, not the best period's.
+  // The host filters and orders by a metric per raw date, before it groups the
+  // dates, so both would describe single dates and not the periods.
   if (insight.sorts?.some(({ field }) => field.startsWith("metric_")))
     throw new Error(
       "With groupDates, leave the metric out of sorts and sort the result with query_data_frame's sort instead.",
+    );
+  const totals = new Set(insight.metrics.map(({ columnName }) => columnName));
+  if (
+    insight.filters?.some(
+      ({ field }) => field.startsWith("metric_") || totals.has(field),
+    )
+  )
+    throw new Error(
+      "With groupDates, a filter on a metric would drop single dates before they are added up. Read the grouped result and pick the periods from it. To filter rows by a metric's source column, name it field_<field id> with - written as _.",
     );
   return {
     ...rest,

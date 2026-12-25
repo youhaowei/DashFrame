@@ -305,36 +305,39 @@ function createServer(tools: McpTool[]): Server {
       ...(tool._meta === undefined ? {} : { _meta: tool._meta }),
     })),
   }));
-  server.setRequestHandler(CallToolRequestSchema, async (request) => {
-    const tool = tools.find(
-      (candidate) => candidate.name === request.params.name,
-    );
-    if (tool === undefined) {
-      return toolFailure(
-        `Unknown tool "${request.params.name}". Available: ` +
-          tools.map((candidate) => candidate.name).join(", "),
+  server.setRequestHandler(
+    CallToolRequestSchema,
+    async (request, { signal }) => {
+      const tool = tools.find(
+        (candidate) => candidate.name === request.params.name,
       );
-    }
-    try {
-      return await tool.execute(request.params.arguments ?? {});
-    } catch (error) {
-      if (error instanceof HostBatchOutcomeUnknownError) {
-        return {
-          ...toolFailure(`${error.message}: ${error.operationId}`),
-          structuredContent: {
-            code: error.code,
-            operationId: error.operationId,
-          },
-        };
+      if (tool === undefined) {
+        return toolFailure(
+          `Unknown tool "${request.params.name}". Available: ` +
+            tools.map((candidate) => candidate.name).join(", "),
+        );
       }
-      // A rejected tool call is a result the agent can act on, not a protocol
-      // fault. Thrown JSON-RPC errors reach the agent as a broken connection;
-      // isError content reaches it as "that did not work, here is why".
-      return toolFailure(
-        error instanceof Error ? error.message : String(error),
-      );
-    }
-  });
+      try {
+        return await tool.execute(request.params.arguments ?? {}, signal);
+      } catch (error) {
+        if (error instanceof HostBatchOutcomeUnknownError) {
+          return {
+            ...toolFailure(`${error.message}: ${error.operationId}`),
+            structuredContent: {
+              code: error.code,
+              operationId: error.operationId,
+            },
+          };
+        }
+        // A rejected tool call is a result the agent can act on, not a protocol
+        // fault. Thrown JSON-RPC errors reach the agent as a broken connection;
+        // isError content reaches it as "that did not work, here is why".
+        return toolFailure(
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+    },
+  );
   return server;
 }
 

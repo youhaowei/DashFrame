@@ -170,7 +170,7 @@ export function createWaitTool(
       idempotentHint: true,
       openWorldHint: false,
     },
-    async execute(args) {
+    async execute(args, signal) {
       const checked = validateToolArgs(inputSchema, args);
       if (!checked.ok) throw new Error(checked.error.message);
       const { draftId, columns, seconds } = checked.value as {
@@ -187,7 +187,7 @@ export function createWaitTool(
         if (!answer && draftId) answer = await draftAnswer(draftId);
         const left = until - Date.now();
         if (answer || left <= 0) break;
-        await sleep(Math.min(POLL_MS, left));
+        await sleep(Math.min(POLL_MS, left), undefined, { signal });
       }
       const { text, ...result } = answer ?? {
         status: "still_waiting",
