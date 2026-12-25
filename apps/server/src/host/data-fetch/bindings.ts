@@ -3,7 +3,6 @@ import { GoogleAuthorizationError } from "@dashframe/connector-ga4";
 import { isRestFailure } from "@dashframe/connector-rest/src/failures";
 import {
   CONNECTOR_SIGN_IN_EXPIRED,
-  MAX_LOCAL_ARROW_BYTES,
   type Field,
   type UUID,
 } from "@dashframe/types";
@@ -18,6 +17,7 @@ import {
   restConnectorFor,
 } from "../connectors";
 
+import { HOSTED_REMOTE_MAX_BYTES, hostedReadLimits } from "./hosted-limits";
 import { DEFAULT_TRANSFER_LIMITS } from "./transfer";
 import { STREAM_BATCH_BYTES, STREAM_BATCH_ROWS } from "./streaming";
 
@@ -32,7 +32,6 @@ const SOURCE_BINDING_VERSION = "v1";
 const GA4_ACQUISITION_BINDING_VERSION = "v2";
 /** GA4 supports offset windows; other adapters own their provider pagination. */
 const GA4_PAGE_SIZE = 10_000;
-const HOSTED_REMOTE_MAX_BYTES = Math.floor(MAX_LOCAL_ARROW_BYTES / 4);
 
 import type {
   DataSourceRow as SourceRow,
@@ -240,19 +239,14 @@ async function fetchExhaustiveRemoteBinding(
       signal: ctx.requestSignal,
       ...(kind === "rest" ? { fields: binding.table.fields as Field[] } : {}),
     };
-    const hostedRemoteOptions =
-      ctx.workspaceOwnerId !== undefined
-        ? {
-            // One sentinel row distinguishes an exact 10,000-row result from
-            // a truncated prefix while the connector transaction is open.
-            pagination: { offset: 0, limit: GA4_PAGE_SIZE + 1 },
-            maxRows: GA4_PAGE_SIZE,
-            // JSON text is only a prebuffer proxy for Arrow/in-memory size.
-            // Keep a conservative quarter-budget before the shared host reads rows.
-            maxBytes: HOSTED_REMOTE_MAX_BYTES,
-            ...common,
-          }
-        : undefined;
+    const limits = hostedReadLimits(ctx);
+    const hostedRemoteOptions = limits && {
+      // One sentinel row distinguishes an exact 10,000-row result from
+      // a truncated prefix while the connector transaction is open.
+      pagination: { offset: 0, limit: limits.maxRows + 1 },
+      ...limits,
+      ...common,
+    };
     const result = await connector.query(
       binding.table.table,
       binding.table.id,

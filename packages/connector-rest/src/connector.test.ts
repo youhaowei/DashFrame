@@ -204,10 +204,25 @@ describe("query", () => {
       },
       "$/data/items",
     ],
+    [
+      "links back to where the first address redirected",
+      {
+        [ENDPOINT]: { status: 302, location: "?p=1" },
+        [`${ENDPOINT}?p=1`]: {
+          json: [{ id: 1 }],
+          link: `<?p=2>; rel="next"`,
+        },
+        [`${ENDPOINT}?p=2`]: {
+          json: [{ id: 2 }],
+          link: `<?p=1>; rel="next"`,
+        },
+      },
+      "$",
+    ],
   ])("follows %s", async (_, answers, resource) => {
     const { asked, rows } = await read(answers, resource);
     expect(rows.map((row) => row.id)).toEqual([1, 2]);
-    expect(asked).toHaveLength(2);
+    expect(asked).toEqual(Object.keys(answers));
   });
 
   it("does not mistake a cursor for an address", async () => {

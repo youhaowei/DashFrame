@@ -35,6 +35,7 @@ import { requireUser, type HostContext } from "./context";
 import { hostOperation } from "./operation";
 import { stableInput } from "./local-ingest";
 import { ImportPublicationRejectedError } from "./metadata";
+import { hostedReadLimits } from "./data-fetch/hosted-limits";
 import { publishWithConfirmation } from "./data-fetch/publisher";
 import { parseStoredDataTableState } from "@dashframe/convex-backend/codecs";
 
@@ -822,10 +823,14 @@ export const prepareRemoteDataTable = hostOperation({
         await bigQueryConnectorFor(ctx, source.id)
       ).query(table.table, table.id, pagination);
     } else if (source.kind === "rest") {
-      // Its columns come from the records themselves, so it reads all of them.
+      // Its columns come from the records themselves, so it reads all of them,
+      // within the same limits as the fetches that follow.
       result = await (
         await restConnectorFor(ctx, source.id)
-      ).query(table.table, table.id, { signal: ctx.requestSignal });
+      ).query(table.table, table.id, {
+        ...hostedReadLimits(ctx),
+        signal: ctx.requestSignal,
+      });
     } else if (source.kind === "googleAnalytics") {
       const connector = await ga4ConnectorFor(ctx, source.id);
       result = await connector.query(table.table, table.id, pagination);

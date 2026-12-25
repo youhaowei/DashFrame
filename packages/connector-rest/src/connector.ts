@@ -229,12 +229,17 @@ export class RestConnector extends RemoteApiConnector {
     const records: Record<string, unknown>[] = [];
     const visited = new Set<string>();
     let next: URL | undefined = parseEndpoint(this.#config.endpoint);
+    let pages = 0;
     // Some APIs link the last page to itself or back to the first.
     while (next && !visited.has(next.href)) {
       // A partial list would look complete, so stop with an error instead.
-      if (visited.size === MAX_PAGES) throw restFailure("REST_TOO_LARGE");
+      if (pages === MAX_PAGES) throw restFailure("REST_TOO_LARGE");
+      pages += 1;
       visited.add(next.href);
       const page: Page = await reader.page(next);
+      // The link back may use the address a redirect led to.
+      if (page.url.href !== next.href && visited.has(page.url.href)) break;
+      visited.add(page.url.href);
       for (const record of recordsAt(page.data, path)) records.push(record);
       if (options.maxRows !== undefined && records.length > options.maxRows)
         throw restFailure("REST_TOO_LARGE");
