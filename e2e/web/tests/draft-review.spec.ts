@@ -104,7 +104,10 @@ test.describe("draft review", () => {
     await expect(
       page.getByText("Review source", { exact: true }),
     ).toBeVisible();
-    await expect(page.getByText("Review table", { exact: true })).toBeVisible();
+    // The new insight's row names this table too, so look for the table's row.
+    await expect(
+      page.getByRole("button", { name: /^Review table Table/ }),
+    ).toBeVisible();
     await expect(
       page.getByText("Review insight", { exact: true }),
     ).toBeVisible();
