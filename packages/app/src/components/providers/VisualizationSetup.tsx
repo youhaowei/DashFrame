@@ -1,7 +1,6 @@
 import { useToastStore } from "@/lib/stores/toast-store";
 import {
   VisualizationProvider,
-  createVgplotRenderer,
   registerRenderer,
   useVisualization,
 } from "@dashframe/visualization";
@@ -13,23 +12,19 @@ import { useChartEngine } from "./ChartEngineProvider";
 // ============================================================================
 
 /**
- * Registers chart renderers when the visualization system is ready.
- * This component runs on mount and sets up the vgplot renderer.
+ * Registers the provider's chart renderer when the visualization system is
+ * ready.
  *
  * Note: registerRenderer() is idempotent - it only triggers re-renders
  * when registering genuinely new chart types, not when re-registering
  * existing types (e.g., during HMR or component remounts).
  */
 function RendererRegistration() {
-  const { api, isReady } = useVisualization();
+  const { renderer, isReady } = useVisualization();
 
   useEffect(() => {
-    if (isReady && api) {
-      // Register vgplot renderer for standard chart types
-      // This is idempotent - won't cause re-renders if types already registered
-      registerRenderer(createVgplotRenderer(api));
-    }
-  }, [api, isReady]);
+    if (isReady && renderer) registerRenderer(renderer);
+  }, [renderer, isReady]);
 
   return null;
 }
@@ -132,7 +127,7 @@ interface VisualizationSetupProps {
  * ChartEngineProvider (Mosaic connector onto the server engine)
  *     └── VisualizationSetup
  *           └── VisualizationProvider (connector → Mosaic coordinator)
- *                 └── RendererRegistration (registers vgplot)
+ *                 └── RendererRegistration (registers its renderer)
  *                 └── children
  * ```
  */

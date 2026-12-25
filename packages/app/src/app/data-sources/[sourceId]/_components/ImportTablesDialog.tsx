@@ -26,6 +26,7 @@ type ListingState =
 
 /** Connector kinds that can list more of their tables for an existing source. */
 export const LISTABLE_REMOTE_CONNECTORS = [
+  "bigquery",
   "googleAnalytics",
   "notion",
   "postgres",
@@ -87,12 +88,15 @@ function ImportTablesBody({
   );
   const { mutateAsync: listPostgresTables } =
     useHostMutation("listPostgresTables");
+  const { mutateAsync: listBigQueryTables } =
+    useHostMutation("listBigQueryTables");
   const [state, setState] = useState<ListingState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let current = true;
     const list = {
+      bigquery: listBigQueryTables,
       googleAnalytics: listGa4Properties,
       notion: listNotionDatabases,
       postgres: listPostgresTables,
@@ -118,6 +122,7 @@ function ImportTablesBody({
     };
   }, [
     attempt,
+    listBigQueryTables,
     listGa4Properties,
     listNotionDatabases,
     listPostgresTables,

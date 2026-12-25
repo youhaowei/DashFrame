@@ -8,6 +8,7 @@ import {
 import {
   suggestSensitivityFromAnalysis,
   suggestSensitivityFromName,
+  suggestSensitivityFromValues,
   suggestSensitivityReasons,
 } from "./sensitivity";
 
@@ -39,6 +40,9 @@ describe("suggestSensitivityFromName", () => {
     ["password", "credentials or secrets"],
     ["gender", "demographic attributes"],
     ["ip_address", "IP addresses"],
+    ["客户姓名", "personal names"],
+    ["手机号", "phone numbers"],
+    ["身份证号", "government identifiers"],
   ])("should flag %s", (name, reasonFragment) => {
     const reasons = suggestSensitivityFromName(name);
     expect(reasons.length).toBeGreaterThan(0);
@@ -122,6 +126,15 @@ describe("suggestSensitivityFromAnalysis", () => {
       sampleValues: ["a long customer complaint about their experience"],
     });
     expect(reasons.join(" ")).toContain("Free-text");
+  });
+
+  it("should tell free text from long codes by the values alone", () => {
+    const notes = ["Asked for a refund after two weeks", "Prefers calls at home"];
+    const ids = ["3f1c0d52-8a7e-4b1f-9f55-0c2b6f1f7a10"];
+    expect(suggestSensitivityFromValues(notes).join(" ")).toContain(
+      "Free-text",
+    );
+    expect(suggestSensitivityFromValues(ids)).toEqual([]);
   });
 
   it("should not flag short free-text columns", () => {

@@ -13,6 +13,11 @@ import {
 } from "@dashframe/types";
 import { z } from "zod";
 
+import {
+  audienceSchema,
+  isAgentRead,
+  resolveFrameAccess,
+} from "./agent-access";
 import type { HostContext } from "./context";
 import { dateTransformSchema } from "./data-fetch";
 import { frameIsOwned, frameSchema, readOwnedFrame } from "./data-frame-query";
@@ -35,6 +40,7 @@ export const frameDensitySchema = z
     ),
     x: axisSchema,
     y: axisSchema,
+    audience: audienceSchema,
   })
   .strict();
 
@@ -48,8 +54,16 @@ export async function measureFrameDensity(
   const row = (await ctx.metadata.getDataFrame(id)) as {
     analysis: unknown;
     fieldIds: unknown;
+    definitionId?: unknown;
   };
   const { physicalNamesById } = frameSchema(row.analysis, row.fieldIds);
+  if (isAgentRead(ctx, input.audience)) {
+    const access = await resolveFrameAccess(ctx, row, [x.column, y.column]);
+    // The counts are distinct or non-null values of an axis, and counting rows
+    // an agent's own filter picked would answer the filter.
+    if (access.restrictedRows.length || access.restrictedColumns.size)
+      return undefined;
+  }
   const expression = ({ column, transform }: typeof x) => {
     const name = physicalNamesById.get(column);
     if (name === undefined) return undefined;
