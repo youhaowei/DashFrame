@@ -177,12 +177,27 @@ export function parseMetrics(
       field?.type !== "number"
     )
       throw new Error(`${aggregation} requires a numeric source field.`);
+    const columnName = field ? (field.columnName ?? field.name) : undefined;
+    // A metric finds its column by table and name, so a table joined twice
+    // would silently aggregate the first copy.
+    if (
+      field &&
+      fields.find(
+        (other) =>
+          other.tableId === field.tableId &&
+          (other.columnName ?? other.name) === columnName,
+      ) !== field
+    )
+      throw new Error(
+        `“${field.name}” comes from a table that is joined more than once, and a metric can only use its first copy.`,
+      );
     return {
       id: crypto.randomUUID() as UUID,
       name,
-      sourceTable: sourceId,
+      // A joined column belongs to its own table, not the Insight's source.
+      sourceTable: field?.tableId ?? sourceId,
       aggregation,
-      ...(field ? { columnName: field.columnName ?? field.name } : {}),
+      ...(columnName ? { columnName } : {}),
     };
   });
 }

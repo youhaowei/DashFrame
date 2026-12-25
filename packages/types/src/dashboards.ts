@@ -139,6 +139,12 @@ export interface DashboardItem {
   overrides?: DashboardItemOverrides;
 }
 
+/** A changed chart tile, and an opaque token for what it shows now. */
+export interface OutdatedNoteChart {
+  itemId: UUID;
+  shows: string;
+}
+
 /**
  * Dashboard - A collection of items.
  */
@@ -159,7 +165,7 @@ export interface Dashboard {
    * Notes whose conclusion may no longer hold, because a chart they are about
    * changed after they were written. Set by the server; read-only.
    */
-  outdatedNotes?: { noteId: UUID; chartItemIds: UUID[] }[];
+  outdatedNotes?: { noteId: UUID; charts: OutdatedNoteChart[] }[];
   createdAt: number;
   updatedAt?: number;
 }

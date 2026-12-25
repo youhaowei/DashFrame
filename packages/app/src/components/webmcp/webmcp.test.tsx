@@ -24,6 +24,7 @@ const EXPECTED_TOOLS = [
   "list_data_sources",
   "describe_table",
   "query_data",
+  "request_column_review",
   "propose_insight",
   "propose_chart",
   "add_to_dashboard",
@@ -144,6 +145,7 @@ function fixture(options?: {
     },
     mutations: {
       stageDraft: options?.stageDraft ?? (async () => ({ draftId: "draft-1" })),
+      requestColumnReview: vi.fn(),
     },
   });
   return { dependencies, tools: createWebMCPTools(dependencies) };
@@ -165,10 +167,13 @@ describe("DashFrame WebMCP registry", () => {
     ).toEqual([]);
   });
 
-  it("can reach only the draft staging mutation", () => {
+  it("can reach only draft staging and column review requests", () => {
     const { dependencies } = fixture();
     expect(Object.keys(dependencies)).toEqual(["read", "mutations"]);
-    expect(Object.keys(dependencies.mutations)).toEqual(["stageDraft"]);
+    expect(Object.keys(dependencies.mutations)).toEqual([
+      "stageDraft",
+      "requestColumnReview",
+    ]);
     expect(() =>
       createWebMCPTools({
         ...dependencies,
@@ -177,7 +182,7 @@ describe("DashFrame WebMCP registry", () => {
           stageApply: vi.fn(),
         },
       } as WebMCPToolDependencies),
-    ).toThrow("only the draft staging mutation");
+    ).toThrow("may only stage drafts");
   });
 
   it("annotates read and imported-content tools honestly", () => {
@@ -200,6 +205,7 @@ describe("DashFrame WebMCP registry", () => {
       "list_data_sources",
       "describe_table",
       "query_data",
+      "request_column_review",
       "add_to_dashboard",
       "propose_insight_change",
       "propose_chart_change",
@@ -618,14 +624,13 @@ describe("DashFrame WebMCP registry", () => {
       selectedFieldIds: ["field-status"],
     };
 
-    for (const field of ["field-status", "Status"]) {
-      await expect(
-        proposeInsight.execute({
-          ...base,
-          filters: [{ field, operator: "eq", value: "open" }],
-        }),
-      ).rejects.toThrow("filters contains a field outside this source");
-    }
+    // The display name; a query knows only the source column.
+    await expect(
+      proposeInsight.execute({
+        ...base,
+        filters: [{ field: "Status", operator: "eq", value: "open" }],
+      }),
+    ).rejects.toThrow("filters contains a field outside this source");
     await expect(
       proposeInsight.execute({
         ...base,

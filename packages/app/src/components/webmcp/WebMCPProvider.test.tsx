@@ -42,7 +42,7 @@ vi.mock("./webmcp", () => ({ useWebMCPTools: vi.fn() }));
 import { WebMCPProvider } from "./WebMCPProvider";
 
 describe("WebMCPProvider", () => {
-  it("reaches only the mutations that write an agent's own drafts", () => {
+  it("reaches only the mutations that draft or ask for a review", () => {
     mutationReferences.length = 0;
     render(
       <WebMCPProvider>
@@ -54,6 +54,7 @@ describe("WebMCPProvider", () => {
     ).toEqual([
       getFunctionName(api.app.draftBatch),
       getFunctionName(api.app.amendDraft),
+      getFunctionName(api.columnReviews.request),
     ]);
   });
 });

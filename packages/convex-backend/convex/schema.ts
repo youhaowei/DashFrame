@@ -70,8 +70,11 @@ export const artifactFields = {
     v.array(
       v.object({
         noteId: v.string(),
-        // `was` identifies what the chart showed when the note last held.
-        charts: v.array(v.object({ itemId: v.string(), was: v.string() })),
+        // Digests of what the chart showed when the note last held, and of
+        // what it shows now.
+        charts: v.array(
+          v.object({ itemId: v.string(), was: v.string(), shows: v.string() }),
+        ),
       }),
     ),
   ),
