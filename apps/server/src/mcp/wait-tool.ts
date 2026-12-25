@@ -138,7 +138,7 @@ export function createWaitTool(
     if (!draft)
       return {
         status: "draft_closed",
-        text: "This draft is no longer open: the person published or discarded it.",
+        text: "This draft is no longer open: the person published or discarded it. To see which, read what you proposed without a draftId: it is there only if they published it.",
       };
     if (!draft.openFeedbackCount) return null;
     const { feedback } = draftDetail.parse(

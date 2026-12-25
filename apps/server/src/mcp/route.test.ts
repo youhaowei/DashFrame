@@ -316,9 +316,7 @@ describe("MCP route", () => {
     const tool = createMcpTools(fakeApp, requestContext, "stateful").find(
       (candidate) => candidate.name === "find_nodes",
     );
-    await expect(tool!.execute({})).rejects.toThrow(
-      /^draft (?:is )?unavailable$/i,
-    );
+    await expect(tool!.execute({})).rejects.toThrow(/^draft unavailable: /i);
     expect(readDraftIds.length).toBeGreaterThan(0);
     expect(new Set(readDraftIds)).toEqual(new Set([originalDraftId]));
     expect(checks).toBe(2);
@@ -1364,13 +1362,13 @@ describe("MCP route", () => {
             },
           ],
         },
-        /^draft (?:is )?unavailable$/i,
+        /^draft unavailable$/i,
       );
       await expectToolError(
         other.client,
         "find_nodes",
         { name: "Owner only", draftId },
-        /^draft (?:is )?unavailable$/i,
+        /^draft unavailable: /i,
       );
 
       const listUrl = new URL(`${server!.url}/test/native/listDrafts`);
@@ -1747,11 +1745,18 @@ describe("MCP route", () => {
         body: JSON.stringify({ draftId }),
       });
       expect(discarded.status).toBe(200);
+      // Unnamed, the closed draft gives way to what is published.
+      const published = await client.callTool({
+        name: "find_nodes",
+        arguments: { name: "Stateful" },
+      });
+      expect(published.isError).not.toBe(true);
+      expect(published.structuredContent).toMatchObject({ hits: [] });
       await expectToolError(
         client,
         "find_nodes",
-        { name: "Stateful" },
-        /^draft (?:is )?unavailable$/i,
+        { name: "Stateful", draftId },
+        /^draft unavailable: /i,
       );
       const afterClose = await writeDashboard(client, "Stateful replacement");
       expect(afterClose.isError).not.toBe(true);
@@ -1865,7 +1870,7 @@ describe("MCP route", () => {
           chartType: "barY",
           encoding: {},
         },
-        /^draft unavailable$/i,
+        /^draft unavailable: /i,
       );
     } finally {
       await owner.transport.close();
