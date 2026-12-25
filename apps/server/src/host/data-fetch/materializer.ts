@@ -540,27 +540,21 @@ async function materializeOnce(
 
     const sql = dependencies.compile({ insight: args.insight, tables });
     if (!sql) throw new Error("FETCH_COMPILE_FAILED");
-    const sampled = await countSampledRows(
-      dependencies,
-      runtime,
-      args.insight,
-      tables,
-      transfer.signal,
-    );
     const resultId = dependencies.uuid();
     created.push({ id: resultId, registered: false });
-    const result = await saveResultReloadingEvicted(
-      {
-        dependencies,
-        storage,
-        runtime,
+    const query = { dependencies, storage, runtime, transfer };
+    const sampled = await reloadingEvicted(query, reused, (onQueryError) =>
+      countSampledRows(query, args.insight, tables, onQueryError),
+    );
+    const result = await reloadingEvicted(query, reused, (onQueryError) =>
+      saveResult({
+        ...query,
         insight: args.insight,
         tables,
         sql,
         resultId,
-        transfer,
-      },
-      reused,
+        onQueryError,
+      }),
     );
     result.lineage = computeFrameLineage({
       insight: args.insight,
@@ -933,20 +927,17 @@ async function registerUnloadedFrame(
  * Only when the query itself failed on a missing table, re-import whatever was
  * evicted and retry exactly once; any other failure surfaces unchanged.
  */
-async function saveResultReloadingEvicted(
-  args: SaveResultArgs,
+async function reloadingEvicted<T>(
+  { dependencies, storage, runtime, transfer }: QueryRun,
   reused: readonly SourceGeneration[],
-): Promise<PendingFrame> {
+  run: (onQueryError: (error: unknown) => void) => Promise<T>,
+): Promise<T> {
   let queryError: { error: unknown } | undefined;
   try {
-    return await saveResult({
-      ...args,
-      onQueryError: (error) => {
-        queryError = { error };
-      },
+    return await run((error) => {
+      queryError = { error };
     });
   } catch (error) {
-    const { dependencies, storage, runtime, transfer } = args;
     if (!queryError || !isMissingTableError(queryError.error)) throw error;
     const evicted = reused.filter(
       (source) =>
@@ -961,7 +952,7 @@ async function saveResultReloadingEvicted(
         source,
         transfer,
       );
-    return saveResult(args);
+    return run(() => {});
   }
 }
 
@@ -974,15 +965,18 @@ function isMissingTableError(error: unknown): boolean {
   );
 }
 
-type SaveResultArgs = {
+type QueryRun = {
   dependencies: InsightMaterializerDependencies;
   storage: DataFrameStorage;
   runtime: HostDataPlaneRuntime;
+  transfer: TransferBudget;
+};
+
+type SaveResultArgs = QueryRun & {
   insight: EffectiveInsightDefinition;
   tables: Map<UUID, DataTable>;
   sql: string;
   resultId: UUID;
-  transfer: TransferBudget;
   /** Sees only failures raised by query execution, not inspection or storage. */
   onQueryError?: (error: unknown) => void;
 };
@@ -1002,22 +996,22 @@ async function* reportingQueryErrors(
 
 /** How many rows a sampled insight has in all; empty for a full result. */
 async function countSampledRows(
-  dependencies: InsightMaterializerDependencies,
-  runtime: HostDataPlaneRuntime,
+  { dependencies, runtime, transfer }: QueryRun,
   { sampleRows, ...insight }: EffectiveInsightDefinition,
   tables: Map<UUID, DataTable>,
-  signal: AbortSignal,
+  onQueryError: (error: unknown) => void,
 ): Promise<{ totalRowCount?: number }> {
   if (sampleRows === undefined) return {};
-  const sql = dependencies.compile({ insight, tables });
-  const counted = tableFromIPC(
-    await runtime.queryArrow(
-      `SELECT COUNT(*) AS "count" FROM (${sql})`,
-      [],
-      signal,
-    ),
-  );
-  return { totalRowCount: Number(counted.getChild("count")?.get(0)) };
+  const sql = `SELECT COUNT(*) AS "count" FROM (${dependencies.compile({ insight, tables })})`;
+  const counted = await runtime
+    .queryArrow(sql, [], transfer.signal)
+    .catch((error: unknown) => {
+      onQueryError(error);
+      throw error;
+    });
+  return {
+    totalRowCount: Number(tableFromIPC(counted).getChild("count")?.get(0)),
+  };
 }
 
 async function saveResult(args: SaveResultArgs): Promise<PendingFrame> {
