@@ -618,7 +618,7 @@ function definitionFailure(
 function missingColumns({ usedBy, references }: MissingColumnError): string {
   const names = [...new Set(references)]
     .filter((reference) => !/^(field|metric)_/.test(reference))
-    .map((name) => `"${name.length > 80 ? `${name.slice(0, 80)}…` : name}"`);
+    .map((name) => JSON.stringify(name.slice(0, 80)));
   const column = names.length
     ? `${names.join(", ")}, which the data no longer has`
     : "a column the data no longer has";

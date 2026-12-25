@@ -1240,6 +1240,17 @@ function resolveMeasureSourceField(
   );
 }
 
+/** What the measure aggregates: its source column's alias, or `*` for rows. */
+function measureColumn(
+  metric: InsightMetric,
+  fields: Map<string, Field>,
+): string {
+  if (!metric.columnName) return "*";
+  const source = resolveMeasureSourceField(metric, fields);
+  if (!source) throw new MissingColumnError("metric", [metric.columnName]);
+  return quoteIdentifier(fieldIdToColumnAlias(source.id));
+}
+
 /**
  * Build SQL expression for a single metric aggregation with UUID alias.
  *
@@ -1310,12 +1321,7 @@ function compileGuardedMeasure(
   if (!metric.columnName && metric.aggregation !== "count") {
     throw new Error("A measure requires a source column");
   }
-  const source = resolveMeasureSourceField(metric, fields);
-  if (metric.columnName && !source)
-    throw new MissingColumnError("metric", [metric.columnName]);
-  const column = source
-    ? quoteIdentifier(fieldIdToColumnAlias(source.id))
-    : "*";
+  const column = measureColumn(metric, fields);
   const aggregate =
     metric.aggregation === "count_distinct"
       ? `COUNT(DISTINCT ${column})`
