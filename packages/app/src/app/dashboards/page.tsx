@@ -35,6 +35,7 @@ import {
 import { ReportMiniature } from "@/components/artifacts/ReportMiniature";
 import {
   useWelcomeSession,
+  type WelcomeSession,
   WorkspaceWelcome,
 } from "./_components/WorkspaceWelcome";
 import { RoutedCardActionMenuTrigger } from "@/components/RoutedCardActionMenuTrigger";
@@ -212,11 +213,13 @@ function ReportsStart({
   visualizations,
   isCreating,
   onCreate,
+  welcome,
 }: {
   dashboards: readonly Dashboard[];
   visualizations: readonly Visualization[];
   isCreating: boolean;
   onCreate: CreateReport;
+  welcome: WelcomeSession;
 }) {
   const {
     isLoading,
@@ -226,12 +229,6 @@ function ReportsStart({
     questionsLoadError,
     tablesLoadError,
   } = useUnplacedRecentQuestions(dashboards, visualizations);
-  const welcome = useWelcomeSession({
-    isCreating,
-    // With nothing to place yet, the first report opens on the chart picker,
-    // which can also connect data.
-    onCreateBlank: () => onCreate(UNTITLED_REPORT, { openChartPicker: true }),
-  });
 
   // The welcome's own import creates Local Files before its table, so the
   // project stops looking new mid-import; the welcome stays until that import
@@ -496,6 +493,14 @@ export default function DashboardsPage() {
     return true;
   };
 
+  const welcome = useWelcomeSession({
+    isCreating,
+    // With nothing to place yet, the first report opens on the chart picker,
+    // which can also connect data.
+    onCreateBlank: () =>
+      createReport(UNTITLED_REPORT, { openChartPicker: true }),
+  });
+
   const openNaming = (next: NonNullable<typeof naming>) => {
     setNewDashboardName(next.kind === "rename" ? next.report.name : "");
     setNaming(next);
@@ -757,6 +762,7 @@ export default function DashboardsPage() {
             visualizations={visualizations}
             isCreating={isCreating}
             onCreate={createReport}
+            welcome={welcome}
           />
         }
       >

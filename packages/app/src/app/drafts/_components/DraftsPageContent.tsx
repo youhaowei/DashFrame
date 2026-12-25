@@ -1,3 +1,4 @@
+import { ConnectAgentButton } from "@/components/connect-agent/ConnectAgentDialog";
 import { AppLayout } from "@/components/layouts/AppLayout";
 import { useAppBreadcrumbs } from "@/components/shell/app-breadcrumbs";
 import { useTopBarTabs } from "@/components/shell/topbar-tabs";
@@ -653,11 +654,14 @@ function NoOpenDraft({
       title="No changes waiting for review"
       line="When an agent proposes changes to your project, they wait here until you publish them."
       action={
-        <Button
-          variant="outline"
-          label="Publish history"
-          onClick={onShowHistory}
-        />
+        <div className="flex flex-wrap justify-center gap-2">
+          <ConnectAgentButton />
+          <Button
+            variant="outline"
+            label="Publish history"
+            onClick={onShowHistory}
+          />
+        </div>
       }
     />
   );

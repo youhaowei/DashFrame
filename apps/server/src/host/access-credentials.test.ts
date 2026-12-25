@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { credentialName, getAccessCapabilities } from "./access-credentials";
+import {
+  credentialName,
+  getAccessCapabilities,
+  getAccessConnectionInfo,
+} from "./access-credentials";
 import type { HostContext } from "./context";
 
 const store = {
@@ -91,5 +95,23 @@ describe("getAccessCapabilities", () => {
       canManageCredentials: false,
       unavailableReason: "no-host-token",
     });
+  });
+});
+
+describe("getAccessConnectionInfo", () => {
+  // The setup dead end: this host has no secret key, and needs none.
+  it("gives an anonymous loopback user the address without a secret key", async () => {
+    const accessConnectionInfo = {
+      endpoint: "http://127.0.0.1:4000/mcp",
+      authentication: "none" as const,
+    };
+    expect(
+      await getAccessConnectionInfo(
+        context({
+          principal: { kind: "user", userId: "loopback-anonymous" },
+          accessConnectionInfo,
+        } as Partial<HostContext>),
+      ),
+    ).toEqual(accessConnectionInfo);
   });
 });
