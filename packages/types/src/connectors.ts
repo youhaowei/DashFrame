@@ -47,6 +47,7 @@ export const REFETCHABLE_SOURCE_KINDS = [
   "googleAnalytics",
   "notion",
   "postgres",
+  "rest",
 ] as const;
 
 export interface ConnectorCatalogEntry {

@@ -1,9 +1,10 @@
 export {
   RestConnector,
-  applyFieldMap,
-  extractRows,
-  inferFieldsFromRows,
   makeRestConnector,
-  noopResolver,
+  type RestList,
 } from "./connector.js";
-export type { PaginationStrategy, RestConnectorConfig } from "./types.js";
+export type {
+  RestConnectorConfig,
+  RestRequest,
+  RestResponse,
+} from "./types.js";

@@ -21,6 +21,7 @@ describe("isPrivateHost (SSRF sink-guard)", () => {
       ["127.0.0.1", "loopback 127/8"],
       ["169.254.169.254", "link-local cloud metadata"],
       ["0.0.0.0", "unspecified / loopback bypass"],
+      ["224.0.0.1", "multicast"],
     ])("blocks %s (%s)", (host) => {
       expect(isPrivateHost(host)).toBe(true);
     });
@@ -41,6 +42,9 @@ describe("isPrivateHost (SSRF sink-guard)", () => {
       ["::a00:1", "IPv4-compatible 10.0.0.1 (deprecated ::/96)"],
       // CGNAT shared address space (100.64/10).
       ["100.64.0.1", "carrier-grade NAT 100.64/10"],
+      ["64:ff9b::a9fe:a9fe", "NAT64 to 169.254.169.254 metadata"],
+      ["2002:a00:1::", "6to4 tunnel to 10.0.0.1"],
+      ["ff02::1", "multicast"],
     ])("blocks %s (%s)", (host) => {
       expect(isPrivateHost(host)).toBe(true);
     });
@@ -65,6 +69,7 @@ describe("isPrivateHost (SSRF sink-guard)", () => {
       ["8.8.8.8", "public IPv4"],
       ["2606:4700:4700::1111", "public IPv6 (Cloudflare)"],
       ["::ffff:8.8.8.8", "IPv4-mapped public"],
+      ["64:ff9b::808:808", "NAT64 to a public IPv4"],
     ])("allows %s (%s)", (host) => {
       expect(isPrivateHost(host)).toBe(false);
     });

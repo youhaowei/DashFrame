@@ -2,6 +2,7 @@ import { makeBigQueryConnector } from "@dashframe/connector-bigquery";
 import { makeGa4Connector } from "@dashframe/connector-ga4";
 import { makeNotionConnector } from "@dashframe/connector-notion";
 import { makePostgresConnector } from "@dashframe/connector-postgres";
+import { makeRestConnector } from "@dashframe/connector-rest";
 import { resolveOAuthRedirectUri } from "../connector-setup/oauth-redirect";
 import type { HostContext } from "./context";
 import type { AnyConnector } from "@dashframe/engine";
@@ -100,6 +101,9 @@ function buildConnectorCatalog(): ConnectorCatalogEntry[] {
   );
   const ga4ConnectorForCatalog = makeGa4Connector(throwingResolver);
   const bigQueryConnectorForCatalog = makeBigQueryConnector(throwingResolver);
+  const restConnectorForCatalog = makeRestConnector(throwingResolver, {
+    endpoint: "",
+  });
 
   return Object.freeze([
     LOCAL_CATALOG_ENTRY,
@@ -107,6 +111,7 @@ function buildConnectorCatalog(): ConnectorCatalogEntry[] {
     toCatalogEntry(postgresConnectorForCatalog),
     toCatalogEntry(ga4ConnectorForCatalog),
     toCatalogEntry(bigQueryConnectorForCatalog),
+    toCatalogEntry(restConnectorForCatalog),
   ]) as ConnectorCatalogEntry[];
 }
 

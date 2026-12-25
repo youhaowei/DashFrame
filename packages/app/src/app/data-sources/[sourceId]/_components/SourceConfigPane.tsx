@@ -40,6 +40,7 @@ function describeCredentials(
 
 /** Connector settings worth showing, named as the setup form names them. */
 const SETTING_LABELS = [
+  ["endpoint", "Address"],
   ["defaultSchema", "Default schema"],
   ["projectId", "Project ID"],
   ["dataset", "Dataset"],

@@ -15,10 +15,17 @@ export interface IssuedAccessCredential {
   accessCredential: string;
 }
 
+/** How an agent (an MCP client) reaches this host. */
 export interface AccessConnectionInfo {
+  /** The MCP URL itself, ready to give to a client. */
   endpoint: string;
-  transport: "dashframe-http" | "mcp";
-  authentication: "Bearer";
+  /** `none` only on a loopback host started without an access token. */
+  authentication: "none" | "Bearer";
+  /**
+   * The latest client to connect since the host started, by its own name; null
+   * while none has. Absent on a host that does not keep track (hosted).
+   */
+  lastClient?: { name: string; connectedAt: number } | null;
 }
 
 export interface AccessCapabilities {
@@ -44,8 +51,11 @@ export interface UseAccessCredentialsResult extends UseQueryResult<
   isError?: boolean;
   refetch: () => Promise<unknown>;
 }
-export type UseAccessConnectionInfoResult =
-  UseQueryResult<AccessConnectionInfo>;
+export interface UseAccessConnectionInfoResult extends UseQueryResult<AccessConnectionInfo> {
+  /** The host could not be asked; `data` may still hold an earlier answer. */
+  isError?: boolean;
+  refetch?: () => Promise<unknown>;
+}
 export interface UseAccessCapabilitiesResult extends UseQueryResult<AccessCapabilities> {
   /** The host could not be asked; `data` is then not "cannot manage". */
   isError?: boolean;
