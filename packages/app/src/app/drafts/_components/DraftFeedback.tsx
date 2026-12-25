@@ -3,6 +3,7 @@ import { api } from "@dashframe/convex-backend/api";
 import { Button, Label, Textarea } from "@wystack/ui-react";
 import { useQuery_experimental as useQuery, useMutation } from "convex/react";
 import { useId, useState } from "react";
+import { useUnsentComment, useUnsentComments } from "./unsent-comments";
 
 /** The server's limit on one comment. */
 const MESSAGE_LIMIT = 2000;
@@ -20,24 +21,27 @@ export function DraftFeedback({ draftId }: { draftId: string }) {
   );
   const sendBack = useMutation(api.app.sendDraftBack);
   const inputId = useId();
-  const [message, setMessage] = useState("");
-  const [sending, setSending] = useState(false);
+  const message = useUnsentComment(draftId);
+  const write = useUnsentComments((state) => state.write);
+  const clear = useUnsentComments((state) => state.clear);
+  const sending = useUnsentComments((state) => state.sending.has(draftId));
+  const setSending = useUnsentComments((state) => state.setSending);
   const [failed, setFailed] = useState(false);
   const waiting = feedback?.some((entry) => entry.reply === null) ?? false;
   const full = (feedback?.length ?? 0) >= COMMENT_LIMIT;
 
   const send = async () => {
     if (!message.trim() || sending) return;
-    setSending(true);
+    setSending(draftId, true);
     setFailed(false);
     try {
       await sendBack({ draftId, message });
-      setMessage("");
+      clear(draftId, message);
     } catch {
       // The comment stays in the box, so nothing has to be retyped.
       setFailed(true);
     } finally {
-      setSending(false);
+      setSending(draftId, false);
     }
   };
 
@@ -88,7 +92,7 @@ export function DraftFeedback({ draftId }: { draftId: string }) {
           rows={3}
           maxLength={MESSAGE_LIMIT}
           disabled={sending || full}
-          onChange={(event) => setMessage(event.target.value)}
+          onChange={(event) => write(draftId, event.target.value)}
           className="text-xs"
         />
         <Button

@@ -63,6 +63,7 @@ import {
   type DraftReview,
   type DraftSummary,
 } from "./draft-review";
+import { useUnsentComment, useUnsentComments } from "./unsent-comments";
 
 const DRAFT_PANEL_ID = "draft-review-panel";
 const NO_DRAFTS: DraftSummary[] = [];
@@ -92,6 +93,8 @@ interface DiscardSnapshot extends DraftSteps {
 interface PublishSnapshot {
   draftId: string;
   logSignature: string;
+  /** Whether a comment was waiting for an answer. */
+  sentBack: boolean;
 }
 
 /**
@@ -107,8 +110,18 @@ function publishMoved(
   return (
     review?.draftId !== asked.draftId ||
     review.logSignature !== asked.logSignature ||
-    draft.openFeedbackCount === 0
+    (asked.sentBack && draft.openFeedbackCount === 0)
   );
+}
+
+/** Whether the draft the Publish dialog asks about has an unanswered comment. */
+function publishSentBack(
+  asked: PublishSnapshot | null,
+  draft: DraftSummary,
+): boolean {
+  // The asked draft closed elsewhere and another one took its place.
+  if (asked && asked.draftId !== draft.draftId) return asked.sentBack;
+  return draft.openFeedbackCount > 0;
 }
 
 /**
@@ -224,6 +237,12 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
   // The sent-back draft the open Publish dialog asks about, as reviewed.
   const [confirmingPublish, setConfirmingPublish] =
     useState<PublishSnapshot | null>(null);
+  // What the reviewer typed and has not sent: for the draft the dialog asks
+  // about, even if that draft closed elsewhere, otherwise for the open one.
+  const unsent = useUnsentComment(
+    confirmingPublish?.draftId ?? selectedDraft?.draftId ?? null,
+  );
+  const clearUnsent = useUnsentComments((state) => state.clear);
   // Set once this page is on its way to the published dashboard. Until it
   // unmounts, pinning the next draft into the URL would take that back.
   const leaving = useRef(false);
@@ -247,8 +266,14 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
       ? reviewError.message
       : null;
 
-  const { leftOpen, rightOpen, setRightOpen, toggleLeft, toggleRight } =
-    useWorkbenchPanes("draft");
+  const {
+    leftOpen,
+    rightOpen,
+    setLeftOpen,
+    setRightOpen,
+    toggleLeft,
+    toggleRight,
+  } = useWorkbenchPanes("draft");
 
   const selectDraft = (id: string) =>
     navigate({
@@ -333,6 +358,7 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
   const finishDraft = async (id: string): Promise<string | null> => {
     const done = new Set(finished).add(id);
     setFinished(done);
+    clearUnsent(id);
     let remaining = drafts;
     try {
       remaining = await getConvexClient().query(api.app.listDrafts, {});
@@ -380,10 +406,17 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
 
   const handlePublish = () => {
     if (!review || review.publishBlocked || lifecycleInFlight.current) return;
-    if (selectedDraft && selectedDraft.openFeedbackCount > 0) {
+    const sentBack = (selectedDraft?.openFeedbackCount ?? 0) > 0;
+    if (sentBack || unsent.trim()) {
       const { draftId: id, logSignature } = review;
-      setConfirmingPublish({ draftId: id, logSignature });
+      setConfirmingPublish({ draftId: id, logSignature, sentBack });
     } else void publishReviewed();
+  };
+
+  const keepReviewing = () => {
+    setConfirmingPublish(null);
+    // The unsent comment is in the left pane, which may be collapsed.
+    if (unsent.trim()) setLeftOpen(true);
   };
 
   const publishReviewed = async () => {
@@ -632,8 +665,10 @@ export default function DraftsPageContent({ draftId }: DraftsPageContentProps) {
       {discardDialog}
       <PublishSentBackDialog
         draftId={confirmingPublish?.draftId ?? null}
+        sentBack={publishSentBack(confirmingPublish, selectedDraft)}
+        unsent={unsent}
         moved={publishMoved(confirmingPublish, review, selectedDraft)}
-        onCancel={() => setConfirmingPublish(null)}
+        onCancel={keepReviewing}
         onConfirm={() => void publishReviewed()}
       />
       {historySheet}

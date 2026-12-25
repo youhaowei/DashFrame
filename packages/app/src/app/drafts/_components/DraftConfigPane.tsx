@@ -115,7 +115,7 @@ export function DraftConfigPane({ draft, review }: DraftConfigPaneProps) {
             </Setting>
           )}
         </dl>
-        {/* Remount per draft so a half-written comment never moves to another. */}
+        {/* Remount per draft so a failed or running send never shows on another. */}
         <DraftFeedback key={draft.draftId} draftId={draft.draftId} />
       </OverlayScrollArea>
     </div>
