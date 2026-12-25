@@ -89,6 +89,27 @@ describe("appendArrowBatches", () => {
     ).toEqual(columns);
   });
 
+  it("refuses a timestamp too large for DuckDB instead of storing another date", async () => {
+    // 2 ** 63 microseconds is the first instant that does not fit.
+    const tooLarge = (nullBitmap: number) =>
+      new Table({
+        at: makeVector(
+          makeData({
+            type: new TimestampMillisecond(),
+            length: 2,
+            nullBitmap: Uint8Array.of(nullBitmap),
+            data: BigInt64Array.of(1_000n, 9_223_372_036_854_776n),
+          }),
+        ),
+      });
+    await expect(stored(tooLarge(0b11))).rejects.toThrow();
+    // Refused while loading, not only when the wrapped date was read back.
+    expect(engine?.hasTable("t")).toBe(false);
+    await engine?.dispose();
+    // The same bytes under an unset cell are leftovers, not a value.
+    expect(values(await stored(tooLarge(0b01)), "at")).toEqual([1_000, null]);
+  });
+
   it("never hands DuckDB text that is not valid by itself", async () => {
     const text = (bytes: number[], ...valueOffsets: number[]) =>
       new Table({

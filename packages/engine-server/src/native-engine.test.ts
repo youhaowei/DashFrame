@@ -950,12 +950,21 @@ describe("NativeDuckDBEngine — real native DuckDB", () => {
     );
     // Without the yield the rejection still happens, at the check after the
     // loop, so what tells the two apart is how much was written before it.
-    const writes = vi.spyOn(DuckDBAppender.prototype, "appendDataChunk");
+    // The timer starts at the first write: any earlier, and an abort seen
+    // before the loop would pass too.
     const controller = new AbortController();
-    setTimeout(() => controller.abort(), 0);
+    const append = DuckDBAppender.prototype.appendDataChunk;
+    const writes = vi
+      .spyOn(DuckDBAppender.prototype, "appendDataChunk")
+      .mockImplementation(function (this: DuckDBAppender, chunk) {
+        if (writes.mock.calls.length === 1)
+          setTimeout(() => controller.abort(), 0);
+        append.call(this, chunk);
+      });
     await expect(
       engine.registerArrowTable("df_timed_out", arrow, controller.signal),
     ).rejects.toMatchObject({ name: "AbortError" });
+    expect(writes).toHaveBeenCalled();
     expect(writes.mock.calls.length).toBeLessThan(400_000 / 2_048 / 2);
     writes.mockRestore();
     expect(engine.hasTable("df_timed_out")).toBe(false);

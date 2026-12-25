@@ -107,9 +107,12 @@ function toInt64(value: unknown): bigint {
   return integer;
 }
 
+/** The most milliseconds, either side of 1970, that fit in int64 microseconds. */
+const MAX_TIMESTAMP_MS = (2n ** 63n - 1n) / 1000n;
+
 const writeConvertedTimestamps = converted(
   (count) => new BigInt64Array(count),
-  (value) => BigInt(Math.round(Number(value))) * 1000n,
+  (value) => toInt64(BigInt(Math.round(Number(value))) * 1000n),
 );
 
 /** Milliseconds, the only unit DashFrame itself stores, skip a JS value each. */
@@ -123,8 +126,14 @@ const writeTimestamps: ColumnWriter = (target, slice) => {
   )
     return writeConvertedTimestamps(target, slice);
   const micros = values.slice(slice.start, slice.start + slice.count);
-  for (let index = 0; index < micros.length; index++)
-    micros[index] = (micros[index] ?? 0n) * 1000n;
+  for (let index = 0; index < micros.length; index++) {
+    const millis = micros[index] ?? 0n;
+    // Row by row, an unset cell's leftover bytes are skipped and a set one is
+    // refused; storing the product here would wrap it to another date.
+    if (millis > MAX_TIMESTAMP_MS || millis < -MAX_TIMESTAMP_MS)
+      return writeConvertedTimestamps(target, slice);
+    micros[index] = millis * 1000n;
+  }
   copyValues(target, micros);
 };
 
