@@ -173,6 +173,17 @@ export interface PreviewError {
   message: string;
 }
 
+/** A note whose chart the batch changes without changing the note. */
+export interface PreviewOutdatedNote {
+  dashboardId: UUID;
+  dashboardName: string;
+  noteId: UUID;
+  /** The note's text, as Markdown. */
+  content: string;
+  /** The changed charts the note is about. */
+  chartNames: string[];
+}
+
 /**
  * The full preview — the artifact-grouped diff the renderer paints. Discriminated
  * `mode: 'preview'` mirrors the underlying `PreviewResult`. `tablesWritten` is
@@ -193,6 +204,11 @@ export interface PreviewDiff {
   affectedDownstream: PreviewDownstreamNode[];
   /** Echo of the mechanism's tablesWritten — what a commit would have invalidated. */
   tablesWritten: string[];
+  /**
+   * Notes these commands leave as they are while changing a chart the note is
+   * about, so its conclusion may no longer hold. Absent when there are none.
+   */
+  outdatedNotes?: PreviewOutdatedNote[];
   /**
    * Partial-failure slot — present when a command threw during preview. The diff
    * is still renderable (pre-failure nodes + their blast radius); the reviewer

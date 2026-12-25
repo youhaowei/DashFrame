@@ -379,10 +379,12 @@ export const COMMAND_GUIDE: readonly CommandGuideEntry[] = [
     summary: "Place a viz panel or markdown block on a dashboard.",
     args: {
       dashboardId: "UUID",
-      item: "{ id, type:'visualization'|'markdown', visualizationId?|content?, x,y,width,height, overrides?: DashboardItemOverridesInput }",
+      item: "{ id, type:'visualization'|'markdown', visualizationId?|content?, aboutItemIds?, x,y,width,height, overrides?: DashboardItemOverridesInput }",
     },
     notes:
       "Rejects a duplicate item id. " +
+      "On a markdown item, set aboutItemIds to the ids of the chart items its conclusion comes from: " +
+      "when one of them changes, the note is marked as possibly outdated. Omitted means every chart on the dashboard; [] means none. " +
       "overrides is optional — omit for a plain panel; supply to pin filters/sorts/limit at the item level. " +
       "overrides.sorts takes one key; a longer list is rejected. " +
       "Use FanOutDashboardItems to batch-create N items with distinct field-value pins.",
@@ -395,10 +397,10 @@ export const COMMAND_GUIDE: readonly CommandGuideEntry[] = [
       dashboardId: "UUID",
       itemId: "UUID",
       updates:
-        "{ visualizationId?, content?, x?, y?, width?, height? } (id, type, and overrides are not editable here)",
+        "{ visualizationId?, content?, aboutItemIds?, x?, y?, width?, height? } (id, type, and overrides are not editable here)",
     },
     notes:
-      "Rejects a missing itemId. Use PatchDashboardItemOverride for filter, sort, or limit changes.",
+      "Rejects a missing itemId. aboutItemIds: null puts a note back to being about every chart. Use PatchDashboardItemOverride for filter, sort, or limit changes.",
   },
   {
     name: "SetDashboardLayout",

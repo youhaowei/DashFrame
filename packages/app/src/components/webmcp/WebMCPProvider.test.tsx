@@ -46,7 +46,7 @@ vi.mock("./webmcp", () => ({ useWebMCPTools: vi.fn() }));
 import { WebMCPProvider } from "./WebMCPProvider";
 
 describe("WebMCPProvider", () => {
-  it("binds the tool mutation surface to draftBatch", () => {
+  it("binds the tool mutation surface to drafting and asking for a review", () => {
     mutationReferences.length = 0;
     render(
       <WebMCPProvider>
@@ -55,6 +55,9 @@ describe("WebMCPProvider", () => {
     );
     expect(
       mutationReferences.map((reference) => getFunctionName(reference)),
-    ).toEqual([getFunctionName(api.app.draftBatch)]);
+    ).toEqual([
+      getFunctionName(api.app.draftBatch),
+      getFunctionName(api.columnReviews.request),
+    ]);
   });
 });

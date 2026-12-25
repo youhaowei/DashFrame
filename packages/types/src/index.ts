@@ -86,6 +86,7 @@ export type {
   CreateDataSourceInput,
   DataSource,
 } from "./data-sources";
+export { deterministicDataSourceId } from "./data-source-id";
 
 export type { DataTable, TableDefinition, TableOrigin } from "./data-tables";
 export { tableOrigin } from "./data-tables";
@@ -170,6 +171,7 @@ export type {
   CreateItemInput,
   Dashboard,
   DashboardControl,
+  OutdatedNoteChart,
   DashboardItem,
   DashboardEmbedMessage,
   DashboardItemOverridePatch,
@@ -236,6 +238,7 @@ export type {
   PreviewDiff,
   PreviewDirectNode,
   PreviewDownstreamNode,
+  PreviewOutdatedNote,
   PreviewError,
   PreviewIntent,
   RenamedTarget,

@@ -94,13 +94,14 @@
       "name": "@dashframe/server",
       "version": "0.0.0",
       "bin": {
-        "dashframe": "src/index.ts",
+        "dashframe": "src/cli.ts",
       },
       "dependencies": {
         "@dashframe/assistant": "workspace:*",
         "@dashframe/connector-bigquery": "workspace:*",
         "@dashframe/connector-convex": "workspace:*",
         "@dashframe/connector-ga4": "workspace:*",
+        "@dashframe/connector-local": "workspace:*",
         "@dashframe/connector-notion": "workspace:*",
         "@dashframe/connector-postgres": "workspace:*",
         "@dashframe/connector-rest": "workspace:*",
@@ -128,7 +129,6 @@
         "zod": "^4.1.12",
       },
       "devDependencies": {
-        "@dashframe/connector-local": "workspace:*",
         "@types/bun": "^1.2.0",
         "@types/ws": "^8.18.0",
         "convex-test": "^0.0.41",
@@ -484,6 +484,7 @@
       "name": "@dashframe/assistant",
       "version": "0.1.0",
       "dependencies": {
+        "@dashframe/engine": "workspace:*",
         "@dashframe/types": "workspace:*",
         "@earendil-works/pi-agent-core": "0.79.6",
         "typebox": "1.1.38",

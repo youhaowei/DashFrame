@@ -17,7 +17,7 @@ It suits you if you look at the same numbers every week, keep them in spreadshee
 
 ## Try it
 
-You need [Bun](https://bun.sh) 1.4.2 and Node.js 20.19 or newer.
+You need [Bun](https://bun.sh) 1.4.2 and Node.js 20.19+, 22.18+ or 24.11+.
 
 ```bash
 git clone https://github.com/youhaowei/DashFrame.git
@@ -31,7 +31,7 @@ The desktop app opens on a welcome page. Choose **Explore sample data** for a fi
 
 ## Bring your data
 
-CSV and JSON files, Postgres, BigQuery, Google Analytics 4, Notion, Convex, and JSON APIs.
+CSV, Excel and JSON files, Postgres, BigQuery, Google Analytics 4, Notion, Convex, and JSON APIs.
 
 ## Connect your agent
 
@@ -175,6 +175,33 @@ can only fetch commits that exist upstream.
   (`cd apps/web && VITE_DASHFRAME_URL=http://127.0.0.1:4000 bun run dev:direct`).
   `--public-origin` names the address the browser opens; without it the server
   names the one Vite proxies to and the client refuses the reply.
+
+### Command line
+
+`dashframe` works with a running server from a terminal, for people and agents.
+Run `bun link` in `apps/server` to put it on your `PATH`, or use
+`bun run dashframe` from the repository root.
+
+```sh
+dashframe serve                       # start a server; later commands find it
+dashframe import samples/revenue.csv  # returns the table and column ids
+dashframe help                        # every command this server offers
+dashframe propose-insight --help
+dashframe review                      # open the waiting draft in the browser
+```
+
+`review` needs a server that has a web address: start the web app as in
+[Running the app](#running-the-app), and give `serve` the same
+`--public-origin http://127.0.0.1:3000`.
+
+Every command except `serve`, `import` and `review` is one of the server's MCP
+tools, so the two always offer the same abilities. Shared tools are defined once
+in `packages/assistant/src/shared-tools`. Changes go into a draft, and only a
+person can publish it, on its review page.
+
+For a server that needs a token, or one started elsewhere (such as the desktop
+app), set `DASHFRAME_URL` and `DASHFRAME_TOKEN`. Importing a file needs the
+server's own token; a named access credential cannot import.
 
 ### Packages
 

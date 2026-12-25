@@ -433,6 +433,13 @@ export async function createDashframeServer(
       maxStatefulSessions: options.mcpMaxStatefulSessions,
       statefulSessionTtlMs: options.mcpStatefulSessionTtlMs,
       now: options.mcpSessionNow,
+      draftReviewUrl: (draftId) => {
+        const href = localWebAppHref(
+          serveWeb !== undefined,
+          publicOrigin,
+        )?.(`/drafts/${draftId}`);
+        return href && new URL(href, serverState.endpoint).href;
+      },
       appOrigin: (request) =>
         publicOrigin ?? (serveWeb ? new URL(request.url).origin : undefined),
       onClientConnected: (name) => {

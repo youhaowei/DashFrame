@@ -28,6 +28,9 @@ const cases = {
       "Draft ownership permits services to discard only their own drafts.",
   },
   publishDraft: { args: { draftId } },
+  resolveDraftConflicts: {
+    args: { draftId: "missing", expectedLogSignature: "x", choices: [] },
+  },
   reviseDraft: { args: { draftId, expectedLogSignature: "missing", ops: [] } },
   sendDraftBack: { args: { draftId, message: "Wrong month" } },
   amendDraft: {

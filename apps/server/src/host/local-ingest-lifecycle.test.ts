@@ -98,6 +98,38 @@ it("cancels and reclaims the losing reservation after a frame publication race",
   expect(await storage.list()).toEqual([winner.value.dataFrameId]);
 });
 
+it("replaces a table whose metric is formatted and filtered", async () => {
+  const { converted, request, createValuesTable } = await valuesTable();
+  await createValuesTable();
+  const metric = {
+    id: crypto.randomUUID(),
+    name: "Alpha rows",
+    tableId: request.dataTableId,
+    aggregation: "count",
+    format: { style: "number", decimals: 0 },
+    filters: [{ field: "name", operator: "eq", value: "alpha" }],
+  };
+  const replace = (metrics: unknown[]) =>
+    ingestLocalDataFrame(context, {
+      ...request,
+      replacement: {
+        expectedDataFrameId: null,
+        name: "Values",
+        table: "values.csv",
+        sourceSchema: converted.sourceSchema,
+        fields: converted.fields,
+        metrics,
+      },
+      operationId: crypto.randomUUID(),
+    });
+  await expect(
+    replace([{ ...metric, format: { style: "roman" } }]),
+  ).rejects.toThrow("LOCAL_FRAME_INVALID");
+  await replace([metric]);
+  const table = await context.metadata.getDataTable(request.dataTableId);
+  expect(table?.metrics).toEqual([metric]);
+});
+
 it("cancels a stale replacement claim before any frame bytes are saved", async () => {
   const { converted, request, createValuesTable } = await valuesTable();
   await createValuesTable();
