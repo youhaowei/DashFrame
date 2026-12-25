@@ -1,4 +1,4 @@
-import type { Insight, Visualization } from "@dashframe/types";
+import type { DateTransform, Insight, Visualization } from "@dashframe/types";
 import { describe, expect, it } from "vite-plus/test";
 import { chartDateGroups, groupedPresentation } from "./chart-dates";
 
@@ -55,5 +55,17 @@ describe("chartDateGroups", () => {
     expect(
       groupedPresentation({ ...INSIGHT, metrics: [] }, { [DAY]: MONTH }),
     ).toBeUndefined();
+  });
+
+  it("never splits the insight's own periods", () => {
+    const group = (grain: "month" | "quarter" | "week", by: DateTransform) =>
+      groupedPresentation(
+        { ...INSIGHT, reporting: { dateGrains: { [DAY]: grain } } },
+        { [DAY]: by },
+      );
+    const YEAR = { kind: "temporal", aggregation: "year" } as const;
+    expect(group("quarter", MONTH)).toBeUndefined();
+    expect(group("week", YEAR)).toBeUndefined();
+    expect(group("month", YEAR)).toBeDefined();
   });
 });

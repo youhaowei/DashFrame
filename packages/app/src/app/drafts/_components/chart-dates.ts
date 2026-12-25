@@ -50,6 +50,29 @@ export function chartDateGroups(
   );
 }
 
+/**
+ * The groupings each of an insight's own periods fits into whole. The host
+ * groups by the insight's periods first, so any other grouping would put a
+ * year's total in January, or a week's in the month it starts.
+ */
+const FITS_INTO: Readonly<Record<DateGrain, readonly string[] | "any">> = {
+  day: "any",
+  week: ["yearWeek"],
+  month: ["yearMonth", "year", "monthName", "quarter"],
+  quarter: ["year", "quarter"],
+  year: ["year"],
+};
+
+function fitsInto(grain: DateGrain | undefined, group: DateTransform): boolean {
+  const allowed = grain ? FITS_INTO[grain] : "any";
+  return (
+    allowed === "any" ||
+    allowed.includes(
+      group.kind === "temporal" ? group.aggregation : group.groupBy,
+    )
+  );
+}
+
 /** Asks the host for every group of the insight, with its dates grouped. */
 export function groupedPresentation(
   insight: Insight,
@@ -58,8 +81,10 @@ export function groupedPresentation(
   // Only a metric can be added up again per period.
   if (insight.metrics.length === 0) return undefined;
   const transforms = Object.fromEntries(
-    Object.entries(groups).filter(([id]) =>
-      insight.selectedFields.includes(id),
+    Object.entries(groups).filter(
+      ([id, group]) =>
+        insight.selectedFields.includes(id) &&
+        fitsInto(insight.reporting?.dateGrains?.[id], group),
     ),
   );
   if (Object.keys(transforms).length === 0) return undefined;
