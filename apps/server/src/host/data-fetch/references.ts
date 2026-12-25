@@ -1,10 +1,11 @@
 /**
  * Caller-supplied reference checks for ephemeral `fetchData` definitions.
  *
- * The SQL builder skips a `selectedFields` entry or a filter it cannot find and
- * ignores a sort column outside the result, which turns a caller's typo into a silently
- * different result. A preview definition comes straight from its caller, so
- * those references fail here, by name, before compilation.
+ * The SQL builder skips a `selectedFields` entry it cannot find and ignores a
+ * sort column outside the result, which turns a caller's typo into a silently
+ * different result. A filter it cannot find fails, but without the valid
+ * names. A preview definition comes straight from its caller, so those
+ * references fail here, by name, before compilation.
  */
 import { fieldIdToColumnAlias, metricIdToColumnAlias } from "@dashframe/engine";
 import type { Field } from "@dashframe/types";
