@@ -217,18 +217,18 @@ const CHART_SCRIPT = String.raw`
       }
       function drawPoints(plot, chart, rows, series, width, height) {
         var area = chart.type === "areaY"; var dots = chart.type === "dot"; var x = chart.x; var y = chart.y;
-        rows = rows.filter(function (row) { return finite(row[y.column]) && (x.kind === "category" || finite(row[x.column])); });
-        var seriesRows = function (item) { var own = rows.filter(function (row) { return !chart.color || (row[chart.color.column] === undefined ? null : row[chart.color.column]) === item.value; }); return x.kind === "category" ? own : own.sort(function (a, b) { return a[x.column] - b[x.column]; }); };
+        var placed = rows.filter(function (row) { return x.kind === "category" || finite(row[x.column]); }); rows = placed.filter(function (row) { return finite(row[y.column]); });
+        var seriesRows = function (item, from) { var own = (from || rows).filter(function (row) { return !chart.color || (row[chart.color.column] === undefined ? null : row[chart.color.column]) === item.value; }); return x.kind === "category" ? own : own.sort(function (a, b) { return a[x.column] - b[x.column]; }); };
         var groups = area ? stacks(chart, rows, series, x.column, y.column).sort(function (a, b) { return x.kind === "category" ? 0 : compareValues(a.at, b.at); }) : [];
         var range = extent(area ? groups.flatMap(function (group) { return [group.low, group.high, 0]; }) : rows.map(function (row) { return row[y.column]; }));
         var tickValues = ticks(range[0], range[1], 4); var low = tickValues[0]; var high = tickValues[tickValues.length - 1];
         var margin = { top: 12, right: 16, bottom: 26, left: Math.max.apply(Math, tickValues.map(function (value) { return textWidth(numberText(value, y.format, true)); })) + 10 };
-        var horizontal = baseScale(x, rows, margin.left + (dots ? 8 : 0), width - margin.right);
+        var horizontal = baseScale(x, placed, margin.left + (dots ? 8 : 0), width - margin.right);
         if (horizontal.values) margin.bottom = categoryMargin(horizontal.values.map(channelText(x, rows)), horizontal.step); height += margin.bottom - 26;
         var bottom = height - margin.bottom; var vertical = function (value) { return bottom - (value - low) / (high - low) * (bottom - margin.top); };
         var svg = mark(plot, "svg", { viewBox: "0 0 " + width + " " + height, height: height, role: "img", "aria-label": chart.name });
         measureAxis(svg, vertical, tickValues, y.format, margin.left, width - margin.right, margin.left - 8, false);
-        baseAxis(svg, x, rows, horizontal, bottom + 16, margin.left, width - margin.right);
+        baseAxis(svg, x, placed, horizontal, bottom + 16, margin.left, width - margin.right);
         var xText = channelText(x, rows); var yText = channelText(y, rows); var points = [];
         if (area) {
           // A series with no row at a position still has a thickness of zero there.
@@ -239,10 +239,14 @@ const CHART_SCRIPT = String.raw`
             mark(svg, "polygon", Object.assign({ points: line.join(" ") }, paint(item, "fill")));
           });
         } else series.forEach(function (item) {
-          var own = seriesRows(item);
           if (dots) return;
-          if (own.length === 1) mark(svg, "circle", { cx: horizontal.at(own[0][x.column]), cy: vertical(own[0][y.column]), r: 3, fill: item.color });
-          mark(svg, "polyline", Object.assign({ points: own.map(function (row) { return horizontal.at(row[x.column]) + "," + vertical(row[y.column]); }).join(" "), fill: "none", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, paint(item, "stroke")));
+          // A missing value breaks the line, so it never reads as measured.
+          var runs = [[]]; seriesRows(item, placed).forEach(function (row) { if (finite(row[y.column])) runs[runs.length - 1].push(row); else runs.push([]); });
+          runs.forEach(function (own) {
+            if (!own.length) return;
+            if (own.length === 1) mark(svg, "circle", { cx: horizontal.at(own[0][x.column]), cy: vertical(own[0][y.column]), r: 3, fill: item.color });
+            else mark(svg, "polyline", Object.assign({ points: own.map(function (row) { return horizontal.at(row[x.column]) + "," + vertical(row[y.column]); }).join(" "), fill: "none", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, paint(item, "stroke")));
+          });
         });
         series.forEach(function (item) { seriesRows(item).forEach(function (row) { points.push({ x: horizontal.at(row[x.column]), y: vertical(row[y.column]), row: row, item: item }); }); });
         if (dots) {
@@ -293,7 +297,9 @@ const CHART_SCRIPT = String.raw`
             var width = Math.floor(plot.clientWidth); if (!width || width === drawn) return; drawn = width; clear(plot);
             (chart.type === "barY" || chart.type === "barX" ? drawBars : drawPoints)(plot, chart, rows, series, width, height);
           }
-          draw(); new ResizeObserver(draw).observe(plot);
+          draw();
+          // A replaced chart is resized to nothing as it leaves the page.
+          var observer = new ResizeObserver(function () { if (plot.isConnected) draw(); else observer.disconnect(); }); observer.observe(plot);
           var table = null;
           return function () { if (table) { table.remove(); table = null; } else { table = rowTable(chart, rows); root.appendChild(table); } return Boolean(table); };
         }).catch(function (reason) { clear(root); root.appendChild(el("p", "notice", reason instanceof Error ? reason.message : "This chart could not be drawn.")); return null; });

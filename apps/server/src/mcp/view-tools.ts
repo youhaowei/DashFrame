@@ -82,6 +82,7 @@ const READ_ONLY = {
 const chartSideProperties = {
   status: Type.Union([Type.Literal("ready"), Type.Literal("unavailable")]),
   message: Type.Optional(Type.String()),
+  withheld: Type.Optional(Type.String()),
   chart: Type.Optional(Type.Any()),
   dataFrameId: Type.Optional(Type.String()),
   rows: Type.Optional(Type.Array(Type.Record(Type.String(), Type.Any()))),
@@ -90,7 +91,8 @@ const chartSideProperties = {
 const chartSideSchema = Type.Object(chartSideProperties, CLOSED);
 
 function describeSide(side: ChartSide): string {
-  if (side.status === "unavailable") return `not shown: ${side.message}`;
+  if (side.status === "unavailable")
+    return `not shown: ${side.withheld ?? side.message}`;
   const { chart, totalCount, rows } = side;
   const more =
     totalCount > rows.length
@@ -128,6 +130,10 @@ function drawing(chart: Visualization, insight: Insight | null): string {
     [source, selectedFields, metrics, filters, sorts, joins, reporting],
   ]);
 }
+
+const SOURCE_CHANGES = unavailable(
+  "This draft also changes the data behind this chart, so the new version can't be shown until you publish.",
+);
 
 /**
  * Whether the draft also changes what an insight reads. Results come from the
@@ -225,10 +231,27 @@ export function createViewTools(
   context: McpRequestContext,
   readFrame: McpTool["execute"],
 ): McpTool[] {
+  const pageUrl = (route: string) => context.appUrl?.(route);
   const load = (
     scope: ChartScope,
     found: NonNullable<Awaited<ReturnType<typeof readChart>>>,
   ) => loadChart(app, readFrame, scope, found);
+
+  /** The chart as the draft in `scope` has it. */
+  async function loadDrafted(
+    scope: ChartScope,
+    found: Parameters<typeof load>[1],
+  ): Promise<ChartSide> {
+    const { diff } = (await app.execute(
+      "draftPublishReview",
+      { draftId: scope.draftId },
+      { principal: scope.principal },
+    )) as { diff: PreviewDiff };
+    return found.insight &&
+      (await draftChangesSource(app, scope, found.insight, diff))
+      ? SOURCE_CHANGES
+      : load(scope, found);
+  }
 
   const chartInput = Type.Object(
     {
@@ -280,9 +303,11 @@ export function createViewTools(
         throw new Error(
           "No chart has this id. If it is still in a draft, pass its draftId.",
         );
-      const side = await load(scope, found);
+      const side = await (draftId
+        ? loadDrafted(scope, found)
+        : load(scope, found));
       const url = draftId
-        ? context.appUrl?.(`/drafts/${draftId}`)
+        ? pageUrl(`/drafts/${draftId}`)
         : await dashboardUrl(visualizationId);
       return {
         content: [
@@ -310,7 +335,7 @@ export function createViewTools(
     const home = dashboards.find(({ items }) =>
       items?.some(({ visualizationId }) => visualizationId === chartId),
     );
-    return home && context.appUrl(`/dashboards/${home.id}`);
+    return home && pageUrl(`/dashboards/${home.id}`);
   }
 
   async function chartChange(
@@ -339,11 +364,7 @@ export function createViewTools(
       ...(before && redraws ? { before: await load(saved, before) } : {}),
       ...(after
         ? {
-            after: sourceChanges
-              ? unavailable(
-                  "This draft also changes the data behind this chart, so the new version can't be shown until you publish.",
-                )
-              : await load(drafted, after),
+            after: sourceChanges ? SOURCE_CHANGES : await load(drafted, after),
           }
         : {}),
     };
@@ -477,7 +498,7 @@ export function createViewTools(
         affected.slice(0, MAX_DRAFT_CHARTS),
       );
       const title = listed.title ?? "Empty draft";
-      const url = context.appUrl?.(`/drafts/${draftId}`);
+      const url = pageUrl(`/drafts/${draftId}`);
       const notes = diff.directNodes.flatMap(noteChanges);
       const changes = diff.directNodes
         .filter(

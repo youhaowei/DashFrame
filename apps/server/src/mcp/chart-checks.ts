@@ -166,7 +166,7 @@ export function fetchInput(
       ...(insight.joins ? { joins: insight.joins } : {}),
     },
     ...(presentation ? { presentation } : {}),
-    audience: "agent" as const,
+    audience: "agent",
   };
 }
 
@@ -192,7 +192,7 @@ export function dashboardEncoding(
   return { ...encoding, color };
 }
 
-function axisInput(
+export function axisInput(
   encoding: VisualizationEncoding,
   axis: "x" | "y",
   presentationApplied: boolean,

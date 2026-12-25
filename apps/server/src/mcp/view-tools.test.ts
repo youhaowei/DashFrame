@@ -35,7 +35,12 @@ const answers = {
 };
 
 function showChart(
-  page: { schema: object[]; rows: object[]; withheld?: string },
+  page: {
+    schema: object[];
+    rows: object[];
+    withheld?: string;
+    totalCount?: number;
+  },
   overrides: Record<string, unknown> = {},
 ) {
   const calls: string[] = [];
@@ -65,36 +70,88 @@ const columns = [
 ];
 const row = { [x]: "EU", [y]: 3, [color]: "Pro" };
 
-it.each([
-  {
-    held: "in the rows",
-    page: {
-      schema: [...columns.slice(0, 2), { ...columns[2], restricted: true }],
-      rows: [{ [x]: "EU", [y]: 3 }],
-      withheld: "Plan is hidden from agents.",
-    },
-  },
-  {
-    held: "by computing the result without it",
-    page: { schema: columns.slice(0, 2), rows: [{ [x]: "EU", [y]: 3 }] },
-    fetchData: {
-      ...answers.fetchData,
-      leftOut: true,
-      withheld: "Plan is hidden from agents.",
-    },
-  },
-])(
-  "won't draw a chart whose column is held $held",
-  async ({ page, fetchData = answers.fetchData }) => {
-    const { run } = showChart(page, { fetchData });
+it("draws no chart when a column it uses is held back", async () => {
+  const withheld = "Not marked Safe yet: Plan.";
+  const page = {
+    // A held column stays in the schema, marked, and leaves the rows.
+    schema: columns.map((column) =>
+      column.id === color ? { ...column, restricted: true } : column,
+    ),
+    rows: [{ [x]: "EU", [y]: 3 }],
+    withheld,
+  };
+  const narrowed = { ...answers.fetchData, leftOut: true, withheld };
+  for (const { run } of [
+    showChart(page),
+    showChart({ schema: columns, rows: [row] }, { fetchData: narrowed }),
+  ]) {
     const { structuredContent } = await run({ visualizationId: CHART });
     expect(structuredContent).toMatchObject({
       status: "unavailable",
-      message: "Plan is hidden from agents.",
+      withheld,
     });
     expect(structuredContent).not.toHaveProperty("rows");
-  },
-);
+  }
+});
+
+it("blames a missing column on the chart, not on column review", async () => {
+  const { run } = showChart({
+    schema: columns.slice(0, 2),
+    rows: [{ [x]: "EU", [y]: 3 }],
+  });
+  const { structuredContent } = await run({ visualizationId: CHART });
+  expect(structuredContent).toMatchObject({
+    status: "unavailable",
+    message: expect.stringContaining("no longer has"),
+  });
+});
+
+it("never shows published data as a draft that changes the source", async () => {
+  const { run, calls } = showChart(
+    { schema: columns, rows: [row] },
+    {
+      listDrafts: [{ draftId: DRAFT }],
+      draftPublishReview: {
+        diff: {
+          directNodes: [
+            {
+              nodeId: "table",
+              kind: "dataTable",
+              change: "update",
+              proposedDefinition: { fields: [] },
+            },
+          ],
+        },
+      },
+    },
+  );
+  const { structuredContent } = await run({
+    visualizationId: CHART,
+    draftId: DRAFT,
+  });
+  expect(structuredContent).toMatchObject({ status: "unavailable" });
+  expect(calls).not.toContain("fetchData");
+});
+
+it("counts a stacked bar as one mark, not one per row", async () => {
+  const run = (count: number) =>
+    showChart(
+      { schema: columns, rows: [row], totalCount: 120 },
+      {
+        measureFrameDensity: {
+          mark: "bar",
+          count,
+          limit: 100,
+          tooDense: count > 100,
+        },
+      },
+    ).run({ visualizationId: CHART });
+  expect((await run(60)).structuredContent).toMatchObject({ status: "ready" });
+  expect((await run(120)).structuredContent).toMatchObject({
+    status: "unavailable",
+    message: expect.stringContaining("120 bars"),
+  });
+});
 
 it("waits for a busy host, and sends only the columns the chart draws", async () => {
   vi.useFakeTimers();
