@@ -91,6 +91,9 @@ export function starterColumnFieldId(columnName: string): string {
   return columnName;
 }
 
+/** Rates do not add up, and every suggested measure is a sum. */
+const RATE_NAME = /%|\b(?:percent(?:age)?|pct|rate|ratio)\b/i;
+
 function isIdentifier(field: Field): boolean {
   return (
     field.isIdentifier === true ||
@@ -121,7 +124,10 @@ function candidatesFor(
   canSum: (field: Field) => boolean,
 ): ChartStarterSuggestion[] {
   const numbers = columns.filter(
-    (column) => column.analysis.dataType === "number" && canSum(column.field),
+    (column) =>
+      column.analysis.dataType === "number" &&
+      !RATE_NAME.test(column.field.name) &&
+      canSum(column.field),
   );
   const texts = columns.filter(
     (column) => column.analysis.dataType === "string",
