@@ -58,6 +58,14 @@ const {
 let handleConnect: AddConnectionPanelProps["onConnect"] | undefined;
 let handleFileSelect: AddConnectionPanelProps["onFileSelect"] | undefined;
 
+vi.mock("@/lib/data-access/data-frames", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  queryDataFrame: async () => ({
+    status: "ready",
+    rows: [{ amount: "12" }],
+    totalCount: 1,
+  }),
+}));
 vi.mock("convex/react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("convex/react")>()),
   ...nativeQueryMocks((ref: { _path: string }) => {
@@ -586,9 +594,15 @@ describe("DataPickerContent file replacement", () => {
       {
         ...makeTable(FILE_TABLE_ID, FILE_SOURCE_ID, "sales"),
         fields: [amount],
+        dataFrameId: "stored-frame",
       },
     ];
-    mockParse.mockReturnValueOnce({ ...PARSE_RESULT, fields: [amount] });
+    const parsed = {
+      ...PARSE_RESULT,
+      fields: [amount],
+      columnValues: { amount: ["12"] },
+    };
+    mockParse.mockReturnValueOnce(parsed);
 
     render(
       <>
@@ -610,16 +624,12 @@ describe("DataPickerContent file replacement", () => {
 
     // Real pointer events, through the picker the dialog is stacked on.
     const user = userEvent.setup();
-    // No earlier values are stored, so keeping access takes a decision.
-    await user.click(
-      screen.getByRole("checkbox", { name: "Let agents read amount" }),
-    );
     await user.click(screen.getByRole("button", { name: "Update table" }));
 
     await waitFor(() => {
       expect(mockHandleFileConnectorResult).toHaveBeenCalledWith(
         "sales.csv",
-        { ...PARSE_RESULT, fields: [amount] },
+        parsed,
         {
           overrideTableId: FILE_TABLE_ID,
           tableName: "sales",
