@@ -1549,7 +1549,9 @@ async function assertDraftOpen(
   draftId: string | undefined,
 ): Promise<void> {
   if (draftId !== undefined && !(await isDraftOpen(app, context, draftId)))
-    throw new Error(DRAFT_UNAVAILABLE);
+    throw new Error(
+      `${DRAFT_UNAVAILABLE}: a person published or discarded it, or the id is wrong. Leave draftId out to work with what is published.`,
+    );
 }
 
 async function isDraftOpen(
@@ -1626,6 +1628,7 @@ function toMcpTool(
   mode: McpMode,
   app: ApplicationOperations,
   context: McpRequestContext,
+  resolveDraft: (named: string | undefined) => Promise<string | undefined>,
 ): McpTool {
   const inputSchema = isReadTool
     ? {
@@ -1677,9 +1680,6 @@ function toMcpTool(
       const named = isReadArgs
         ? (args as { draftId?: string }).draftId
         : undefined;
-      const requestDraftId = isReadTool
-        ? (named ?? context.draftId)
-        : undefined;
       const toolArgs = isReadArgs
         ? (() => {
             const rest = { ...(args as Record<string, unknown>) };
@@ -1689,7 +1689,7 @@ function toMcpTool(
         : args;
       const checked = validateToolArgs(tool.parameters, toolArgs);
       if (!checked.ok) throw new Error(checked.error.message);
-      if (isReadTool) await assertDraftOpen(app, context, requestDraftId);
+      const requestDraftId = isReadTool ? await resolveDraft(named) : undefined;
       const executionTool = isReadTool
         ? (Object.values(
             createReadTools(
@@ -1838,16 +1838,11 @@ export function createMcpTools(
     }
     const remembered = sessionDraftId();
     if (remembered === undefined) return undefined;
-    try {
-      await assertDraftOpen(app, context, remembered);
-      return remembered;
-    } catch (error) {
-      if (!(error instanceof Error) || error.message !== DRAFT_UNAVAILABLE)
-        throw error;
-      // A person published or discarded it, so the next proposal starts anew.
-      if (context.draftId === remembered) context.draftId = undefined;
-      return undefined;
-    }
+    if (await isDraftOpen(app, context, remembered)) return remembered;
+    // A person published or discarded it, so the session goes on from what is
+    // published.
+    if (context.draftId === remembered) context.draftId = undefined;
+    return undefined;
   }
   const stageProposal: SharedToolPort["stageDraft"] = async (request) => {
     const append = async () => {
@@ -2062,7 +2057,9 @@ export function createMcpTools(
       resolveDraft,
       stageDraft: stageProposal,
     }),
-    ...readTools.map((tool) => toMcpTool(tool, true, mode, app, context)),
+    ...readTools.map((tool) =>
+      toMcpTool(tool, true, mode, app, context, resolveDraft),
+    ),
     ...dataTools,
     ...createViewTools(app, context, queryDataFrame.execute),
     createWaitTool(app, context),
@@ -2087,6 +2084,13 @@ export function createMcpTools(
             })
           : reviseDraft(revision),
     }),
-    toMcpTool(writeTool as AssistantTool, false, mode, app, context),
+    toMcpTool(
+      writeTool as AssistantTool,
+      false,
+      mode,
+      app,
+      context,
+      resolveDraft,
+    ),
   ].map(once);
 }
