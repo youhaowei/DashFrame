@@ -279,6 +279,14 @@ describe("buildInsightSQL — measure aggregation contracts", () => {
     expect(
       rank({ field: "channel", operator: "eq", value: "Search" }),
     ).toContain("ORDER BY SUM(");
+    // Agents store a literal as { kind: "value", v }.
+    expect(
+      rank({
+        field: "channel",
+        operator: "eq",
+        value: { kind: "value", v: "Search" },
+      }),
+    ).toContain("ORDER BY SUM(");
     expect(
       rank({ field: regionAlias, operator: "in", value: ["Search"] }),
     ).toContain("ORDER BY SUM(");
@@ -818,6 +826,23 @@ describe("buildInsightSQL — null handling and edge cases", () => {
     expect(sql).toContain(`"${regionAlias}" IS NOT NULL`);
     expect(sql).not.toContain("<> NULL");
   });
+
+  it.each([
+    ["ne", "EMEA", `<> 'EMEA'`],
+    ["in", ["EMEA", "APAC"], `IN ('EMEA', 'APAC')`],
+    ["eq", null, "IS NULL"],
+  ] as const)(
+    "compares a tagged %s operand by its literal, not the tag",
+    (operator, v, predicate) => {
+      const sql = build(
+        groupedInsight([
+          { field: "region", operator, value: { kind: "value", v } },
+        ]),
+      );
+      expect(sql).toContain(predicate);
+      expect(sql).not.toContain("[object Object]");
+    },
+  );
 
   it("routes a metric filter to HAVING even with no GROUP BY (metrics-only insight)", () => {
     // No selectedFields → no GROUP BY, but the query still aggregates (SUM).
