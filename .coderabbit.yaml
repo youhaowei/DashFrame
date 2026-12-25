@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+
+# Take everything not set here from the organization's CodeRabbit settings.
+inheritance: true
+reviews:
+  auto_approvals:
+    # Comment only. A change request stays until CodeRabbit reviews again, and
+    # its hourly review limit often leaves the pull request blocked.
+    enabled: false
