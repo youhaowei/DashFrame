@@ -1,21 +1,11 @@
 import type { StorybookConfig } from "@storybook/nextjs-vite";
 import { dirname } from "node:path";
-import remarkGfm from "remark-gfm";
 import { fileURLToPath } from "node:url";
 
 const config: StorybookConfig = {
-  stories: ["../src/**/*.mdx", "../src/**/*.stories.@(js|jsx|mjs|ts|tsx)"],
+  stories: ["../src/**/*.stories.@(js|jsx|mjs|ts|tsx)"],
   addons: [
-    {
-      name: getAbsolutePath("@storybook/addon-docs"),
-      options: {
-        mdxPluginOptions: {
-          mdxCompileOptions: {
-            remarkPlugins: [remarkGfm],
-          },
-        },
-      },
-    },
+    getAbsolutePath("@storybook/addon-docs"),
     getAbsolutePath("@storybook/addon-a11y"),
     getAbsolutePath("@storybook/addon-mcp"),
     getAbsolutePath("@storybook/addon-vitest"),

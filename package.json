@@ -56,6 +56,8 @@
     "check:apply-commands-boundary": "node --test scripts/check-apply-commands-boundary.test.mjs && node scripts/check-apply-commands-boundary.mjs",
     "check:dev-scripts": "bun test scripts/dev-worktree.test.mjs && node --test scripts/check-commit-msg.test.mjs scripts/local-check.test.mjs",
     "check:disable-directive-policy": "node --test scripts/check-disable-directive-policy.test.mjs && node scripts/check-disable-directive-policy.mjs",
+    "check:docs": "node scripts/check-docs.mjs",
+    "check:code-patterns": "node --test scripts/check-code-patterns.test.mjs && node scripts/check-code-patterns.mjs",
     "check:root-lint": "bun run lint:root",
     "check:packages": "turbo check --filter=!@wystack/* --continue=dependencies-successful",
     "check": "node scripts/run-checks.mjs",
