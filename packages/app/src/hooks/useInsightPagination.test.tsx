@@ -139,6 +139,20 @@ describe("useInsightPagination", () => {
     });
   });
 
+  it("reports the whole row count when it asked only for a sample", async () => {
+    client.mutate.mockResolvedValue({
+      ...ready("sample-frame"),
+      totalRowCount: 1_000_000,
+    });
+    queryDataFrame.mockResolvedValue(pageOf([{ value: 1 }], 100));
+    const { result } = renderHook(() =>
+      useInsightPagination({ insight, sampleOnly: true }),
+    );
+    await waitFor(() => expect(result.current.isReady).toBe(true));
+    expect(client.mutate.mock.calls[0]![1]).toMatchObject({ sampleRows: 100 });
+    expect(result.current.totalCount).toBe(1_000_000);
+  });
+
   it("runs saved insights with declared runtime controls then queries the returned handle", async () => {
     client.mutate.mockResolvedValue(ready("frame-1"));
     queryDataFrame.mockResolvedValue({

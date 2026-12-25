@@ -93,7 +93,7 @@ export const hostOperations = {
     z
       .object({
         dataTableId: z.string().uuid(),
-        arrowBase64: z.unknown(),
+        arrow: z.custom<Uint8Array>((value) => value instanceof Uint8Array),
         primaryKey: z.unknown().optional(),
         replacement: z.unknown().optional(),
         operationId: z.string().uuid().optional(),
@@ -168,6 +168,7 @@ export const hostOperations = {
         insightId: z.string().uuid(),
         runtime: z.unknown().optional(),
         presentation: insightPresentationSchema.optional(),
+        sampleRows: z.number().int().min(1).max(500).optional(),
         audience: audienceSchema,
       })
       .strict(),

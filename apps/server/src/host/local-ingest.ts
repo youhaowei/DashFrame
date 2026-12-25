@@ -8,11 +8,7 @@ import type {
   SourceSchema,
   UUID,
 } from "@dashframe/types";
-import {
-  AGGREGATIONS,
-  MAX_LOCAL_ARROW_BYTES,
-  localArrowSizeIsAllowed,
-} from "@dashframe/types";
+import { AGGREGATIONS, localArrowSizeIsAllowed } from "@dashframe/types";
 
 import { requireUser, type HostContext } from "./context";
 import { createHash } from "node:crypto";
@@ -46,24 +42,6 @@ function optionalBoolean(value: unknown) {
 
 function optionalString(value: unknown) {
   return value === undefined || typeof value === "string";
-}
-
-function decodeArrow(value: unknown): Uint8Array {
-  if (
-    typeof value !== "string" ||
-    value.length === 0 ||
-    value.length > Math.ceil((MAX_LOCAL_ARROW_BYTES * 4) / 3) + 4
-  ) {
-    throw new Error("LOCAL_FRAME_INVALID");
-  }
-  const bytes = Buffer.from(value, "base64");
-  if (
-    !localArrowSizeIsAllowed(bytes.byteLength) ||
-    bytes.toString("base64") !== value
-  ) {
-    throw new Error("LOCAL_FRAME_INVALID");
-  }
-  return bytes;
 }
 
 function decodePrimaryKey(
@@ -294,7 +272,7 @@ async function preparedLocalTable(
 async function ingestLocalFrame(
   ctx: HostContext,
   dataTableId: UUID,
-  encodedArrow: unknown,
+  arrow: Uint8Array,
   encodedPrimaryKey?: unknown,
   encodedReplacement?: unknown,
   claim?: LocalImportClaim & { operationId: string; requestHash: string },
@@ -313,7 +291,8 @@ async function ingestLocalFrame(
     throw new Error("STALE_LOCAL_REPLACEMENT");
   }
   const fields = replacement?.fields ?? currentFields;
-  const arrow = decodeArrow(encodedArrow);
+  if (!localArrowSizeIsAllowed(arrow.byteLength))
+    throw new Error("LOCAL_FRAME_INVALID");
   const inspected = inspectArrowIpc(arrow);
   const expectedNames = fields.map((field) => field.columnName ?? field.name);
   if (
@@ -387,7 +366,7 @@ export async function ingestLocalDataFrame(
   ctx: HostContext,
   input: {
     dataTableId: string;
-    arrowBase64: unknown;
+    arrow: Uint8Array;
     primaryKey?: unknown;
     replacement?: unknown;
     operationId?: string;
@@ -402,11 +381,11 @@ export async function ingestLocalDataFrame(
     .update(
       stableInput({
         dataTableId: input.dataTableId,
-        arrowBase64: input.arrowBase64,
         primaryKey: input.primaryKey ?? null,
         replacement: input.replacement ?? null,
       }),
     )
+    .update(input.arrow)
     .digest("hex");
   return serializeImport(ctx.metadata, operationId, async () => {
     const claim = await ctx.metadata.beginLocalImport({
@@ -420,7 +399,7 @@ export async function ingestLocalDataFrame(
       return await ingestLocalFrame(
         ctx,
         input.dataTableId as UUID,
-        input.arrowBase64,
+        input.arrow,
         input.primaryKey,
         input.replacement,
         claimedImport,

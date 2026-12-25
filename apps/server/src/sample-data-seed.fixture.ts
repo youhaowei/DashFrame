@@ -47,7 +47,7 @@ export class SampleSeedProjectFixture {
   private readonly completed = new Map<string, unknown>();
   private readonly importRequests = new Map<
     string,
-    { arrowBase64: string; result: StoredFrame }
+    { arrow: Uint8Array; result: StoredFrame }
   >();
   private readonly invalidatedImports = new Set<string>();
   private sourceReadBarrier?: {
@@ -206,9 +206,9 @@ export class SampleSeedProjectFixture {
     if (this.invalidatedImports.has(operationId)) {
       throw new Error("Local import invalidated by workspace clear");
     }
-    const arrowBase64 = String(args.arrowBase64);
+    const arrow = args.arrow as Uint8Array;
     const priorImport = this.importRequests.get(operationId);
-    if (priorImport && priorImport.arrowBase64 !== arrowBase64) {
+    if (priorImport && !Buffer.from(priorImport.arrow).equals(arrow)) {
       throw new Error("Local import operationId reused with different request");
     }
     if (priorImport) return priorImport.result;
@@ -222,7 +222,6 @@ export class SampleSeedProjectFixture {
       ? replacement.expectedDataFrameId
       : (table.dataFrameId ?? null);
     const dataFrameId = crypto.randomUUID();
-    const arrow = new Uint8Array(Buffer.from(arrowBase64, "base64"));
     const tableName = `df_${dataFrameId.replaceAll("-", "_")}`;
     await this.engine.registerArrowTable(tableName, arrow);
     const [count] = await this.queryFrame(
@@ -240,7 +239,7 @@ export class SampleSeedProjectFixture {
       columnCount: table.fields.length,
     } satisfies StoredFrame;
     this.frames.set(dataTableId, result);
-    this.importRequests.set(operationId, { arrowBase64, result });
+    this.importRequests.set(operationId, { arrow, result });
     return result;
   }
 }
