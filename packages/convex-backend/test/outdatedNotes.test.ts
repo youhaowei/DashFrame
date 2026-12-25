@@ -28,9 +28,64 @@ let ids: Record<
 
 const commit = (...commands: Command[]) =>
   user.mutation(api.app.commitBatch, { commands });
-const outdated = async () =>
+const marks = async () =>
   (await user.query(api.app.getDashboard, { id: ids.dashboard }))
     ?.outdatedNotes;
+/** The marks by tile, without the token for what each chart shows. */
+const outdated = async () =>
+  (await marks())?.map(({ noteId, charts }) => ({
+    noteId,
+    chartItemIds: charts.map(({ itemId }) => itemId),
+  }));
+/** Confirms the note against the given charts, as the reader saw them. */
+const confirm = async (seen: Awaited<ReturnType<typeof marks>>) =>
+  user.mutation(api.notes.confirm, {
+    dashboardId: ids.dashboard,
+    noteId: ids.note,
+    charts: seen!.flatMap(({ charts }) => charts),
+  });
+const setChartTile = (updates: object) =>
+  cmd("SetDashboardLayout", {
+    dashboardId: ids.dashboard,
+    items: [
+      {
+        id: ids.chartTile,
+        type: "visualization",
+        visualizationId: ids.chart,
+        x: 0,
+        y: 0,
+        width: 3,
+        height: 3,
+        ...updates,
+      },
+      {
+        id: ids.note,
+        type: "markdown",
+        content: "## Summary\nproj-001 leads.",
+        x: 6,
+        y: 0,
+        width: 3,
+        height: 3,
+      },
+    ],
+  });
+const offer = (runtimeControls: object) =>
+  cmd("SetInsightRuntimeControls", {
+    id: ids.insight,
+    runtimeControls: runtimeControls as never,
+  });
+const sortTile = (direction: "asc" | "desc") =>
+  setChartTile({ overrides: { sorts: [{ field: ids.product, direction }] } });
+const addMetric = (id: UUID) =>
+  cmd("AddMetric", {
+    nodeId: ids.insight,
+    metric: {
+      id,
+      name: "Rows",
+      sourceTable: ids.table,
+      aggregation: "count",
+    },
+  });
 const encode = (id: UUID, x: UUID, extra = {}) =>
   cmd("SetChartEncoding", {
     id,
@@ -132,38 +187,73 @@ beforeEach(async () => {
 });
 
 describe("marks a note when a chart it is about", () => {
-  it.each<[string, () => Command]>([
-    ["compares by another field", () => encode(ids.chart, ids.channel)],
+  it.each<[string, () => Command[], () => Command[]]>([
     [
-      "gets a filter on its tile",
-      () =>
-        cmd("SetDashboardLayout", {
-          dashboardId: ids.dashboard,
-          items: [
+      "compares by another field",
+      () => [],
+      () => [encode(ids.chart, ids.channel)],
+    ],
+    [
+      "gets a limit on its tile",
+      () => [offer({ limit: { min: 1, max: 10 } }), setChartTile({})],
+      () => [setChartTile({ overrides: { limit: 1 } })],
+    ],
+    [
+      "is no longer offered the limit its tile uses",
+      () => [
+        offer({ limit: { min: 1, max: 10 } }),
+        setChartTile({ overrides: { limit: 1 } }),
+      ],
+      () => [offer({ limit: { min: 5, max: 10 } })],
+    ],
+    [
+      "keeps other rows, by the tile's sort under the insight's limit",
+      () => [
+        offer({ sort: { allowedFieldIds: [ids.product], maxKeys: 1 } }),
+        cmd("SetInsightReporting", {
+          id: ids.insight,
+          reporting: { limit: 1 },
+        }),
+        sortTile("asc"),
+      ],
+      () => [sortTile("desc")],
+    ],
+    [
+      "loses its filter to a blank control",
+      () => [
+        cmd("SetInsightFilter", {
+          id: ids.insight,
+          filters: [
+            { id: "web", field: "channel", operator: "eq", value: "Web" },
+          ] as never,
+        }),
+        offer({
+          filters: [
             {
-              id: ids.chartTile,
-              type: "visualization",
-              visualizationId: ids.chart,
-              x: 0,
-              y: 0,
-              width: 3,
-              height: 3,
-              overrides: { limit: 1 },
-            },
-            {
-              id: ids.note,
-              type: "markdown",
-              content: "## Summary\nproj-001 leads.",
-              x: 6,
-              y: 0,
-              width: 3,
-              height: 3,
+              key: "channel",
+              filterId: "web",
+              label: "Channel",
+              allowClear: true,
             },
           ],
         }),
+        setChartTile({}),
+      ],
+      () => [
+        cmd("SetDashboardControls", {
+          dashboardId: ids.dashboard,
+          controls: [
+            { id: uuid(), field: "channel", boundInstances: [ids.chartTile] },
+          ],
+        }),
+      ],
     ],
-  ])("%s", async (_name, change) => {
-    await commit(change());
+  ])("%s", async (_name, setUp, change) => {
+    for (const command of setUp()) await commit(command);
+    const before = await marks();
+    if (before) await confirm(before);
+    expect(await outdated()).toBeUndefined();
+    await commit(...change());
     expect(await outdated()).toEqual(mark(ids.chartTile));
   });
 
@@ -201,11 +291,7 @@ describe("marks a note when a chart it is about", () => {
       updateNote({ aboutItemIds: [ids.chartTile] }),
     );
     await commit(encode(ids.chart, ids.product, { y: metric(quarter) }));
-    await user.mutation(api.notes.confirm, {
-      dashboardId: ids.dashboard,
-      noteId: ids.note,
-      chartItemIds: [ids.chartTile],
-    });
+    await confirm(await marks());
     expect(await outdated()).toBeUndefined();
 
     await commit(
@@ -228,17 +314,19 @@ it.each<[string, () => Command[]]>([
       encode(ids.chart, ids.product, { xType: "nominal" }),
     ],
   ],
+  ["a metric the charts do not draw", () => [addMetric(uuid())]],
   [
-    "a metric the charts do not draw",
+    "switching a tile to a table",
+    () => [addMetric(uuid()), setChartTile({ view: "table" })],
+  ],
+  [
+    "a control that its insight does not let change it",
     () => [
-      cmd("AddMetric", {
-        nodeId: ids.insight,
-        metric: {
-          id: uuid(),
-          name: "Rows",
-          sourceTable: ids.table,
-          aggregation: "count",
-        },
+      cmd("SetDashboardControls", {
+        dashboardId: ids.dashboard,
+        controls: [
+          { id: uuid(), field: "channel", boundInstances: [ids.chartTile] },
+        ],
       }),
     ],
   ],
@@ -271,11 +359,13 @@ it("clears the mark when the chart is put back, the note is rewritten, or a pers
   expect(await outdated()).toBeUndefined();
 
   await commit(encode(ids.chart, ids.product), encode(ids.other, ids.channel));
-  await user.mutation(api.notes.confirm, {
-    dashboardId: ids.dashboard,
-    noteId: ids.note,
-    chartItemIds: [ids.chartTile],
-  });
+  const [{ charts }] = (await marks())!;
+  await confirm([
+    {
+      noteId: ids.note,
+      charts: charts.filter(({ itemId }) => itemId === ids.chartTile),
+    },
+  ]);
   // Only the chart the person was shown is cleared.
   expect(await outdated()).toEqual(mark(ids.otherTile));
 });
@@ -315,5 +405,15 @@ it("does not warn in draft review when the draft puts an outdated chart back", a
   const review = await user.query(api.app.draftPublishReview, { draftId });
   expect(review.diff.outdatedNotes ?? []).toEqual([]);
   await user.mutation(api.app.publishDraft, { draftId });
+  expect(await outdated()).toBeUndefined();
+});
+
+it("keeps the mark when the chart changes again before a person's confirmation arrives", async () => {
+  await commit(encode(ids.chart, ids.channel));
+  const seen = await marks();
+  await commit(encode(ids.chart, ids.channel, { color: field(ids.product) }));
+  await confirm(seen);
+  expect(await outdated()).toEqual(mark(ids.chartTile));
+  await confirm(await marks());
   expect(await outdated()).toBeUndefined();
 });
