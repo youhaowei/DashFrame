@@ -3,7 +3,7 @@ import {
   stageMeasures,
   historicalGraph,
 } from "./ga4Contracts";
-import { draftConflicts, resolvedCommands } from "./conflicts";
+import { draftConflicts, mentions, resolvedCommands } from "./conflicts";
 import { assertResourcesWritable, enqueueCleanup, resources } from "./cleanup";
 import {
   stable,
@@ -65,7 +65,7 @@ import {
 } from "./draftFeedback";
 import { execute } from "./engine";
 import { agentName, draftAuthor, persistPublication } from "./publications";
-import { type Graph, type Where, capMessage, canRead } from "./graph";
+import { type Graph, type Where, capMessage, canRead, graphKey } from "./graph";
 import {
   describeCommand,
   publicRow,
@@ -444,6 +444,18 @@ export async function replaceDraft(
     rebase ? [] : prior,
     replayPrior !== undefined,
   );
+  // A step can set what the live version already holds. Keep the version it was
+  // compared with, or a later live edit would be overwritten without a conflict.
+  const staged = new Set(diff.map((c) => graphKey(c.table, c.id)));
+  for (const { table: name, id, base, value } of prior) {
+    const table = name as ArtifactTable;
+    if (!base || !value || table === "dataFrames") continue;
+    if (staged.has(graphKey(table, id))) continue;
+    if (!commands.some((command) => mentions(command, id))) continue;
+    const live = await find(ctx, row.workspaceId, table, id);
+    if (live)
+      diff.push({ table, id, base: rowValue(live), value: rowValue(live) });
+  }
   await enqueueCleanup(
     ctx,
     row.workspaceId,
