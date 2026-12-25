@@ -230,8 +230,9 @@ function advertisedOutputSchema(tool: McpTool): McpTool["outputSchema"] {
 const INSTRUCTIONS =
   "DashFrame holds a person's data tables, Insights (saved queries), charts and dashboards. " +
   "Start with list_data_sources, then describe_table. " +
-  "You can read only columns a person marked Safe: ask for the ones you need with request_column_review tell the person to answer it in DashFrame, then call wait_for_person so you can carry on by yourself. " +
-  "Everything you propose goes into a draft; pass the first draftId to later proposals so one question makes one draft, fix any warnings, then give the person its reviewUrl. Only a person can publish it; call wait_for_person to hear if they send it back. " +
+  "You can read only columns a person marked Safe: ask for the ones you need with request_column_review. " +
+  "Before you wait, write the person a message that says which columns you need, why, and the reviewUrl where they answer: they see nothing while a tool waits. Then call wait_for_person so you can carry on by yourself. " +
+  "Everything you propose goes into a draft; pass the first draftId to later proposals so one question makes one draft, fix any warnings, then give the person its reviewUrl. Only a person can publish it. After you hand over a draft, and again after each revision, call wait_for_person before you end your turn, because they may send it back. " +
   "Read the numbers with fetch_data and query_data_frame before you state them, and use groupDates to add dates up per week or month.";
 
 function createServer(tools: McpTool[]): Server {
