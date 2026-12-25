@@ -46,7 +46,11 @@ export function createChartDataSource(
     const result =
       cached ??
       (connector.query({ type: "arrow", sql }) as Promise<ArrowTable>);
-    if (!cached) result.catch(() => results.delete(sql));
+    if (!cached)
+      result.catch(() => {
+        // A newer request for the same rows may have taken its place.
+        if (results.get(sql) === result) results.delete(sql);
+      });
     results.delete(sql);
     results.set(sql, result);
     if (results.size > CACHED_RESULTS)

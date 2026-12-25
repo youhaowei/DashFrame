@@ -69,16 +69,59 @@ it.each([
   },
 );
 
-it("thins a stacked area at the same x values in every series", async () => {
-  const input: ChartQueryInput = {
-    table: "readings",
-    visualizationType: "areaY",
-    encoding: { x: "at", y: "value", color: "series" },
-  };
-  const thinned = await query(buildThinnedChartQuery(input, "date", PIXELS)!);
-  expect(thinned.length).toBeLessThanOrEqual((PIXELS + 1) * 4 * 2);
-  const at = (series: string) =>
-    thinned.filter((row) => row.color === series).map((row) => row.x);
-  expect(at("s0")).toEqual(at("s1"));
-  expect(Math.max(...thinned.map((row) => Number(row.y)))).toBe(900);
+it("keeps a gap in a thinned line", async () => {
+  await engine.queryArrow(
+    `CREATE TABLE gaps AS SELECT i AS n, CASE WHEN i NOT BETWEEN 2000 AND 2999 THEN i END AS value FROM range(5100) t(i)`,
+  );
+  const thinned = await query(
+    buildThinnedChartQuery(
+      {
+        table: "gaps",
+        visualizationType: "line",
+        encoding: { x: "n", y: "value" },
+      },
+      "number",
+      PIXELS,
+    )!,
+  );
+  const empty = thinned.filter((row) => row.y === null);
+  expect(empty.length).toBeGreaterThan(0);
+  for (const row of thinned)
+    expect(row.y).toBe(
+      Number(row.x) >= 2000 && Number(row.x) <= 2999 ? null : row.x,
+    );
 });
+
+it.each([
+  { seriesOrder: undefined, stacked: ["s0", "s1", "s2"] },
+  { seriesOrder: ["s2"], stacked: ["s2", "s0", "s1"] },
+])(
+  "thins a stack ordered $stacked at the same x values in every series, keeping inner peaks",
+  async ({ seriesOrder, stacked }) => {
+    // The total stays flat, so the peak shows only on the inner edges.
+    await engine.queryArrow(
+      `CREATE TABLE stack AS SELECT i AS n, 's' || s AS series, CASE
+        WHEN i = 201 THEN [80, 10, 10][s + 1]
+        ELSE [30, 40, 30][s + 1] END AS value
+      FROM range(3000) t(i), range(3) u(s)`,
+    );
+    const thinned = await query(
+      buildThinnedChartQuery(
+        {
+          table: "stack",
+          visualizationType: "areaY",
+          encoding: { x: "n", y: "value", color: "series", seriesOrder },
+        },
+        "number",
+        PIXELS,
+      )!,
+    );
+    expect(thinned.length).toBeLessThan(3000);
+    const at = (series: string) =>
+      thinned.filter((row) => row.color === series).map((row) => row.x);
+    expect(at("s0")).toEqual(at("s1"));
+    expect(at("s0")).toEqual(at("s2"));
+    expect(at("s0")).toContain(201);
+    expect(thinned.slice(0, 3).map((row) => row.color)).toEqual(stacked);
+  },
+);

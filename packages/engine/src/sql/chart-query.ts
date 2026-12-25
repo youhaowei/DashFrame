@@ -83,6 +83,13 @@ export function buildChartQuery(input: ChartQueryInput): {
   return { sql, channels };
 }
 
+/** The order series stack in: the chosen order first, then by name. */
+function stackOrder({ seriesOrder }: ChartEncoding): string {
+  if (!seriesOrder?.length) return `"color" NULLS LAST`;
+  const names = seriesOrder.map((name) => `'${name.replaceAll("'", "''")}'`);
+  return `list_position([${names.join(", ")}], "color"::VARCHAR) NULLS LAST, "color" NULLS LAST`;
+}
+
 /**
  * The same line or area from far fewer points: per pixel column, the first,
  * last, lowest and highest one (the M4 method). Undefined when the chart
@@ -100,38 +107,42 @@ export function buildThinnedChartQuery(
     return undefined;
   const { sql } = buildChartQuery(input);
   const position = xKind === "date" ? `epoch("x")` : `"x"::DOUBLE`;
-  const drawn = `FROM (${sql}) WHERE "x" IS NOT NULL AND "y" IS NOT NULL`;
-
-  // Areas stack, so what shows is the total at each x. Points are picked from
-  // that outline, and every series keeps the same x values.
-  const stacked = type === "areaY";
+  const drawn = `FROM (${sql}) WHERE "x" IS NOT NULL`;
   const series = hasColor ? `, "color"` : "";
-  const points = stacked
-    ? `SELECT "x", sum("y")::DOUBLE AS "y"${series} ${drawn} GROUP BY ALL`
+
+  // An area has no gaps: a missing value has no height.
+  const isArea = type === "areaY";
+  const points = isArea
+    ? `SELECT "x", coalesce(sum("y"), 0)::DOUBLE AS "y"${series} ${drawn} GROUP BY ALL`
     : `SELECT * ${drawn}`;
-  const outline =
-    stacked && hasColor
-      ? `SELECT "x", sum("y") AS "y" FROM points GROUP BY "x"`
-      : "SELECT * FROM points";
-  const split = stacked ? "" : series;
+  // What shows in a stack is each series' upper edge, not its own value.
+  // Values below zero stack downwards on their own.
+  const isStack = isArea && hasColor;
+  const order = isStack ? stackOrder(encoding) : "";
+  const outline = isStack
+    ? `SELECT "x", "color", sum("y") OVER (PARTITION BY "x", "y" < 0 ORDER BY ${order}) AS "y" FROM points`
+    : "SELECT * FROM points";
+  // A pixel column with no values keeps an empty point, which breaks the line.
+  const present = `FILTER ("y" IS NOT NULL)`;
   const picked = `WITH points AS (${points}), outline AS (${outline}),
 span AS (SELECT min(${position}) AS lo, max(${position}) AS hi FROM outline),
 picked AS (
-  SELECT unnest([
-    {'x': min("x"), 'y': arg_min("y", "x")},
-    {'x': max("x"), 'y': arg_max("y", "x")},
+  SELECT unnest(CASE WHEN count("y") = 0 THEN [{'x': min("x"), 'y': min("y")}] ELSE [
+    {'x': min("x") ${present}, 'y': arg_min("y", "x")},
+    {'x': max("x") ${present}, 'y': arg_max("y", "x")},
     {'x': arg_min("x", "y"), 'y': min("y")},
     {'x': arg_max("x", "y"), 'y': max("y")}
-  ]) AS point${split}
+  ] END) AS point${series}
   FROM (
     SELECT outline.*, floor((${position} - lo) / nullif(hi - lo, 0) * ${pixels}) AS pixel
     FROM outline, span
   )
-  GROUP BY pixel${split}
+  GROUP BY pixel${series}
 )`;
-  return stacked && hasColor
+  // Every series in a stack keeps the same x values, or the edges won't meet.
+  return isStack
     ? `${picked}
-SELECT * FROM points WHERE "x" IN (SELECT point.x FROM picked) ORDER BY "x"`
+SELECT * FROM points WHERE "x" IN (SELECT point.x FROM picked) ORDER BY "x", ${order}`
     : `${picked}
-SELECT DISTINCT point.x AS "x", point.y AS "y"${split} FROM picked ORDER BY 1`;
+SELECT DISTINCT point.x AS "x", point.y AS "y"${series} FROM picked ORDER BY 1`;
 }
