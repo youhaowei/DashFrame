@@ -1,5 +1,10 @@
 # DashFrame agent guide
 
+## Project Tier
+
+- **Tier**: Personal / OSS app — public core（对外开源自研应用）
+- **Workflow**: Cross-family PR review on security, state-machine, DuckDB/Convex core, or major architecture changes; routine UI/tweaks use 1 light review (`gpt-6.2-sol`) or direct merge after verifying changed paths.
+
 Local-first BI tool (DuckDB + native local Convex + Hono host API). The same UI in `packages/app` ships as Electron desktop and browser web; Convex owns artifact metadata/drafts/subscriptions, while the host owns sessions, connectors, secrets, and DuckDB.
 
 Runtime: Bun (`bun@1.4.2`) + Turborepo. `vp` (Vite+) requires Node 20.19+ (see root `package.json` `engines` / `.node-version`); older Node installs fine and then fails every `vp` command.
