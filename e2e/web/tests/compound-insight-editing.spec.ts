@@ -179,6 +179,9 @@ test.describe("compound-insight field/metric editing", () => {
     await page.reload();
     await openSection(page, "Fields");
     await expect(
+      page.getByRole("button", { name: "Add field", exact: true }),
+    ).toBeVisible({ timeout: 20_000 });
+    await expect(
       page.getByRole("button", { name: "Remove Product" }),
     ).not.toBeVisible({ timeout: 5_000 });
 
