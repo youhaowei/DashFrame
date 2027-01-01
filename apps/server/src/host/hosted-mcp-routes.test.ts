@@ -105,7 +105,34 @@ function setup(
   };
 }
 
+describe("protected resource metadata routes", () => {
+  it("serves RFC 9728 metadata at both well-known paths", async () => {
+    const { request } = setup();
+    for (const path of [
+      "/.well-known/oauth-protected-resource",
+      "/.well-known/oauth-protected-resource/mcp",
+    ]) {
+      const response = await request(path, { method: "GET" });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        resource: `${origin}/mcp`,
+        authorization_servers: [config.issuer],
+      });
+    }
+  });
+});
+
 describe("universal /mcp endpoint", () => {
+  it("accepts the Bearer scheme in any letter case", async () => {
+    const { request } = setup();
+    for (const scheme of ["bearer", "BEARER", "BeArEr"]) {
+      const response = await request("/mcp", {
+        headers: { Authorization: `${scheme} a.b.c` },
+      });
+      expect(await response.text()).toBe("served");
+    }
+  });
+
   it("answers an invalid token with invalid_token and a key outage with 503", async () => {
     const invalid = await setup({
       verify: { ok: false, reason: "invalid" },

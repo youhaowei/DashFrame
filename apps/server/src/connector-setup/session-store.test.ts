@@ -99,6 +99,29 @@ describe("native Convex connector setup sessions", () => {
       consumeCallback(db, second.stateNonce, NOW),
     ).resolves.toMatchObject({ state: "exchanging" });
   });
+  it("preserves live verification but boot recovery recognizes a committed source", async () => {
+    const { db, pending, sources } = fixture();
+    const issuance = await pending();
+    await consumeCallback(db, issuance.stateNonce, NOW);
+    await markVerifying(db, issuance.session.id, "source-a", NOW);
+    sources.set("source-a", "googleAnalytics");
+    expect(await sweep(db, new Date(NOW.getTime() + 1000))).toEqual({
+      recovered: 0,
+      expired: 0,
+      deleted: 0,
+    });
+    expect((await readSession(db, issuance.session.id)).state).toBe(
+      "verifying",
+    );
+    expect(await sweep(db, new Date(NOW.getTime() + 1000), 0)).toEqual({
+      recovered: 1,
+      expired: 0,
+      deleted: 0,
+    });
+    expect((await readSession(db, issuance.session.id)).state).toBe(
+      "connected",
+    );
+  });
   it("boot recovery never reports an interrupted sign-in-again as connected", async () => {
     const { db, sources } = fixture();
     // The source existed before the sign-in, so its presence proves nothing.

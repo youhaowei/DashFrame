@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, expect, it } from "vite-plus/test";
@@ -94,4 +94,23 @@ it("reloads committed state after an uncertain error and supports key rotation",
       codec,
     ).read((value) => value.count),
   ).toBe(2);
+});
+
+it("rechecks directory safety before writing a cached document", async () => {
+  const root = await directory();
+  const subject = new StableEncryptedDocument(
+    root,
+    "workspace-a",
+    ring(key(1)),
+    codec,
+  );
+  expect(await subject.read((value) => value.count)).toBe(0);
+  await chmod(root, 0o755);
+  await expect(
+    subject.update((value) => ({
+      value: { ...value, count: 1 },
+      result: null,
+    })),
+  ).rejects.toThrow("directory is unsafe");
+  await chmod(root, 0o700);
 });

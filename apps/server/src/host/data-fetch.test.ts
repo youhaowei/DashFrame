@@ -320,6 +320,45 @@ describe("applyInsightRuntime", () => {
     ).toThrow("RUNTIME_FILTER_CLEAR_NOT_ALLOWED");
   });
 
+  it("preserves the saved pivot tuple when runtime changes its metric sort direction", () => {
+    const pivotValues = [{ fieldId: "region", value: "US" }];
+    const saved: Insight = {
+      ...insight,
+      metrics: [
+        {
+          id: "revenue-total",
+          name: "Revenue",
+          sourceTable: "table-1",
+          columnName: "revenue",
+          aggregation: "sum",
+        },
+      ],
+      reporting: { pivotFields: ["region"] },
+      sorts: [
+        {
+          field: "metric_revenue_total",
+          direction: "desc",
+          pivotValues,
+        },
+      ],
+      runtimeControls: {
+        sort: { allowedFieldIds: ["revenue-total"], maxKeys: 1 },
+      },
+    };
+
+    expect(
+      applyInsightRuntime(saved, {
+        sort: [{ fieldId: "revenue-total", direction: "asc" }],
+      }).sorts,
+    ).toEqual([
+      {
+        field: "metric_revenue_total",
+        direction: "asc",
+        pivotValues,
+      },
+    ]);
+  });
+
   it("converts internal failures to safe, row-free failed results", () => {
     expect(
       toFetchFailure(

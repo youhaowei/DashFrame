@@ -70,6 +70,22 @@ describe("runtime dimension sort reconciliation", () => {
     ).toThrow("RUNTIME_LIMIT_REQUIRES_SORT");
   });
 
+  it("rejects a tupleless runtime metric override for a pivot report", () => {
+    expect(() =>
+      runtimeSortsForCompile(
+        definition({
+          runtimeDimensionsChanged: undefined,
+          runtimeSortOverride: true,
+          sorts: [
+            { field: metricIdToColumnAlias("revenue"), direction: "desc" },
+          ],
+          reporting: { pivotFields: ["product"] },
+        }),
+        fields,
+      ),
+    ).toThrow("RUNTIME_PIVOT_SORT_REQUIRES_TUPLE");
+  });
+
   it("rejects an ambiguous joined raw reference", () => {
     const duplicate = { ...fields[1]!, id: "joined-product" };
     expect(() =>

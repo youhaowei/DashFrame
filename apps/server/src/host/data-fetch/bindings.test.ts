@@ -7,7 +7,10 @@ import {
 } from "apache-arrow";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { GoogleAuthorizationError } from "@dashframe/connector-ga4";
-import { CONNECTOR_SIGN_IN_EXPIRED } from "@dashframe/types";
+import {
+  CONNECTOR_SIGN_IN_EXPIRED,
+  MAX_HOSTED_ARROW_BYTES,
+} from "@dashframe/types";
 import {
   PostgresConnector,
   type PgClientLike,
@@ -27,6 +30,7 @@ vi.mock("../connectors", () => ({
 
 import {
   fetchGa4Binding,
+  fetchNotionBinding,
   fetchSourceBinding,
   verifyLocalBinding,
   resolveSourceBinding,
@@ -115,6 +119,27 @@ describe("Source Binding registry", () => {
     });
   });
 
+  it("bounds hosted Postgres rows and bytes before accepting connector output", async () => {
+    const query = vi.fn().mockResolvedValue(page([1, 2]));
+    postgresConnectorFor.mockResolvedValue({ query });
+    const postgresSource = { ...source, kind: "postgres" };
+    const binding = await resolveSourceBinding(
+      context({ table, source: postgresSource }, "owner-a"),
+      table.id,
+    );
+
+    await fetchSourceBinding(
+      context({ table, source: postgresSource }, "owner-a"),
+      binding,
+    );
+
+    expect(query).toHaveBeenCalledWith(table.table, table.id, {
+      pagination: { offset: 0, limit: 10_001 },
+      maxRows: 10_000,
+      maxBytes: Math.floor(MAX_HOSTED_ARROW_BYTES / 4),
+    });
+  });
+
   it("reads a local table only from its current server-owned frame", async () => {
     const localTable = {
       ...table,
@@ -193,6 +218,41 @@ describe("Source Binding registry", () => {
     ).toBe(10_002);
   });
 
+  it.each([
+    ["googleAnalytics", ga4ConnectorFor, fetchGa4Binding],
+    ["notion", notionConnectorFor, fetchNotionBinding],
+  ] as const)(
+    "cancels a pending native %s provider request",
+    async (kind, factory, fetchBinding) => {
+      const abort = new AbortController();
+      const ctx = context({ table, source: { ...source, kind } });
+      Object.assign(ctx, { requestSignal: abort.signal });
+      let started!: () => void;
+      const pendingProvider = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      const query = vi.fn(
+        (_table: string, _id: string, options?: { signal?: AbortSignal }) => {
+          started();
+          return new Promise<ReturnType<typeof page>>((_resolve, reject) => {
+            options?.signal?.addEventListener(
+              "abort",
+              () => reject(options.signal?.reason),
+              { once: true },
+            );
+          });
+        },
+      );
+      factory.mockResolvedValue({ query });
+      const binding = await resolveSourceBinding(ctx, table.id);
+      const pending = fetchBinding(ctx, binding);
+      await pendingProvider;
+      abort.abort(new Error("FETCH_DEADLINE_EXCEEDED"));
+      await expect(pending).rejects.toThrow("FETCH_EXECUTION_FAILED");
+      expect(query.mock.calls[0]?.[2]?.signal).toBe(abort.signal);
+    },
+  );
+
   it("bounds hosted GA4 to one sentinel window and rejects a prefix", async () => {
     const query = vi
       .fn()
@@ -208,6 +268,30 @@ describe("Source Binding registry", () => {
       pagination: { offset: 0, limit: 10_001 },
     });
     expect(query).toHaveBeenCalledOnce();
+  });
+
+  it("canonicalizes first-page field identity while accepting fresh ids on later GA4 pages", async () => {
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce(
+        page(
+          Array.from({ length: 10_000 }, (_, i) => i),
+          "value",
+          "first-id",
+        ),
+      )
+      .mockResolvedValueOnce(page([10_000], "value", "fresh-id"));
+    ga4ConnectorFor.mockResolvedValue({ query });
+    const binding = await resolveSourceBinding(
+      context({ table, source }),
+      table.id,
+    );
+
+    const result = await fetchGa4Binding(context({ table, source }), binding);
+
+    expect(result.fieldIds).toEqual(["first-id"]);
+    expect(result.fields[0]?.id).toBe("first-id");
+    expect(result.rowCount).toBe(10_001);
   });
 
   it("fails closed when a later page changes the Arrow schema", async () => {

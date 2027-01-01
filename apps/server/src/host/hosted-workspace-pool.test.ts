@@ -9,6 +9,25 @@ function barrier() {
   return { promise, release };
 }
 
+it("reclaims idle capacity only after close and coalesces the replacement startup", async () => {
+  const closing = barrier();
+  const closeA = vi.fn(() => closing.promise);
+  const open = vi.fn(async (id: string) => ({
+    resources: id,
+    close: id === "a" ? closeA : async () => {},
+  }));
+  const pool = new HostedWorkspacePool(1, open);
+  await pool.run("a", "owner-a", async () => null);
+  const first = pool.run("b", "owner-b", async (value) => value);
+  const second = pool.run("b", "owner-b", async (value) => value);
+  await vi.waitFor(() => expect(closeA).toHaveBeenCalledOnce());
+  expect(open).toHaveBeenCalledTimes(1);
+  closing.release();
+  expect(await Promise.all([first, second])).toEqual(["b", "b"]);
+  expect(open).toHaveBeenCalledTimes(2);
+  await pool.close();
+});
+
 it("shares startup, binds owners, limits allocation, and drains accepted work", async () => {
   const opening = barrier();
   const running = barrier();

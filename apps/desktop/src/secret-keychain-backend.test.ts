@@ -172,3 +172,21 @@ describe("AC-5: locatorHint in locator", () => {
     expect(locA).not.toBe(locB);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Error propagation: corrupt blob + filesystem errors
+// ---------------------------------------------------------------------------
+
+describe("error propagation: corrupt or missing blob", () => {
+  it("delete re-throws non-ENOENT errors (EISDIR)", async () => {
+    // Replace blob with a dir — unlink on a dir throws EISDIR (non-ENOENT).
+    const mock = makeMockSafeStorage();
+    const backend = new ElectronKeychainBackend(tmpDir, mock);
+    const locator = await backend.store("value");
+    const blobPath = path.join(tmpDir, encodeURIComponent(locator));
+    await fs.unlink(blobPath);
+    await fs.mkdir(blobPath);
+
+    await expect(backend.delete(locator)).rejects.toThrow();
+  });
+});

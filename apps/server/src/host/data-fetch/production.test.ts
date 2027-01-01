@@ -1,9 +1,14 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { Table, tableToIPC, vectorFromArray } from "apache-arrow";
-import { frameTableName } from "@dashframe/engine";
+import {
+  fieldIdToColumnAlias,
+  frameTableName,
+  metricIdToColumnAlias,
+} from "@dashframe/engine";
 import type { DataTable, Field } from "@dashframe/types";
 
 import type { HostContext } from "../context";
+import type { EffectiveInsightDefinition } from "./materializer";
 import { productionMaterializerDependencies } from "./production";
 
 const tableId = "10000000-0000-4000-8000-000000000001";
@@ -12,6 +17,8 @@ const countryId = "20000000-0000-4000-8000-000000000001";
 const channelId = "20000000-0000-4000-8000-000000000002";
 const dateId = "20000000-0000-4000-8000-000000000003";
 const revenueFieldId = "20000000-0000-4000-8000-000000000004";
+const revenueMetricId = "30000000-0000-4000-8000-000000000001";
+const ordersMetricId = "30000000-0000-4000-8000-000000000002";
 const fields: Field[] = [
   {
     id: countryId,
@@ -52,6 +59,21 @@ const dataTable: DataTable = {
   dataFrameId: frameId,
   createdAt: 0,
 };
+const metrics = [
+  {
+    id: revenueMetricId,
+    name: "Revenue",
+    sourceTable: tableId,
+    columnName: "revenue",
+    aggregation: "sum" as const,
+  },
+  {
+    id: ordersMetricId,
+    name: "Orders",
+    sourceTable: tableId,
+    aggregation: "count" as const,
+  },
+];
 
 function arrowWithColumns(names: readonly string[]): Uint8Array {
   return tableToIPC(
@@ -60,6 +82,38 @@ function arrowWithColumns(names: readonly string[]): Uint8Array {
     ),
   );
 }
+
+function inspect(
+  insight: EffectiveInsightDefinition,
+  names: readonly string[],
+) {
+  return productionMaterializerDependencies().inspect(arrowWithColumns(names), {
+    insight,
+    tables: new Map([[tableId, dataTable]]),
+  });
+}
+
+describe("production result inspection", () => {
+  it("reports categorical date presentation columns with transformed types", () => {
+    const date = fieldIdToColumnAlias(dateId);
+    const schema = inspect(
+      {
+        baseTableId: tableId,
+        selectedFields: [dateId],
+        metrics: [metrics[0]!],
+        presentation: {
+          dimensions: [dateId],
+          transforms: {
+            [dateId]: { kind: "categorical", groupBy: "monthName" },
+          },
+        },
+      },
+      [date, metricIdToColumnAlias(revenueMetricId)],
+    ).schema;
+
+    expect(schema[0]).toMatchObject({ id: date, type: "string" });
+  });
+});
 
 describe("production presentation sources", () => {
   it("reuses a loaded local frame only after proving this table owns it", async () => {

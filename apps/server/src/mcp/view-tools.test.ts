@@ -121,6 +121,26 @@ it("never shows published data as a draft that changes the source", async () => 
   expect(calls).not.toContain("fetchData");
 });
 
+it("counts a stacked bar as one mark, not one per row", async () => {
+  const run = (count: number) =>
+    showChart(
+      { schema: columns, rows: [row], totalCount: 120 },
+      {
+        measureFrameDensity: {
+          mark: "bar",
+          count,
+          limit: 100,
+          tooDense: count > 100,
+        },
+      },
+    ).run({ visualizationId: CHART });
+  expect((await run(60)).structuredContent).toMatchObject({ status: "ready" });
+  expect((await run(120)).structuredContent).toMatchObject({
+    status: "unavailable",
+    message: expect.stringContaining("120 bars"),
+  });
+});
+
 it("reads nothing from a draft that is not the caller's", async () => {
   const { run, calls } = showChart({ schema: columns, rows: [row] });
   await expect(run({ visualizationId: CHART, draftId: DRAFT })).rejects.toThrow(

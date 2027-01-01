@@ -9,7 +9,7 @@ import {
   type PublishMaterialization,
   type SourceGeneration,
 } from "./materializer";
-import { refreshEmbeddedTables } from "./embed-refresh";
+import { createDashboardRefresh, refreshEmbeddedTables } from "./embed-refresh";
 import { stubQueryEngine } from "../query-engine.fixture";
 import { trustedPublishedSourceGenerations } from "./published-source-error";
 
@@ -243,6 +243,26 @@ describe("immutable Insight materializer", () => {
     expect(h.publish).not.toHaveBeenCalled();
   });
 
+  it("shares only overlapping dashboard refreshes and survives one viewer leaving", async () => {
+    const h = harness();
+    const refresh = createDashboardRefresh(({ target, insight }) =>
+      h.materialize(target, insight),
+    );
+    const first = new AbortController();
+    const run = (id: string, signal?: AbortSignal) =>
+      refresh(id, { requestSignal: signal } as HostContext, ["base"]);
+    const left = run("report", first.signal);
+    const second = run("report", new AbortController().signal);
+    const other = run("other");
+    first.abort();
+    await expect(left).rejects.toMatchObject({ name: "AbortError" });
+    expect((await second).refreshed).toBe(1);
+    expect((await other).refreshed).toBe(1);
+    expect(h.publish).toHaveBeenCalledTimes(2);
+    await run("report");
+    expect(h.publish).toHaveBeenCalledTimes(3);
+  });
+
   it("publishes all six mapped tables once or leaves every previous frame in place", async () => {
     const ids = ["one", "two", "three", "four", "five", "six"];
     let failure: "fetch" | "schema" | undefined;
@@ -283,6 +303,46 @@ describe("immutable Insight materializer", () => {
     expect(
       h.publish.mock.calls[0]![1].sources.map((item) => item.source.table.id),
     ).toEqual(ids);
+  });
+
+  it("refreshes one source without creating an unused result frame", async () => {
+    const compile = vi.fn(() => "SELECT 1");
+    const h = harness({ compile });
+    const ready = await h.materialize(
+      { kind: "refresh" },
+      {
+        baseTableId: "base",
+        selectedFields: [],
+        metrics: [],
+      },
+    );
+
+    expect(compile).not.toHaveBeenCalled();
+    expect(h.runtime.queryArrow).not.toHaveBeenCalled();
+    expect(h.storage.save).toHaveBeenCalledTimes(1);
+    expect(h.publish).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        target: { kind: "refresh" },
+        sources: [
+          expect.objectContaining({
+            source: expect.objectContaining({
+              table: expect.objectContaining({ id: "base" }),
+            }),
+          }),
+        ],
+        result: expect.objectContaining({ id: "frame-1" }),
+      }),
+    );
+    expect(ready).toMatchObject({
+      status: "ready",
+      dataFrameId: "frame-1",
+      sourceGenerations: [
+        { tableId: "base", dataFrameId: "frame-1", lastFetchedAt: 123 },
+      ],
+    });
+    expect(h.bytes.size).toBe(1);
+    expect(h.registered.size).toBe(1);
   });
 
   it("publishes persisted field identities after structurally equal discovery", async () => {
@@ -422,6 +482,61 @@ describe("immutable Insight materializer", () => {
     expect([...h.registered.keys()]).toEqual([`df_${sourceFrameId}`]);
   });
 
+  it("fails before outer publication when transient cleanup fails", async () => {
+    const h = harness({
+      resolveInsight: vi.fn(async () => ({
+        baseTableId: "base",
+        source: { sourceType: "dataTable" as const, sourceId: "base" },
+        selectedFields: ["base-field"],
+        metrics: [],
+      })),
+      inspect: () => ({
+        rowCount: 2,
+        schema: [{ id: "field_result_field", name: "result", type: "string" }],
+      }),
+    });
+    (h.storage.delete as ReturnType<typeof vi.fn>).mockImplementation(
+      async (id) => {
+        if (id === "frame-2") throw new Error("transient cleanup");
+        h.bytes.delete(id);
+      },
+    );
+
+    await expect(
+      h.materialize(
+        { kind: "saved", insightId: "derived" },
+        {
+          baseTableId: "upstream",
+          source: { sourceType: "insight", sourceId: "upstream" },
+          selectedFields: ["result-field"],
+          metrics: [],
+        },
+      ),
+    ).rejects.toThrow("transient cleanup");
+
+    expect(h.publish).toHaveBeenCalledOnce();
+    expect(h.publish.mock.calls[0]![1].target).toEqual({ kind: "transient" });
+    expect(h.bytes.has("frame-1")).toBe(true);
+    expect(h.bytes.has("frame-3")).toBe(false);
+    expect(h.registered.has("df_frame-3")).toBe(false);
+  });
+
+  it("cleans a registration whose successful result is discarded", async () => {
+    const h = harness();
+    h.runtime.registerArrowTable = vi.fn(async (name, value) => {
+      h.registered.set(name, value);
+      throw new Error("request cancelled after registration");
+    });
+
+    await expect(h.materialize()).rejects.toThrow(
+      "request cancelled after registration",
+    );
+    expect(h.bytes.size).toBe(0);
+    expect(h.registered.size).toBe(0);
+    expect(h.runtime.unregisterTable).toHaveBeenCalledWith("df_frame-1");
+    expect(h.publish).not.toHaveBeenCalled();
+  });
+
   it("retains every pending frame when publication commits then loses its response", async () => {
     let committed: PublishMaterialization | undefined;
     const h = harness({
@@ -475,6 +590,32 @@ describe("immutable Insight materializer", () => {
     }
   });
 
+  it("replays under the source generation published by the completed run", async () => {
+    let generation = "old-source-frame";
+    const h = harness({
+      completedReplayMs: 5_000,
+      coalescingScope: async () => generation,
+      completedReplayScope: (_initialScope, result) =>
+        result.sourceGenerations?.[0]?.dataFrameId,
+      publish: vi.fn(async (_ctx, value) => {
+        generation = value.sources[0]!.frame.id;
+      }),
+    });
+    const materializer = createInsightMaterializer(h.dependencies);
+    const args = {
+      ctx: {} as never,
+      target: { kind: "saved", insightId: "insight" } as const,
+      insight,
+    };
+
+    const first = await materializer.materialize(args);
+    const sibling = await materializer.materialize(args);
+
+    expect(sibling.dataFrameId).toBe(first.dataFrameId);
+    expect(first.sourceGenerations?.[0]?.dataFrameId).toBe("frame-1");
+    expect(h.resolveSource).toHaveBeenCalledTimes(2);
+  });
+
   it("does not alias a completed result under a concurrently newer source generation", async () => {
     let generation = "old-source-frame";
     const publish = vi.fn(async () => {
@@ -498,6 +639,49 @@ describe("immutable Insight materializer", () => {
     await materializer.materialize(args);
 
     expect(publish).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not let the first request cancel shared provider work", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const observedSignals: Array<AbortSignal | undefined> = [];
+    const h = harness({
+      resolveSource: async (ctx, tableId) => {
+        observedSignals.push(ctx.requestSignal);
+        await gate;
+        return source(tableId);
+      },
+    });
+    const materializer = createInsightMaterializer(h.dependencies);
+    const leader = new AbortController();
+    const sibling = new AbortController();
+    const args = {
+      target: { kind: "saved", insightId: "insight" } as const,
+      insight,
+    };
+
+    const first = materializer.materialize({
+      ...args,
+      ctx: { requestSignal: leader.signal } as HostContext,
+    });
+    const second = materializer.materialize({
+      ...args,
+      ctx: { requestSignal: sibling.signal } as HostContext,
+    });
+    await vi.waitFor(() => expect(observedSignals).toHaveLength(1));
+    leader.abort(new Error("leader disconnected"));
+    release();
+
+    const [firstResult, siblingResult] = await Promise.all([first, second]);
+    expect(siblingResult.dataFrameId).toBe(firstResult.dataFrameId);
+    expect(observedSignals[0]).toBeInstanceOf(AbortSignal);
+    expect(observedSignals).toHaveLength(2);
+    expect(observedSignals[1]).toBe(observedSignals[0]);
+    expect(observedSignals[0]).not.toBe(leader.signal);
+    expect(observedSignals[0]?.aborted).toBe(false);
+    expect(h.publish).toHaveBeenCalledOnce();
   });
 
   it("retries a late waiter after the only streaming consumer aborts", async () => {
