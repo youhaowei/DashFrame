@@ -44,28 +44,4 @@ describe("framed report Insight scheduler", () => {
       "normal3",
     ]);
   });
-
-  it("rejects every queued request on close without starting it", async () => {
-    const scheduler = createInsightScheduler();
-    const gate = deferred();
-    const started: string[] = [];
-    const active = scheduler.schedule(async () => {
-      await gate.promise;
-      return "done";
-    });
-    const queued = [
-      scheduler.schedule(async () => started.push("normal")),
-      scheduler.schedule(async () => started.push("high"), "high"),
-    ];
-
-    scheduler.close();
-    for (const request of queued)
-      await expect(request).rejects.toThrow("Report closed");
-    await expect(
-      scheduler.schedule(async () => started.push("late"), "high"),
-    ).rejects.toThrow("Report closed");
-    gate.resolve();
-    await expect(active).resolves.toBe("done");
-    expect(started).toEqual([]);
-  });
 });

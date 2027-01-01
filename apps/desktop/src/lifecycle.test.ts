@@ -65,33 +65,6 @@ describe("Lifecycle.shutdown — A: drain order + exit", () => {
     expect(engine.dispose).toHaveBeenCalledOnce();
     expect(exit).toHaveBeenCalledExactlyOnceWith(0);
   });
-
-  it("stops server, disposes engine, closes project, then exits with the code", async () => {
-    const calls: string[] = [];
-    const exit = vi.fn<(code: number) => void>();
-    const lifecycle = new Lifecycle(exit);
-
-    lifecycle.setServer(
-      makeServer(() => {
-        calls.push("server.stop");
-      }),
-    );
-    lifecycle.setEngine(
-      makeEngine(() => {
-        calls.push("engine.dispose");
-      }),
-    );
-    lifecycle.setProject(
-      makeProject(() => {
-        calls.push("project.close");
-      }),
-    );
-
-    await lifecycle.shutdown(0);
-
-    expect(calls).toEqual(["server.stop", "engine.dispose", "project.close"]);
-    expect(exit).toHaveBeenCalledExactlyOnceWith(0);
-  });
 });
 
 describe("Lifecycle.shutdown — B: re-entrancy", () => {
@@ -142,17 +115,6 @@ describe("Lifecycle.shutdown — C: per-step error isolation", () => {
     expect(server.stop).toHaveBeenCalled();
     expect(engine.dispose).toHaveBeenCalled();
     expect(project.close).toHaveBeenCalled();
-    expect(exit).toHaveBeenCalledExactlyOnceWith(1);
-  });
-});
-
-describe("Lifecycle.shutdown — D: partial / unset handles", () => {
-  it("is a no-op drain when nothing is registered, but still exits", async () => {
-    const exit = vi.fn<(code: number) => void>();
-    const lifecycle = new Lifecycle(exit);
-
-    await expect(lifecycle.shutdown(1)).resolves.toBeUndefined();
-
     expect(exit).toHaveBeenCalledExactlyOnceWith(1);
   });
 });

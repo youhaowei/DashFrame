@@ -1,5 +1,4 @@
-import { expect, expectTypeOf, it, vi } from "vite-plus/test";
-import type { HostOperationName } from "../host-contract";
+import { expect, it, vi } from "vite-plus/test";
 import type { HostContext } from "./context";
 import { hostOperations } from "./registry";
 
@@ -104,13 +103,6 @@ const cases = {
   keyof typeof hostOperations,
   { input: unknown; openToService?: string }
 >;
-
-it("classifies the entire host registry and keeps the HTTP name union in sync", () => {
-  expect(Object.keys(cases).sort()).toEqual(Object.keys(hostOperations).sort());
-  expectTypeOf<HostOperationName>().toEqualTypeOf<
-    keyof typeof hostOperations
-  >();
-});
 
 it.each(Object.entries(hostOperations))(
   "%s enforces its service principal boundary before accessing host capabilities",

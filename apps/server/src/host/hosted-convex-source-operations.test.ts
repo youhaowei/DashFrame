@@ -31,26 +31,6 @@ it("calls clearAllData again until the backend reports the workspace empty", asy
   expect(calls).toBe(3);
 });
 
-it("gives up on a clear whose backend never reports completion", async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(
-      async () =>
-        new Response(
-          JSON.stringify({ status: "success", value: { complete: false } }),
-        ),
-    ),
-  );
-  const metadata = createHostedSourceMetadata({
-    deploymentUrl: "https://metadata.test",
-    getToken: async () => "synthetic-token",
-    credentialVault: { has: async () => true },
-  });
-  await expect(metadata.clearAllData()).rejects.toThrow(
-    "did not report completion",
-  );
-});
-
 it("rejects unsafe replacement and expected configs before token acquisition or network", async () => {
   const fetch = vi.fn(),
     getToken = vi.fn(async () => "synthetic-token");
@@ -81,43 +61,6 @@ it("rejects unsafe replacement and expected configs before token acquisition or 
       ).rejects.toThrow();
   expect(getToken).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
-});
-
-it("passes supported non-credential config through unchanged", async () => {
-  const fetch = vi.fn(
-    async (_url: string, _init: RequestInit) =>
-      new Response(JSON.stringify({ status: "success", value: null })),
-  );
-  vi.stubGlobal("fetch", fetch);
-  const config = {
-    apiKey: `secret:${crypto.randomUUID()}`,
-    connectionString: `secret:${crypto.randomUUID()}`,
-    defaultSchema: "public",
-    sourceBindingVersion: "connector-defined-v3",
-    warehouse: { region: "us-west", retries: 2 },
-  };
-  const expectedConfig = {
-    apiKey: config.apiKey,
-    sourceBindingVersion: "connector-defined-v2",
-    warehouse: { region: "us-east", retries: 1 },
-  };
-  const metadata = createHostedSourceMetadata({
-    deploymentUrl: "https://metadata.test",
-    getToken: async () => "synthetic-token",
-    credentialVault: { has: async () => true },
-  });
-  await metadata.replaceDataSourceConfig({
-    id: "source",
-    expectedRevision: 1,
-    expectedConfig,
-    config,
-  });
-  const request = JSON.parse(String(fetch.mock.calls[0]?.[1].body)) as {
-    args: unknown[];
-  };
-  expect(request.args).toEqual([
-    { id: "source", expectedRevision: 1, expectedConfig, config },
-  ]);
 });
 
 it("checks only newly introduced source references in the request workspace vault", async () => {

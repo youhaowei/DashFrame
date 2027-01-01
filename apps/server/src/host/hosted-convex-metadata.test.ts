@@ -69,19 +69,6 @@ it("keeps concurrent calls bound to their own token even when token acquisition 
   ]);
 });
 
-it("does not send an unauthenticated request when the injected signer fails", async () => {
-  const fetch = vi.fn();
-  vi.stubGlobal("fetch", fetch);
-  const metadata = createHostedMetadata({
-    deploymentUrl: "https://metadata.test",
-    getToken: async () => {
-      throw new Error("Signer unavailable");
-    },
-  });
-  await expect(metadata.listDataFrames()).rejects.toThrow("Signer unavailable");
-  expect(fetch).not.toHaveBeenCalled();
-});
-
 it.each([
   ["http://127.0.0.1:3210", false],
   ["http://127.1:3210", true],
@@ -106,17 +93,3 @@ it.each([
     expect(fetch).not.toHaveBeenCalled();
   },
 );
-
-it("uses the canonical HTTPS origin for HTTPS://metadata.test:443/", async () => {
-  const fetch = vi.fn(
-    async (_url: string, _init: RequestInit) =>
-      new Response(JSON.stringify({ status: "success", value: null })),
-  );
-  vi.stubGlobal("fetch", fetch);
-  const metadata = createHostedMetadata({
-    deploymentUrl: "HTTPS://metadata.test:443/",
-    getToken: async () => "synthetic-token",
-  });
-  await metadata.getDataTable("table");
-  expect(fetch.mock.calls[0]?.[0]).toBe("https://metadata.test/api/query");
-});

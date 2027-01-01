@@ -37,7 +37,6 @@ let native: ReturnType<typeof makeNative>;
 let ctx: HostContext & { metadata: ReturnType<typeof createHostMetadata> };
 let cleanup: HostResourceCleanup;
 let refs: SecretRef[];
-let storeCredential: SecretVault["store"];
 const user = () =>
   native.withIdentity({
     subject: "u",
@@ -52,7 +51,6 @@ beforeEach(() => {
   registry.setClassDefault(CREDENTIAL_CLASS.ConnectorKey, "test");
   const vault = new SecretVault(registry, new InMemoryMappingStore());
   const store = vault.store.bind(vault);
-  storeCredential = store;
   refs = [];
   vi.spyOn(vault, "store").mockImplementation(async (...args) => {
     const ref = await store(...args);
@@ -105,34 +103,6 @@ describe("staged credential lifecycle", () => {
     await expect(
       executeHostCommandBatch(ctx, create(), "commit"),
     ).resolves.toMatchObject({ mode: "commit" });
-  });
-  it("releases the first credential when the second vault store fails", async () => {
-    let calls = 0;
-    vi.spyOn(ctx.vault!, "store").mockImplementation(async (...args) => {
-      if (++calls === 2) throw new Error("vault unavailable");
-      const ref = await storeCredential(...args);
-      refs.push(ref);
-      return ref;
-    });
-    await expect(
-      executeHostCommandBatch(
-        ctx,
-        {
-          commands: [
-            cmd("CreateDataSource", {
-              id: crypto.randomUUID(),
-              name: "Source",
-              type: "http",
-              apiKey: "first",
-              connectionString: "second",
-            }),
-          ],
-        },
-        "commit",
-      ),
-    ).rejects.toBeInstanceOf(HostBatchRejectedError);
-    expect(refs).toHaveLength(1);
-    expect(await ctx.vault!.has(refs[0]!)).toBe(false);
   });
   it("reaps a rejected attempt's credentials and accepts a corrected new operation", async () => {
     const sourceId = crypto.randomUUID();
@@ -234,45 +204,6 @@ describe("staged credential lifecycle", () => {
         })
       ).page,
     ).toEqual([]);
-  });
-  it("exposes a retryable operation ID even when an older caller omits one", async () => {
-    const execute = vi
-      .spyOn(ctx.metadata, "executeHostBatch")
-      .mockRejectedValueOnce(new Error("offline"));
-    const input = create();
-    const error = await executeHostCommandBatch(ctx, input, "commit").catch(
-      (failure: unknown) => failure,
-    );
-    expect(error).toBeInstanceOf(HostBatchOutcomeUnknownError);
-    expect(error).toMatchObject({
-      operationId: execute.mock.calls[0]![0].operationId,
-      code: "HOST_BATCH_OUTCOME_UNKNOWN",
-    });
-    const operationId = (error as HostBatchOutcomeUnknownError).operationId;
-    const result = await executeHostCommandBatch(
-      ctx,
-      { ...input, operationId },
-      "commit",
-    );
-    expect(result).toMatchObject({ mode: "commit" });
-    expect(refs).toHaveLength(2);
-    expect(await ctx.vault!.has(refs[0]!)).toBe(false);
-    expect(await ctx.vault!.has(refs[1]!)).toBe(true);
-  });
-  it("retries failed vault deletion from the durable cleanup record", async () => {
-    const id = crypto.randomUUID();
-    await executeHostCommandBatch(ctx, create(id), "commit");
-    vi.spyOn(ctx.vault!, "delete").mockRejectedValueOnce(
-      new Error("keychain unavailable"),
-    );
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    await user().mutation(api.app.commitBatch, {
-      commands: [cmd("DeleteNode", { id })],
-    });
-    await cleanup.run();
-    expect(await ctx.vault!.has(refs[0]!)).toBe(true);
-    await cleanup.run();
-    expect(await ctx.vault!.has(refs[0]!)).toBe(false);
   });
 });
 

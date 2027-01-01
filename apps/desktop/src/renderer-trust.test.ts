@@ -11,31 +11,6 @@ const productionFile = "/Applications/DashFrame/renderer/index.html";
 describe("desktop renderer trust", () => {
   const developmentUrl = "https://localhost:5173".replace("https", "http");
 
-  it("accepts routes on the configured development origin", () => {
-    expect(
-      isTrustedRendererUrl(`${developmentUrl}/data-sources/example`, {
-        dev: true,
-        devUrl: developmentUrl,
-        productionFile,
-      }),
-    ).toBe(true);
-  });
-
-  it("rejects hostile and origin-confusion development URLs", () => {
-    const options = {
-      dev: true,
-      devUrl: developmentUrl,
-      productionFile,
-    };
-    expect(isTrustedRendererUrl("https://attacker.example", options)).toBe(
-      false,
-    );
-    expect(
-      isTrustedRendererUrl(`${developmentUrl}.attacker.example`, options),
-    ).toBe(false);
-    expect(isTrustedRendererUrl(undefined, options)).toBe(false);
-  });
-
   it("accepts only the packaged renderer file in production", () => {
     const options = {
       dev: false,

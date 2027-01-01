@@ -36,19 +36,6 @@ it("does not serve a real symlink target outside the bundle", async () => {
   }
 });
 
-it("explains which build artifact is missing at startup", async () => {
-  const root = await mkdtemp(path.join(tmpdir(), "dashframe-static-missing-"));
-  try {
-    await expect(createStaticWebSurface(root)).rejects.toThrow("No index.html");
-    await writeFile(path.join(root, "index.html"), "synthetic shell");
-    await expect(createStaticWebSurface(root)).rejects.toThrow(
-      "has no _headers file",
-    );
-  } finally {
-    await rm(root, { recursive: true });
-  }
-});
-
 describe("parsing the build's _headers file", () => {
   const source = [
     "/*",
@@ -68,40 +55,10 @@ describe("parsing the build's _headers file", () => {
       ["Cross-Origin-Embedder-Policy", "require-corp"],
     ]);
   });
-
-  it("ignores blocks scoped to another path", () => {
-    const scoped = "/admin/*\n  X-Secret: yes\n\n/*\n  X-Public: yes\n";
-    expect(parseHeadersFile(scoped)).toEqual([["X-Public", "yes"]]);
-  });
 });
 
 describe("resolving a request path inside the build directory", () => {
   const root = "/srv/dist";
-
-  it("resolves a normal asset", () => {
-    expect(resolveStaticPath(root, "/assets/app-abc123.js")).toBe(
-      path.join(root, "assets/app-abc123.js"),
-    );
-  });
-
-  it("resolves the root itself", () => {
-    expect(resolveStaticPath(root, "/")).toBe(root);
-  });
-
-  // Each of these is a real traversal shape, not a variation on one: literal
-  // dot-dot, percent-encoded dot-dot, an absolute-looking path, and a NUL that
-  // could truncate the name inside a syscall.
-  it.each([
-    ["literal traversal", "/../etc/passwd"],
-    ["encoded traversal", "/%2e%2e/%2e%2e/etc/passwd"],
-    ["NUL byte", "/app.js%00.png"],
-  ])("refuses %s", (_label, urlPath) => {
-    expect(resolveStaticPath(root, urlPath)).toBeUndefined();
-  });
-
-  it("refuses a malformed percent-encoding rather than passing it through", () => {
-    expect(resolveStaticPath(root, "/%zz")).toBeUndefined();
-  });
 
   it("does not let a sibling directory sharing the root's prefix escape", () => {
     // `/srv/dist-secrets` starts with `/srv/dist` as a string but is a

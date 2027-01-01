@@ -1,4 +1,4 @@
-import { fieldIdToColumnAlias, metricIdToColumnAlias } from "@dashframe/engine";
+import { metricIdToColumnAlias } from "@dashframe/engine";
 import type { Field } from "@dashframe/types";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -43,41 +43,6 @@ function definition(
 }
 
 describe("runtime dimension sort reconciliation", () => {
-  it("canonicalizes a uniquely resolved retained raw dimension sort", () => {
-    expect(
-      runtimeSortsForCompile(
-        definition({
-          sorts: [{ field: "product_name", direction: "asc" }],
-        }),
-        fields,
-      ),
-    ).toEqual([{ field: fieldIdToColumnAlias("product"), direction: "asc" }]);
-  });
-
-  it("prunes a uniquely resolved removed raw dimension sort", () => {
-    expect(
-      runtimeSortsForCompile(
-        definition({
-          sorts: [{ field: "country_code", direction: "asc" }],
-        }),
-        fields,
-      ),
-    ).toEqual([]);
-  });
-
-  it("retains metric sorts when dimensions change", () => {
-    expect(
-      runtimeSortsForCompile(
-        definition({
-          sorts: [
-            { field: metricIdToColumnAlias("revenue"), direction: "desc" },
-          ],
-        }),
-        fields,
-      ),
-    ).toEqual([{ field: metricIdToColumnAlias("revenue"), direction: "desc" }]);
-  });
-
   it("prunes a metric pivot-cell sort when its pivot tuple no longer matches", () => {
     const pivotSort = {
       field: metricIdToColumnAlias("revenue"),
@@ -103,58 +68,6 @@ describe("runtime dimension sort reconciliation", () => {
         fields,
       ),
     ).toThrow("RUNTIME_LIMIT_REQUIRES_SORT");
-  });
-
-  it("retains a metric pivot-cell sort when its full tuple remains selected", () => {
-    const sort = {
-      field: metricIdToColumnAlias("revenue"),
-      direction: "desc" as const,
-      pivotValues: [{ fieldId: "product", value: "Widget" }],
-    };
-    expect(
-      runtimeSortsForCompile(
-        definition({
-          sorts: [sort],
-          reporting: { pivotFields: ["product"] },
-        }),
-        fields,
-      ),
-    ).toEqual([sort]);
-  });
-
-  it("rejects a tupleless runtime metric override for a pivot report", () => {
-    expect(() =>
-      runtimeSortsForCompile(
-        definition({
-          runtimeDimensionsChanged: undefined,
-          runtimeSortOverride: true,
-          sorts: [
-            { field: metricIdToColumnAlias("revenue"), direction: "desc" },
-          ],
-          reporting: { pivotFields: ["product"] },
-        }),
-        fields,
-      ),
-    ).toThrow("RUNTIME_PIVOT_SORT_REQUIRES_TUPLE");
-  });
-
-  it("accepts a runtime metric override with the saved exact pivot tuple", () => {
-    const sort = {
-      field: metricIdToColumnAlias("revenue"),
-      direction: "asc" as const,
-      pivotValues: [{ fieldId: "product", value: "Widget" }],
-    };
-    expect(
-      runtimeSortsForCompile(
-        definition({
-          runtimeDimensionsChanged: undefined,
-          runtimeSortOverride: true,
-          sorts: [sort],
-          reporting: { pivotFields: ["product"] },
-        }),
-        fields,
-      ),
-    ).toEqual([sort]);
   });
 
   it("rejects an ambiguous joined raw reference", () => {

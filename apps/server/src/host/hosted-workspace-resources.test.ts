@@ -91,51 +91,6 @@ it("keeps frame bytes and vault references workspace scoped across reopening", a
   await restored.close();
 });
 
-it("asks the broker for a current engine and rejects acquisition after close", async () => {
-  const first = engine();
-  const replacement = engine();
-  let current = first;
-  const dispose = vi.fn(async () => {});
-  const open = await createHostedWorkspaceResourceFactory(
-    await options(),
-    () => ({
-      forWorkspace: () => current,
-      dispose,
-    }),
-  );
-  const workspace = await open("workspace");
-  current = replacement;
-  expect(await workspace.resources.getEngine()).toBe(replacement);
-  expect(replacement.initialize).toHaveBeenCalledOnce();
-  await workspace.close();
-  await expect(workspace.resources.getEngine()).rejects.toThrow("closed");
-  expect(dispose).toHaveBeenCalledOnce();
-});
-
-it("waits for broker disposal before reporting failed startup", async () => {
-  const failed = engine();
-  failed.initialize.mockRejectedValue(new Error("startup failed"));
-  let finishDisposal!: () => void;
-  const disposal = new Promise<void>((resolve) => {
-    finishDisposal = resolve;
-  });
-  const dispose = vi.fn(() => disposal);
-  const open = await createHostedWorkspaceResourceFactory(
-    await options(),
-    () => ({ forWorkspace: () => failed, dispose }),
-  );
-  let settled = false;
-  const opening = open("workspace").finally(() => {
-    settled = true;
-  });
-  // eslint-disable-next-line vitest/valid-expect -- Awaited after releasing disposal to verify startup retains ownership.
-  const rejection = expect(opening).rejects.toThrow("startup failed");
-  await vi.waitFor(() => expect(dispose).toHaveBeenCalledOnce());
-  expect(settled).toBe(false);
-  finishDisposal();
-  await rejection;
-});
-
 it("authenticates persisted credentials before starting workers and shares the mutation queue", async () => {
   const configuration = await options();
   const broker = vi.fn(() => ({

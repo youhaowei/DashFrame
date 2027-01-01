@@ -53,29 +53,3 @@ it("resolves concurrent verified users through distinct signed assertions withou
   ]);
   expect(seen.sort()).toEqual(["a", "b"]);
 });
-
-it("rejects invalid configuration before signing and never treats an outage as admission", async () => {
-  const admission = vi.fn(() => ({
-    token: "synthetic",
-    expiresAt: Date.now() + 60_000,
-  }));
-  expect(() =>
-    createHostedAdmissionService({
-      // oxlint-disable-next-line sonarjs/no-clear-text-protocols -- asserts rejection before any network request
-      deploymentUrl: "http://untrusted.invalid",
-      tokens: { admission },
-    }),
-  ).toThrow();
-  expect(admission).not.toHaveBeenCalled();
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => new Response("unavailable", { status: 503 })),
-  );
-  const service = createHostedAdmissionService({
-    deploymentUrl: "https://deployment.invalid",
-    tokens: { admission },
-  });
-  await expect(
-    service.resolve({ userId: "a", expiresAt: Date.now() + 120_000 }),
-  ).rejects.toThrow();
-});

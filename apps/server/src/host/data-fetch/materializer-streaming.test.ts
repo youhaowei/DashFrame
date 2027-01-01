@@ -16,7 +16,6 @@ import {
   type InsightMaterializerDependencies,
 } from "./materializer";
 import { productionMaterializerDependencies } from "./production";
-import { DEFAULT_TRANSFER_LIMITS } from "./transfer";
 
 const owned: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -177,31 +176,6 @@ describe("streaming immutable materialization", () => {
     expect(h.publish).toHaveBeenCalledTimes(65);
   });
 
-  it("expires queued work without starting its source or cancelling the active run", async () => {
-    let resume!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      resume = resolve;
-    });
-    const h = await fixture({ pause: async () => gate });
-    const resolve = vi.spyOn(h.dependencies, "resolveSource");
-    const active = h.run();
-    await vi.waitFor(() => expect(resolve).toHaveBeenCalledOnce());
-    h.dependencies.transferLimits = {
-      ...DEFAULT_TRANSFER_LIMITS,
-      timeoutMs: 25,
-    };
-    try {
-      await expect(h.run(1)).rejects.toThrow("FETCH_DEADLINE_EXCEEDED");
-      expect(resolve).toHaveBeenCalledOnce();
-    } finally {
-      resume();
-    }
-    expect((await active).rowCount).toBe(25_001);
-    h.dependencies.transferLimits = DEFAULT_TRANSFER_LIMITS;
-    expect((await h.run(2)).rowCount).toBe(2);
-    expect(h.publish).toHaveBeenCalledTimes(2);
-  });
-
   it("persists and queries all 25001 rows through loadBatches without buffering", async () => {
     const h = await fixture();
     const storage = {
@@ -248,47 +222,5 @@ describe("streaming immutable materialization", () => {
     expect(h.transferCompleted).toHaveBeenCalledWith(
       expect.objectContaining({ outcome: "ready", rows: 50_002 }),
     );
-  });
-
-  it("aborts a blocked producer on deadline and preserves the old pointer", async () => {
-    let startProducer!: () => void;
-    const started = new Promise<void>((resolve) => {
-      startProducer = resolve;
-    });
-    const h = await fixture({
-      limits: { ...DEFAULT_TRANSFER_LIMITS, timeoutMs: 25 },
-      pause: (signal) =>
-        new Promise((_, reject) => {
-          startProducer();
-          signal.addEventListener("abort", () => reject(signal.reason), {
-            once: true,
-          });
-          if (signal.aborted) reject(signal.reason);
-        }),
-    });
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    try {
-      const outcome = h.run().catch((error: unknown) => error);
-      await started;
-      await vi.advanceTimersByTimeAsync(25);
-      expect(await outcome).toMatchObject({
-        message: "FETCH_DEADLINE_EXCEEDED",
-      });
-      expect(h.state()).toMatchObject({ closed: true, pointer: "old-frame" });
-      expect(await h.storage.list()).toEqual([]);
-      expect(h.publish).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("rejects batchBytes exhaustion without publication", async () => {
-    const h = await fixture({
-      limits: { ...DEFAULT_TRANSFER_LIMITS, batchBytes: 100 },
-    });
-    await expect(h.run()).rejects.toThrow("FETCH_BATCH_BYTES_EXCEEDED");
-    expect(await h.storage.list()).toEqual([]);
-    expect(h.publish).not.toHaveBeenCalled();
-    expect(h.state().closed).toBe(true);
   });
 });

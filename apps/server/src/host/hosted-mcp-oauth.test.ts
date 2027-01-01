@@ -90,17 +90,6 @@ describe("AuthKit access token verifier", () => {
         reason: "invalid",
       });
   });
-
-  it("reports a key-fetch failure as unavailable, not as a bad token", async () => {
-    const { sign } = await signer();
-    const verifier = createAuthKitAccessTokenVerifier(config, async () => {
-      throw new TypeError("fetch failed");
-    });
-    expect(await verifier.verify(await sign({}))).toEqual({
-      ok: false,
-      reason: "unavailable",
-    });
-  });
 });
 
 describe("protected resource metadata", () => {

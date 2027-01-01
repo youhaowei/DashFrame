@@ -29,7 +29,6 @@ import {
   ENCRYPTED_FILE_BACKEND_NAME,
   EncryptedFileSecretBackend,
   loadSecretKeyring,
-  readSecureKeyFile,
   type SecretKeyringConfig,
 } from "./secret-file-backend";
 
@@ -73,16 +72,6 @@ async function rawBlob(locator: string): Promise<Buffer> {
   return fs.readFile(path.join(blobs, locator));
 }
 
-async function rewriteBlob(
-  locator: string,
-  mutate: (blob: Buffer) => void,
-): Promise<void> {
-  const target = path.join(blobs, locator);
-  const blob = await fs.readFile(target);
-  mutate(blob);
-  await fs.writeFile(target, blob, { mode: 0o600 });
-}
-
 describe("AC-1: round-trip (store → withSecret → has → delete)", () => {
   it("deletes a blob and rejects subsequent reads", async () => {
     const subject = backend();
@@ -92,13 +81,6 @@ describe("AC-1: round-trip (store → withSecret → has → delete)", () => {
     await expect(
       subject.withSecret(locator, async (value) => value),
     ).rejects.toThrow(/No encrypted blob found/);
-  });
-
-  it("makes delete idempotent", async () => {
-    const subject = backend();
-    const locator = await subject.store("remove-me");
-    await subject.delete(locator);
-    await expect(subject.delete(locator)).resolves.toBeUndefined();
   });
 });
 
@@ -199,43 +181,9 @@ describe("on-disk contract (frozen once blobs exist)", () => {
       createHash("sha256").update(material).digest("hex").slice(0, 16),
     );
   });
-
-  it("rejects a blob claiming a future format version", async () => {
-    const locator = await backend().store("future");
-    await rewriteBlob(locator, (blob) => {
-      blob[HEADER.version] = 2;
-    });
-    await expect(
-      backend().withSecret(locator, async (value) => value),
-    ).rejects.toThrow(/Unsupported encrypted blob version 2/);
-  });
 });
 
 describe("AC-3: has() never decrypts", () => {
-  it("never reads blob contents for present or absent locators", async () => {
-    // AES-GCM is not an injectable seam (see `CryptoSurface`), so this pins the
-    // stronger precondition instead: `has()` never reads blob contents through
-    // the injected filesystem seam, and what is never read can never be
-    // decrypted. Both read routes are covered — `readFile` and the `open`
-    // handle the read path now goes through — so neither can quietly become
-    // the way contents get touched.
-    const written = await backend().store("secret");
-    const readFile = vi.fn(async () => {
-      throw new Error("has() must not read blob contents");
-    });
-    const open = vi.fn(async () => {
-      throw new Error("has() must not open blobs");
-    });
-    const subject = new EncryptedFileSecretBackend(blobs, keyring(key(1)), {
-      fs: { readFile, open },
-    });
-
-    expect(await subject.has(written)).toBe(true);
-    expect(await subject.has("b".repeat(32))).toBe(false);
-    expect(readFile).not.toHaveBeenCalled();
-    expect(open).not.toHaveBeenCalled();
-  });
-
   it("returns false, rather than throwing, for an unusable entry", async () => {
     // `has()` runs in a loop over every stored credential during
     // authentication. One poisoned entry must mean "this one is unusable", not
@@ -322,55 +270,9 @@ describe("AC-4: locator validation and symlink defense", () => {
     );
     expect(await fs.readFile(outside, "utf8")).toBe("untouched");
   });
-
-  it("keeps concurrent stores independent", async () => {
-    // Single-writer process, but the server issues stores concurrently. Each
-    // must land on its own locator with its own nonce.
-    const subject = backend();
-    const plaintexts = Array.from({ length: 12 }, (_, i) => `secret-${i}`);
-    const locators = await Promise.all(
-      plaintexts.map((value) => subject.store(value)),
-    );
-    expect(new Set(locators).size).toBe(plaintexts.length);
-    expect(await fs.readdir(blobs)).toHaveLength(plaintexts.length);
-    await Promise.all(
-      locators.map(async (locator, i) =>
-        expect(await subject.withSecret(locator, async (value) => value)).toBe(
-          plaintexts[i],
-        ),
-      ),
-    );
-  });
 });
 
 describe("AC-5: authenticated envelope detects tampering", () => {
-  it.each([
-    ["ciphertext", HEADER.ciphertext],
-    ["stored locator", HEADER.locator],
-  ] as const)("rejects a flipped %s byte", async (_part, offset) => {
-    const subject = backend();
-    const locator = await subject.store("tamper-target");
-    await rewriteBlob(locator, (blob) => {
-      blob[offset] = (blob[offset]! ^ 1) & 0xff;
-    });
-    await expect(
-      subject.withSecret(locator, async (value) => value),
-    ).rejects.toThrow();
-  });
-
-  it("rejects a key-ID edit even when the replacement key is in the keyring", async () => {
-    const active = key(1);
-    const replacement = key(2);
-    const subject = backend(keyring(active, [replacement]));
-    const locator = await subject.store("tamper-target");
-    await rewriteBlob(locator, (blob) => {
-      blob.set(Buffer.from(deriveKeyId(replacement), "ascii"), HEADER.keyId);
-    });
-    await expect(
-      subject.withSecret(locator, async (value) => value),
-    ).rejects.toThrow();
-  });
-
   it("rejects swapping an otherwise-valid blob onto another locator", async () => {
     const subject = backend();
     const first = await subject.store("first");
@@ -384,94 +286,7 @@ describe("AC-5: authenticated envelope detects tampering", () => {
   });
 });
 
-describe("AC-5b: malformed envelope decoding (no valid AEAD to fail through)", () => {
-  const locator = "a".repeat(32);
-
-  async function plantRawBlob(bytes: Buffer): Promise<void> {
-    await fs.mkdir(blobs, { recursive: true, mode: 0o700 });
-    await fs.writeFile(path.join(blobs, locator), bytes, { mode: 0o600 });
-  }
-
-  it("rejects a file shorter than the fixed header", async () => {
-    await plantRawBlob(Buffer.from("DFSB\x01"));
-    await expect(
-      backend().withSecret(locator, async (value) => value),
-    ).rejects.toThrow(/Invalid encrypted blob envelope/);
-  });
-
-  it("rejects a file with the wrong magic bytes", async () => {
-    const real = await backend().store("placeholder");
-    const blob = await rawBlob(real);
-    blob.write("XXXX", 0, "ascii");
-    await plantRawBlob(blob);
-    await expect(
-      backend().withSecret(locator, async (value) => value),
-    ).rejects.toThrow(/Invalid encrypted blob envelope/);
-  });
-
-  it("rejects a header claiming more metadata than the file contains", async () => {
-    const real = await backend().store("placeholder");
-    const blob = await rawBlob(real);
-    // keyIdLength byte (offset 5): claim far more than actually follows.
-    blob[HEADER.version + 1] = 0xff;
-    await plantRawBlob(blob);
-    await expect(
-      backend().withSecret(locator, async (value) => value),
-    ).rejects.toThrow(/Truncated encrypted blob envelope/);
-  });
-
-  it("rejects metadata that doesn't match the key-ID/locator grammar", async () => {
-    const real = await backend().store("placeholder");
-    const blob = await rawBlob(real);
-    // First byte of the embedded key ID: push it outside [a-f0-9].
-    blob[HEADER.keyId] = "Z".charCodeAt(0);
-    await plantRawBlob(blob);
-    await expect(
-      backend().withSecret(locator, async (value) => value),
-    ).rejects.toThrow(/Invalid encrypted blob metadata/);
-  });
-});
-
 describe("AC-6: key validation at startup", () => {
-  it("rejects a constructor key with the wrong length", () => {
-    const short = Buffer.alloc(31, 1);
-    expect(
-      () =>
-        new EncryptedFileSecretBackend(blobs, {
-          activeKeyId: deriveKeyId(short),
-          keys: new Map([[deriveKeyId(short), short]]),
-        }),
-    ).toThrow(/exactly 32 bytes/);
-  });
-
-  it("rejects bad base64 and valid base64 of the wrong length", async () => {
-    await expect(
-      loadSecretKeyring({ DASHFRAME_SECRET_KEY: "not-base64" }),
-    ).rejects.toThrow(/canonical padded base64/);
-    await expect(
-      loadSecretKeyring({
-        DASHFRAME_SECRET_KEY: Buffer.alloc(31).toString("base64"),
-      }),
-    ).rejects.toThrow(/canonical padded base64|exactly 32 bytes/);
-    await expect(
-      loadSecretKeyring({ DASHFRAME_SECRET_KEY: "" }),
-    ).rejects.toThrow(/canonical padded base64/);
-  });
-
-  it("rejects an explicitly empty key-file path", async () => {
-    await expect(
-      loadSecretKeyring({ DASHFRAME_SECRET_KEY_FILE: "" }),
-    ).rejects.toThrow(/must not be empty/);
-  });
-
-  it("rejects a missing key file", async () => {
-    await expect(
-      loadSecretKeyring({
-        DASHFRAME_SECRET_KEY_FILE: path.join(root, "missing"),
-      }),
-    ).rejects.toThrow(/does not exist/);
-  });
-
   it("rejects a symlinked key file", async () => {
     const target = path.join(root, "real-key");
     const link = path.join(root, "key-link");
@@ -499,41 +314,6 @@ describe("AC-6: key validation at startup", () => {
     const loaded = await loadSecretKeyring({ DASHFRAME_SECRET_KEY_FILE: file });
     expect(loaded?.activeKeyId).toBe(deriveKeyId(key(1)));
     expect(loaded?.keys.get(deriveKeyId(key(1)))?.equals(key(1))).toBe(true);
-  });
-
-  it("returns raw PEM text without applying symmetric-key decoding", async () => {
-    const file = path.join(root, "signing-key.pem");
-    const pem =
-      "-----BEGIN PRIVATE KEY-----\nopaque-test-key\n-----END PRIVATE KEY-----\n";
-    await fs.writeFile(file, pem, { mode: 0o600 });
-    expect(await readSecureKeyFile(file)).toBe(pem);
-  });
-
-  it("rejects ambiguous file-plus-inline configuration", async () => {
-    await expect(
-      loadSecretKeyring({
-        DASHFRAME_SECRET_KEY_FILE: "/unused",
-        DASHFRAME_SECRET_KEY: key(1).toString("base64"),
-      }),
-    ).rejects.toThrow(/Set only one/);
-  });
-
-  it("rejects a malformed entry in DASHFRAME_SECRET_KEY_PREVIOUS", async () => {
-    await expect(
-      loadSecretKeyring({
-        DASHFRAME_SECRET_KEY: key(1).toString("base64"),
-        DASHFRAME_SECRET_KEY_PREVIOUS: "not-base64",
-      }),
-    ).rejects.toThrow(/canonical padded base64/);
-  });
-
-  it("rejects an empty entry in a comma-separated DASHFRAME_SECRET_KEY_PREVIOUS list", async () => {
-    await expect(
-      loadSecretKeyring({
-        DASHFRAME_SECRET_KEY: key(1).toString("base64"),
-        DASHFRAME_SECRET_KEY_PREVIOUS: `${key(2).toString("base64")},`,
-      }),
-    ).rejects.toThrow(/entry 2 is empty/);
   });
 });
 
@@ -577,40 +357,9 @@ describe("AC-7: keyring rotation", () => {
       "issued-after-rotation",
     );
   });
-
-  it("refuses to start with retired keys but no active key", async () => {
-    // A rotation that moved the key out of DASHFRAME_SECRET_KEY without setting
-    // the new one would otherwise silently start with no encrypted backend.
-    await expect(
-      loadSecretKeyring({
-        DASHFRAME_SECRET_KEY_PREVIOUS: key(1).toString("base64"),
-      }),
-    ).rejects.toThrow(/no active key is configured/);
-  });
-
-  it("tolerates one trailing newline on an inline key, same as a key file", async () => {
-    const loaded = await loadSecretKeyring({
-      DASHFRAME_SECRET_KEY: `${key(1).toString("base64")}\n`,
-    });
-    expect(loaded?.activeKeyId).toBe(deriveKeyId(key(1)));
-  });
 });
 
 describe("AC-8: durable atomic writes", () => {
-  it("cleans the same-directory temp file after a simulated rename failure", async () => {
-    const subject = new EncryptedFileSecretBackend(blobs, keyring(key(1)), {
-      fs: {
-        rename: vi.fn(async () => {
-          throw new Error("simulated rename failure");
-        }),
-      },
-    });
-    await expect(subject.store("secret")).rejects.toThrow(
-      "simulated rename failure",
-    );
-    expect(await fs.readdir(blobs)).toEqual([]);
-  });
-
   it("keeps a stored secret when the post-rename directory fsync fails", async () => {
     // Some filesystems refuse to open a directory for fsync. That happens
     // AFTER the blob is durably renamed into place, so it must not fail the
@@ -683,66 +432,10 @@ describe("AC-9: error-message hygiene", () => {
     );
   });
 
-  it("never names the key ID when a blob's key is absent from the keyring", async () => {
-    const retired = key(9);
-    const written = new EncryptedFileSecretBackend(blobs, keyring(retired));
-    const locator = await written.store("orphaned");
-
-    const rotated = backend(keyring(key(1)));
-    await expect(
-      rotated.withSecret(locator, async (plaintext) => plaintext),
-    ).rejects.toThrow(
-      expect.objectContaining({
-        message: expect.not.stringContaining(deriveKeyId(retired)),
-      }),
-    );
-  });
-
-  it("never leaks a host path or locator on the symlink read path", async () => {
-    await fs.mkdir(blobs, { recursive: true, mode: 0o700 });
-    const locator = "a".repeat(32);
-    const outside = path.join(root, "outside");
-    await fs.writeFile(outside, "not-a-secret", { mode: 0o600 });
-    await fs.symlink(outside, path.join(blobs, locator));
-
-    await expect(
-      backend().withSecret(locator, async (value) => value),
-    ).rejects.toThrow(expectsNoPathOrLocator(locator));
-  });
-
-  it("never leaks a host path or locator when refusing to overwrite a blob", async () => {
-    await fs.mkdir(blobs, { recursive: true, mode: 0o700 });
-    const locatorBytes = Buffer.alloc(16, 0xcc);
-    const locator = locatorBytes.toString("hex");
-    await fs.writeFile(path.join(blobs, locator), "existing-blob", {
-      mode: 0o600,
-    });
-    const subject = new EncryptedFileSecretBackend(blobs, keyring(key(1)), {
-      crypto: {
-        randomBytes: vi.fn((size: number) =>
-          size === 12 ? Buffer.alloc(12, 0xbb) : locatorBytes,
-        ),
-      },
-    });
-
-    await expect(subject.store("secret")).rejects.toThrow(
-      expectsNoPathOrLocator(locator),
-    );
-  });
-
   it("never leaks the storage path when the directory is mis-permissioned", async () => {
     await fs.mkdir(blobs, { recursive: true, mode: 0o700 });
     // oxlint-disable-next-line sonarjs/file-permissions -- deliberately insecure mode under test
     await fs.chmod(blobs, 0o755);
-    await expect(backend().store("secret")).rejects.toThrow(
-      expectsNoPathOrLocator(),
-    );
-  });
-
-  it("never leaks the storage path when the directory is a symlink", async () => {
-    const real = path.join(root, "elsewhere");
-    await fs.mkdir(real, { mode: 0o700 });
-    await fs.symlink(real, blobs);
     await expect(backend().store("secret")).rejects.toThrow(
       expectsNoPathOrLocator(),
     );

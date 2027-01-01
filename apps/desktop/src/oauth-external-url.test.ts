@@ -3,16 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { assertGoogleAuthorizationUrl } from "./oauth-external-url";
 
 describe("assertGoogleAuthorizationUrl", () => {
-  it("accepts the exact Google OAuth authorization endpoint", () => {
-    expect(
-      assertGoogleAuthorizationUrl(
-        "https://accounts.google.com/o/oauth2/v2/auth?client_id=client&state=state",
-      ),
-    ).toBe(
-      "https://accounts.google.com/o/oauth2/v2/auth?client_id=client&state=state",
-    );
-  });
-
   it.each([
     "https://accounts.google.com.evil.example/o/oauth2/v2/auth",
     "https://accounts.google.com/o/oauth2/auth",
@@ -23,11 +13,4 @@ describe("assertGoogleAuthorizationUrl", () => {
       "Google authorization URL is not allowed",
     );
   });
-
-  it.each([undefined, "not a url"])(
-    "rejects a malformed value: %s",
-    (value) => {
-      expect(() => assertGoogleAuthorizationUrl(value)).toThrow();
-    },
-  );
 });

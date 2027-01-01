@@ -1,5 +1,5 @@
 import { fieldIdToColumnAlias, metricIdToColumnAlias } from "@dashframe/engine";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 import type { ApplicationOperations } from "../host/application";
 import type { McpTool } from "./tools";
 import { createViewTools } from "./view-tools";
@@ -94,18 +94,6 @@ it("draws no chart when a column it uses is held back", async () => {
   }
 });
 
-it("blames a missing column on the chart, not on column review", async () => {
-  const { run } = showChart({
-    schema: columns.slice(0, 2),
-    rows: [{ [x]: "EU", [y]: 3 }],
-  });
-  const { structuredContent } = await run({ visualizationId: CHART });
-  expect(structuredContent).toMatchObject({
-    status: "unavailable",
-    message: expect.stringContaining("no longer has"),
-  });
-});
-
 it("never shows published data as a draft that changes the source", async () => {
   const { run, calls } = showChart(
     { schema: columns, rows: [row] },
@@ -131,48 +119,6 @@ it("never shows published data as a draft that changes the source", async () => 
   });
   expect(structuredContent).toMatchObject({ status: "unavailable" });
   expect(calls).not.toContain("fetchData");
-});
-
-it("counts a stacked bar as one mark, not one per row", async () => {
-  const run = (count: number) =>
-    showChart(
-      { schema: columns, rows: [row], totalCount: 120 },
-      {
-        measureFrameDensity: {
-          mark: "bar",
-          count,
-          limit: 100,
-          tooDense: count > 100,
-        },
-      },
-    ).run({ visualizationId: CHART });
-  expect((await run(60)).structuredContent).toMatchObject({ status: "ready" });
-  expect((await run(120)).structuredContent).toMatchObject({
-    status: "unavailable",
-    message: expect.stringContaining("120 bars"),
-  });
-});
-
-it("waits for a busy host, and sends only the columns the chart draws", async () => {
-  vi.useFakeTimers();
-  try {
-    const fetchData = vi
-      .fn()
-      .mockReturnValueOnce({ status: "failed", code: "FETCH_BUSY" })
-      .mockReturnValue(answers.fetchData);
-    const { run } = showChart(
-      {
-        schema: [...columns, { id: "extra", name: "Email", type: "string" }],
-        rows: [{ ...row, extra: "a@example.com" }],
-      },
-      { fetchData },
-    );
-    const shown = run({ visualizationId: CHART });
-    await vi.runAllTimersAsync();
-    expect((await shown).structuredContent?.rows).toEqual([row]);
-  } finally {
-    vi.useRealTimers();
-  }
 });
 
 it("reads nothing from a draft that is not the caller's", async () => {

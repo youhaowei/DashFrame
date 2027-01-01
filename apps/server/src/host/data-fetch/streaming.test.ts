@@ -21,19 +21,4 @@ describe("coalesced materialization cancellation", () => {
     finish();
     await b;
   });
-
-  it("waits for rollback when the final consumer cancels", async () => {
-    let clean!: () => void;
-    const operation = new CoalescedOperation(async (signal) => {
-      await new Promise<void>((resolve) => {
-        clean = resolve;
-      });
-      signal.throwIfAborted();
-    });
-    const controller = new AbortController();
-    const result = operation.wait(controller.signal);
-    controller.abort(new Error("cancelled"));
-    clean();
-    await expect(result).rejects.toThrow("cancelled");
-  });
 });

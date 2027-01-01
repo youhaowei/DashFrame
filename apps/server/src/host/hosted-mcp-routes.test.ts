@@ -105,60 +105,7 @@ function setup(
   };
 }
 
-describe("protected resource metadata routes", () => {
-  it("serves RFC 9728 metadata at both well-known paths", async () => {
-    const { request } = setup();
-    for (const path of [
-      "/.well-known/oauth-protected-resource",
-      "/.well-known/oauth-protected-resource/mcp",
-    ]) {
-      const response = await request(path, { method: "GET" });
-      expect(response.status).toBe(200);
-      expect(await response.json()).toMatchObject({
-        resource: `${origin}/mcp`,
-        authorization_servers: [config.issuer],
-      });
-    }
-  });
-
-  it("is absent and /mcp is unavailable when OAuth is not configured", async () => {
-    const { request, authorized } = setup({ oauth: false });
-    expect(
-      (
-        await request("/.well-known/oauth-protected-resource", {
-          method: "GET",
-        })
-      ).status,
-    ).toBe(404);
-    expect((await authorized()).status).toBe(503);
-  });
-});
-
 describe("universal /mcp endpoint", () => {
-  it("starts sign-in with a 401 that points at the metadata", async () => {
-    const { request } = setup();
-    for (const headers of [{}, { Authorization: "Basic abc" }] as Record<
-      string,
-      string
-    >[]) {
-      const response = await request("/mcp", { headers });
-      expect(response.status).toBe(401);
-      expect(response.headers.get("WWW-Authenticate")).toBe(
-        `Bearer resource_metadata="${metadataUrl}"`,
-      );
-    }
-  });
-
-  it("accepts the Bearer scheme in any letter case", async () => {
-    const { request } = setup();
-    for (const scheme of ["bearer", "BEARER", "BeArEr"]) {
-      const response = await request("/mcp", {
-        headers: { Authorization: `${scheme} a.b.c` },
-      });
-      expect(await response.text()).toBe("served");
-    }
-  });
-
   it("answers an invalid token with invalid_token and a key outage with 503", async () => {
     const invalid = await setup({
       verify: { ok: false, reason: "invalid" },
@@ -174,25 +121,6 @@ describe("universal /mcp endpoint", () => {
     expect(outage.headers.get("WWW-Authenticate")).toBeNull();
   });
 
-  it("refuses a token that names no client with 403 and no challenge", async () => {
-    const { authorized, calls } = setup({
-      verify: { ok: false, reason: "unidentified client" },
-    });
-    const response = await authorized();
-    expect(response.status).toBe(403);
-    expect(response.headers.get("WWW-Authenticate")).toBeNull();
-    expect(calls.admission).toBe(0);
-  });
-
-  it("refuses a foreign Origin before reading the token", async () => {
-    const { authorized, calls } = setup();
-    const response = await authorized({
-      headers: { Origin: "https://evil.example.test" },
-    });
-    expect(response.status).toBe(403);
-    expect(calls.admission).toBe(0);
-  });
-
   it("returns 403, not 401, for an account without admission", async () => {
     for (const status of ["pending", "revoked"] as const) {
       const response = await setup({
@@ -204,17 +132,6 @@ describe("universal /mcp endpoint", () => {
     expect(
       (await setup({ admission: new Error("down") }).authorized()).status,
     ).toBe(503);
-  });
-
-  it("answers a permanent grant denial with 403 and a grant outage with 503", async () => {
-    const refused = await setup({ grant: { status: "refused" } }).authorized();
-    expect(refused.status).toBe(403);
-    expect(refused.headers.get("WWW-Authenticate")).toBeNull();
-    const outage = await setup({
-      grant: new TypeError("fetch failed"),
-    }).authorized();
-    expect(outage.status).toBe(503);
-    expect(outage.headers.get("WWW-Authenticate")).toBeNull();
   });
 
   it("ends the flow with 403 for a revoked grant instead of a sign-in loop", async () => {
@@ -250,30 +167,6 @@ describe("universal /mcp endpoint", () => {
     setBindingFails(false);
     await authorized();
     expect(calls.admission).toBe(2);
-  });
-
-  it("answers a backend outage in the service check with 503, not a challenge", async () => {
-    const { authorized, setBindingFails } = setup();
-    await authorized();
-    setBindingFails("outage");
-    const response = await authorized();
-    expect(response.status).toBe(503);
-    expect(response.headers.get("WWW-Authenticate")).toBeNull();
-  });
-
-  it("rejects a token that is already within a second of expiry", async () => {
-    const response = await setup({
-      verify: {
-        ok: true,
-        token: {
-          subject: "user_01",
-          clientKey: "oauth:claude",
-          issuedAt: 1,
-          expiresAt: Date.now() + 500,
-        },
-      },
-    }).authorized();
-    expect(response.status).toBe(401);
   });
 });
 

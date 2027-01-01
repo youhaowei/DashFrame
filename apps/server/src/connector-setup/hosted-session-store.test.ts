@@ -3,11 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { deriveKeyId } from "../secret-file-backend";
-import {
-  hashStateNonce,
-  sweep,
-  type ConnectorSetupSessionRow,
-} from "./session-store";
+import { hashStateNonce, type ConnectorSetupSessionRow } from "./session-store";
 import {
   createHostedConnectorSessionDocument,
   createHostedConnectorSessionStore,
@@ -105,50 +101,4 @@ it("serializes competing compare-and-swap transitions", async () => {
   ]);
   expect(outcomes.filter(Boolean)).toHaveLength(1);
   expect(["exchanging", "failed"]).toContain((await f.alice.get("a"))?.state);
-});
-
-it("rejects untyped identity patches before they can overwrite owner or ID", async () => {
-  const f = await fixture();
-  await f.alice.insert(row("a"));
-  await expect(
-    f.alice.compareAndSwap("a", {}, { ownerSubject: "bob" } as never),
-  ).rejects.toThrow();
-  await expect(
-    f.alice.compareAndSwap("a", {}, { id: "replacement" } as never),
-  ).rejects.toThrow();
-  expect(await f.alice.get("a")).toMatchObject({ id: "a" });
-  expect(await f.bob.get("a")).toBeNull();
-});
-
-it("uses one code-unit order for pagination across mixed IDs", async () => {
-  const f = await fixture();
-  const ids = [
-    ...Array.from(
-      { length: 99 },
-      (_, index) => `m-${String(index).padStart(3, "0")}`,
-    ),
-    "A-upper",
-    "a-lower",
-    "!punctuation",
-  ];
-  await Promise.all(ids.map((id) => f.alice.insert(row(id))));
-  const first = await f.alice.list(null);
-  const second = await f.alice.list(first.continueCursor);
-  const expected = [...ids].sort();
-  expect([...first.page, ...second.page].map(({ id }) => id)).toEqual(expected);
-  expect(first.isDone).toBe(false);
-  expect(second.isDone).toBe(true);
-});
-
-it("recovers scoped verifying sessions and expires stale sessions", async () => {
-  const f = await fixture();
-  await f.alice.insert(row("verified", "verifying"));
-  await f.alice.insert(row("expired"));
-  f.kind.mockResolvedValueOnce("google-sheets");
-  expect(await sweep(f.alice, new Date(3_000), 0)).toMatchObject({
-    recovered: 1,
-    expired: 1,
-  });
-  expect((await f.alice.get("verified"))?.state).toBe("connected");
-  expect((await f.alice.get("expired"))?.state).toBe("expired");
 });

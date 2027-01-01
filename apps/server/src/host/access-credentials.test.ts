@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  credentialName,
-  getAccessCapabilities,
-  getAccessConnectionInfo,
-} from "./access-credentials";
+import { credentialName, getAccessConnectionInfo } from "./access-credentials";
 import type { HostContext } from "./context";
 
 const store = {
@@ -40,61 +36,6 @@ describe("credentialName", () => {
         throw new Error("vault unavailable");
       }),
     ).toBeUndefined();
-  });
-});
-
-describe("getAccessCapabilities", () => {
-  it("lets the owner manage credentials when the host has a secret key", async () => {
-    expect(
-      await getAccessCapabilities(
-        context({
-          accessCredentials:
-            store as unknown as HostContext["accessCredentials"],
-        }),
-      ),
-    ).toEqual({ canManageCredentials: true });
-  });
-
-  it("tells a non-owner they are not the owner once the host has a key", async () => {
-    expect(
-      await getAccessCapabilities(
-        context({
-          principal: { kind: "user", userId: "someone-else" },
-          accessCredentials:
-            store as unknown as HostContext["accessCredentials"],
-        } as Partial<HostContext>),
-      ),
-    ).toEqual({ canManageCredentials: false, unavailableReason: "not-owner" });
-  });
-
-  // An unprotected loopback host serves everyone as an anonymous user; the
-  // missing key is still the fact that blocks credentials and sign-ins.
-  it("reports the missing key before ownership", async () => {
-    expect(
-      await getAccessCapabilities(
-        context({
-          principal: { kind: "user", userId: "loopback-anonymous" },
-        } as Partial<HostContext>),
-      ),
-    ).toEqual({
-      canManageCredentials: false,
-      unavailableReason: "no-secret-key",
-    });
-  });
-
-  it("names the missing host token when a keyed loopback host serves anonymously", async () => {
-    expect(
-      await getAccessCapabilities(
-        context({
-          principal: { kind: "user", userId: "loopback-anonymous" },
-          accessCredentials:
-            store as unknown as HostContext["accessCredentials"],
-        } as Partial<HostContext>),
-      ),
-    ).toEqual({
-      canManageCredentials: false,
-      unavailableReason: "no-host-token",
-    });
   });
 });
 

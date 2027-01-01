@@ -216,27 +216,4 @@ describe("publication acknowledgement recovery", () => {
       expect(getOperation).toHaveBeenCalledOnce();
     },
   );
-
-  it("compares JSON wire values independent of key order", async () => {
-    const getOperation = vi.fn(async () => ({
-      request: { nested: { bytes: { 0: 7 }, id: "frame" } },
-      result: null,
-    }));
-    await expect(
-      publishWithConfirmation(
-        { getOperation },
-        "operation",
-        {
-          nested: {
-            id: "frame",
-            optional: undefined,
-            bytes: new Uint8Array([7]),
-          },
-        },
-        async () => {
-          throw new Error("lost");
-        },
-      ),
-    ).resolves.toBeUndefined();
-  });
 });

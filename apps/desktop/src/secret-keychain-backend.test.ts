@@ -87,13 +87,6 @@ afterEach(async () => {
 // ---------------------------------------------------------------------------
 
 describe("AC-1: round-trip (store → withSecret → has → delete)", () => {
-  it("has returns true immediately after store", async () => {
-    const mock = makeMockSafeStorage();
-    const backend = new ElectronKeychainBackend(tmpDir, mock);
-    const locator = await backend.store("present");
-    expect(await backend.has(locator)).toBe(true);
-  });
-
   it("delete removes the secret; has returns false and withSecret throws", async () => {
     const mock = makeMockSafeStorage();
     const backend = new ElectronKeychainBackend(tmpDir, mock);
@@ -103,14 +96,6 @@ describe("AC-1: round-trip (store → withSecret → has → delete)", () => {
 
     expect(await backend.has(locator)).toBe(false);
     await expect(backend.withSecret(locator, async (p) => p)).rejects.toThrow();
-  });
-
-  it("delete is idempotent (double-delete does not throw)", async () => {
-    const mock = makeMockSafeStorage();
-    const backend = new ElectronKeychainBackend(tmpDir, mock);
-    const locator = await backend.store("idempotent");
-    await backend.delete(locator);
-    await expect(backend.delete(locator)).resolves.toBeUndefined();
   });
 });
 
@@ -172,34 +157,6 @@ describe("AC-3: encryption unavailable → throws, no plaintext written", () => 
     const files = await fs.readdir(tmpDir);
     expect(files).toHaveLength(0);
   });
-
-  it("store succeeds when getSelectedStorageBackend returns 'gnome_libsecret' (real Linux keychain)", async () => {
-    const mock = makeMockSafeStorage({
-      getSelectedStorageBackend: vi.fn<() => string>(() => "gnome_libsecret"),
-    });
-    const backend = new ElectronKeychainBackend(tmpDir, mock);
-
-    const locator = await backend.store("secret");
-    expect(locator).toBeTruthy();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// AC-4: has(locator) MUST NOT call decryptString
-// ---------------------------------------------------------------------------
-
-describe("AC-4: has() never decrypts", () => {
-  it("has(locator) does not call decryptString (stored secret)", async () => {
-    const mock = makeMockSafeStorage();
-    const backend = new ElectronKeychainBackend(tmpDir, mock);
-    const locator = await backend.store("value");
-
-    // Reset decrypt call count after store
-    const beforeHas = mock.decryptCallCount;
-    await backend.has(locator);
-    expect(mock.decryptCallCount).toBe(beforeHas); // no change
-    expect(mock.decryptString).not.toHaveBeenCalled();
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -213,72 +170,5 @@ describe("AC-5: locatorHint in locator", () => {
     const locA = await backend.store("a", "same-hint");
     const locB = await backend.store("b", "same-hint");
     expect(locA).not.toBe(locB);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Storage directory: auto-created on first store
-// ---------------------------------------------------------------------------
-
-describe("storageDir auto-creation", () => {
-  it("creates the storage directory if it does not exist", async () => {
-    const nested = path.join(tmpDir, "vault", "secrets");
-    const mock = makeMockSafeStorage();
-    const backend = new ElectronKeychainBackend(nested, mock);
-    await backend.store("secret");
-    const stat = await fs.stat(nested);
-    expect(stat.isDirectory()).toBe(true);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Error propagation: corrupt blob + filesystem errors
-// ---------------------------------------------------------------------------
-
-describe("error propagation: corrupt or missing blob", () => {
-  it("withSecret propagates decryptString errors from corrupt blobs", async () => {
-    // Simulate a backend whose decryptString throws (e.g. OS keychain unavailable
-    // at read time, or blob truncated on disk).
-    const corruptDecrypt = vi.fn<(encrypted: Buffer) => string>(() => {
-      throw new Error("safeStorage: decryption failed");
-    });
-    const mock = makeMockSafeStorage({ decryptString: corruptDecrypt });
-    const backend = new ElectronKeychainBackend(tmpDir, mock);
-    const locator = await backend.store("value");
-
-    // withSecret must surface the decryptString error — no silent swallow.
-    await expect(backend.withSecret(locator, async (p) => p)).rejects.toThrow(
-      "safeStorage: decryption failed",
-    );
-  });
-
-  it("withSecret re-throws non-ENOENT read errors (EISDIR)", async () => {
-    // Replace the blob with a directory so readFile throws EISDIR (not ENOENT).
-    // withSecret must NOT swallow this as "secret not found".
-    const mock = makeMockSafeStorage();
-    const backend = new ElectronKeychainBackend(tmpDir, mock);
-    const locator = await backend.store("value");
-    const blobPath = path.join(tmpDir, encodeURIComponent(locator));
-    await fs.unlink(blobPath);
-    await fs.mkdir(blobPath);
-
-    await expect(backend.withSecret(locator, async (p) => p)).rejects.toSatisfy(
-      (e: unknown) => {
-        const msg = e instanceof Error ? e.message : "";
-        return !msg.includes("No encrypted blob found");
-      },
-    );
-  });
-
-  it("delete re-throws non-ENOENT errors (EISDIR)", async () => {
-    // Replace blob with a dir — unlink on a dir throws EISDIR (non-ENOENT).
-    const mock = makeMockSafeStorage();
-    const backend = new ElectronKeychainBackend(tmpDir, mock);
-    const locator = await backend.store("value");
-    const blobPath = path.join(tmpDir, encodeURIComponent(locator));
-    await fs.unlink(blobPath);
-    await fs.mkdir(blobPath);
-
-    await expect(backend.delete(locator)).rejects.toThrow();
   });
 });

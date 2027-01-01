@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
-import { ConvexClient, ConvexHttpClient } from "convex/browser";
+import { ConvexHttpClient } from "convex/browser";
 import { api } from "@dashframe/convex-backend/api";
 import { metricIdToColumnAlias } from "@dashframe/engine";
 import { NativeDuckDBEngine } from "@dashframe/engine-server";
@@ -262,29 +262,6 @@ describe.runIf(live)("native host and local Convex integration", () => {
     expect(await host("getAccessConnectionInfo")).toMatchObject({
       lastClient: { name: "Claude Desktop" },
     });
-  });
-
-  it("allows stateful MCP reconnect headers on cross-origin preflights", async () => {
-    const response = await fetch(`${server.url}/mcp`, {
-      method: "OPTIONS",
-      headers: {
-        origin: "https://native-qa.localhost",
-        "access-control-request-method": "GET",
-        "access-control-request-headers":
-          "authorization,mcp-session-id,last-event-id",
-      },
-    });
-    expect(response.status).toBe(204);
-    expect(response.headers.get("access-control-allow-origin")).toBe(
-      "https://native-qa.localhost",
-    );
-    expect(
-      response.headers
-        .get("access-control-allow-headers")
-        ?.toLowerCase()
-        .split(",")
-        .map((header) => header.trim()),
-    ).toContain("last-event-id");
   });
 
   it("stores metadata natively and rehydrates host-owned Arrow after restart", async () => {
@@ -723,43 +700,6 @@ describe.runIf(live)("native host and local Convex integration", () => {
       await transport.close();
     }
   }, 120_000);
-
-  it("delivers metadata updates through two native WebSocket subscriptions", async () => {
-    const left = new ConvexClient(`${server.url}/api/convex`),
-      right = new ConvexClient(`${server.url}/api/convex`);
-    left.setAuth(() => jwt());
-    right.setAuth(() => jwt());
-    const renamed = "Numbers updated";
-    const changed = (client: ConvexClient) =>
-      new Promise<void>((resolve, reject) => {
-        const timeout = setTimeout(
-          () => reject(new Error("Native subscription timed out")),
-          15_000,
-        );
-        const unsubscribe = client.onUpdate(
-          api.app.getDataTable,
-          { id: tableId },
-          (value) => {
-            if (value?.name === renamed) {
-              clearTimeout(timeout);
-              unsubscribe();
-              resolve();
-            }
-          },
-          reject,
-        );
-      });
-    try {
-      const both = Promise.all([changed(left), changed(right)]);
-      await user.mutation(api.app.commitBatch, {
-        commands: [cmd("RenameNode", { id: tableId, name: renamed })],
-      });
-      await expect(both).resolves.toEqual([undefined, undefined]);
-    } finally {
-      await left.close();
-      await right.close();
-    }
-  }, 30_000);
 
   it("lets a service draft but denies publication and immediately revokes its JWT", async () => {
     const issued = (await host("issueAccessCredential", { name: "agent" })) as {

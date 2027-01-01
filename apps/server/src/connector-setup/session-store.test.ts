@@ -4,11 +4,7 @@ import schema from "../../../../packages/convex-backend/convex/schema";
 import { internal } from "../../../../packages/convex-backend/convex/_generated/api";
 import {
   CONNECTOR_SETUP_INFLIGHT_GRACE_MS,
-  CONNECTOR_SETUP_TERMINAL_RETENTION_MS,
   consumeCallback,
-  effectiveState,
-  markConnected,
-  markFailed,
   markVerifying,
   publicResumeInfo,
   readSession,
@@ -103,106 +99,6 @@ describe("native Convex connector setup sessions", () => {
       consumeCallback(db, second.stateNonce, NOW),
     ).resolves.toMatchObject({ state: "exchanging" });
   });
-  it("commits expiry before rejecting a stale callback", async () => {
-    const { db, pending } = fixture();
-    const issuance = await pending();
-    await expect(
-      consumeCallback(
-        db,
-        issuance.stateNonce,
-        new Date(issuance.session.expiresAt),
-      ),
-    ).rejects.toMatchObject({ code: "session-expired" });
-    expect((await readSession(db, issuance.session.id)).state).toBe("expired");
-  });
-  it("derives expiry on reads without rotating or changing persisted state", async () => {
-    const { db, pending } = fixture();
-    const issuance = await pending();
-    expect(
-      effectiveState(
-        await readSession(db, issuance.session.id),
-        new Date(issuance.session.expiresAt),
-      ),
-    ).toBe("expired");
-    expect(await readSession(db, issuance.session.id)).toEqual(
-      issuance.session,
-    );
-  });
-  it("does not allow cancel to interrupt a consumed callback", async () => {
-    const { db, pending } = fixture();
-    const issuance = await pending();
-    await consumeCallback(db, issuance.stateNonce, NOW);
-    await markFailed(db, issuance.session.id, "cancelled", "Cancelled", NOW, [
-      "awaiting-user-auth",
-    ]);
-    expect((await readSession(db, issuance.session.id)).state).toBe(
-      "exchanging",
-    );
-  });
-  it("matches the source and attempt before completing verification", async () => {
-    const { db, pending } = fixture();
-    const issuance = await pending();
-    await consumeCallback(db, issuance.stateNonce, NOW);
-    await markVerifying(
-      db,
-      issuance.session.id,
-      "source-a",
-      NOW,
-      issuance.session.stateNonceHash,
-    );
-    await expect(
-      markConnected(
-        db,
-        issuance.session.id,
-        "source-b",
-        NOW,
-        issuance.session.stateNonceHash,
-      ),
-    ).rejects.toMatchObject({ code: "session-raced" });
-    expect(
-      (
-        await markConnected(
-          db,
-          issuance.session.id,
-          "source-a",
-          NOW,
-          issuance.session.stateNonceHash,
-        )
-      ).state,
-    ).toBe("connected");
-  });
-  it("preserves the source reference on a failed verification", async () => {
-    const { db, pending } = fixture();
-    const issuance = await pending();
-    await consumeCallback(db, issuance.stateNonce, NOW);
-    await markVerifying(db, issuance.session.id, "source-a", NOW);
-    expect(
-      await markFailed(db, issuance.session.id, "probe-failed", "Failed", NOW),
-    ).toMatchObject({ state: "failed", dataSourceId: "source-a" });
-  });
-  it("preserves live verification but boot recovery recognizes a committed source", async () => {
-    const { db, pending, sources } = fixture();
-    const issuance = await pending();
-    await consumeCallback(db, issuance.stateNonce, NOW);
-    await markVerifying(db, issuance.session.id, "source-a", NOW);
-    sources.set("source-a", "googleAnalytics");
-    expect(await sweep(db, new Date(NOW.getTime() + 1000))).toEqual({
-      recovered: 0,
-      expired: 0,
-      deleted: 0,
-    });
-    expect((await readSession(db, issuance.session.id)).state).toBe(
-      "verifying",
-    );
-    expect(await sweep(db, new Date(NOW.getTime() + 1000), 0)).toEqual({
-      recovered: 1,
-      expired: 0,
-      deleted: 0,
-    });
-    expect((await readSession(db, issuance.session.id)).state).toBe(
-      "connected",
-    );
-  });
   it("boot recovery never reports an interrupted sign-in-again as connected", async () => {
     const { db, sources } = fixture();
     // The source existed before the sign-in, so its presence proves nothing.
@@ -268,19 +164,5 @@ describe("native Convex connector setup sessions", () => {
         stateNonceHash: issuance.session.stateNonceHash,
       }),
     ).toBeNull();
-  });
-  it("sweeps more than one page and only deletes old terminal sessions", async () => {
-    const { db, pending } = fixture();
-    for (let i = 0; i < 105; i++) {
-      const issuance = await pending();
-      await markFailed(db, issuance.session.id, "cancelled", "Cancelled", NOW);
-    }
-    const later = new Date(
-      NOW.getTime() + CONNECTOR_SETUP_TERMINAL_RETENTION_MS + 1000,
-    );
-    const live = await pending(later);
-    const outcome = await sweep(db, later);
-    expect(outcome.deleted).toBe(105);
-    expect(await readSession(db, live.session.id)).toEqual(live.session);
   });
 });

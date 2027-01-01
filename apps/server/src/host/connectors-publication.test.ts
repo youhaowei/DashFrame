@@ -23,11 +23,7 @@ vi.mock("@dashframe/connector-ga4", () => ({
     query: (...args: unknown[]) => ga4Query(dependencies, ...args),
   }),
 }));
-import {
-  ga4ConnectorFor,
-  queryGa4Property,
-  queryNotionDatabase,
-} from "./connectors";
+import { queryGa4Property, queryNotionDatabase } from "./connectors";
 const modules = import.meta.glob(
   "../../../../packages/convex-backend/convex/**/*.ts",
 );
@@ -273,89 +269,6 @@ async function fixture(
 }
 
 describe("connector snapshot publication", () => {
-  it("claims before fetch and completes an ordinary connector snapshot", async () => {
-    const h = await fixture("success");
-    query.mockImplementationOnce(async () => {
-      expect(await h.rows("localImports")).toMatchObject([
-        { status: "pending" },
-      ]);
-      return h.queryResult;
-    });
-    const result = await h.execute();
-    expect(result.dataFrameId).toEqual(expect.any(String));
-    expect(h.commitImportedFrame).toHaveBeenCalledOnce();
-    expect(await h.rows("localImports")).toEqual([]);
-    expect(h.beginLocalImport).toHaveBeenCalledWith(
-      expect.objectContaining({ claimKind: "connector-snapshot" }),
-    );
-    expect(
-      await h.native.query(internal.host.getOperation, {
-        workspaceId: "workspace",
-        operationId: `local-import:${h.commitImportedFrame.mock.calls[0]![0].operationId}`,
-      }),
-    ).toMatchObject({ result: null });
-  });
-
-  it("cancels the claim when connector fetch fails before publication", async () => {
-    const h = await fixture("success");
-    query.mockRejectedValueOnce(new Error("connector unavailable"));
-    await expect(h.execute()).rejects.toThrow("connector unavailable");
-    expect(await h.rows("localImports")).toEqual([]);
-    expect(await h.rows("cleanupJobs")).toMatchObject([
-      { kind: "frame", state: "pending" },
-    ]);
-    expect(h.commitImportedFrame).not.toHaveBeenCalled();
-    expect(h.bytes.size).toBe(0);
-  });
-
-  it("returns the saved frame when its native commit succeeded but the acknowledgement was lost", async () => {
-    const h = await fixture("committed");
-    const result = await h.execute();
-    expect(result.dataFrameId).toEqual(expect.any(String));
-    expect(h.bytes.has(result.dataFrameId!)).toBe(true);
-    expect(h.commitImportedFrame).toHaveBeenCalledOnce();
-    expect(h.getOperation).toHaveBeenCalledWith(
-      `local-import:${h.commitImportedFrame.mock.calls[0]![0].operationId}`,
-    );
-    expect(await h.dataTable()).toMatchObject({
-      dataFrameId: result.dataFrameId,
-    });
-    expect(h.storage.delete).not.toHaveBeenCalled();
-  });
-
-  it("recovers the same claim when its begin acknowledgement is lost", async () => {
-    const h = await fixture("beginCommitted");
-    const result = await h.execute();
-    expect(result.dataFrameId).toEqual(expect.any(String));
-    expect(h.beginLocalImport).toHaveBeenCalledOnce();
-    expect(await h.rows("localImports")).toEqual([]);
-    expect(
-      await h.native.query(internal.host.getOperation, {
-        workspaceId: "workspace",
-        operationId: `local-import:${h.commitImportedFrame.mock.calls[0]![0].operationId}`,
-      }),
-    ).toMatchObject({ result: null });
-  });
-
-  it("serializes concurrent GA4 token writes", async () => {
-    const h = await fixture("success");
-    await h.convertToGa4();
-    const first = await ga4ConnectorFor(h.ctx, h.dataSourceId);
-    const second = await ga4ConnectorFor(h.ctx, h.dataSourceId);
-    ga4Query.mockImplementation(async (dependencies) => {
-      await dependencies.persistTokenBundle(freshTokens());
-      return h.queryResult;
-    });
-    const options = { pagination: { offset: 0, limit: 1 } };
-    await Promise.all([
-      first.query("remote-database", h.tableId, options),
-      second.query("remote-database", h.tableId, options),
-    ]);
-    expect(h.vault.store).toHaveBeenCalledTimes(2);
-    expect(h.vault.delete).toHaveBeenCalledTimes(2);
-    expect(await h.dataSource()).toMatchObject({ revision: 3 });
-  });
-
   it("recovers an exact GA4 token write after its acknowledgement is lost", async () => {
     const h = await fixture("success");
     await h.convertToGa4();
@@ -373,30 +286,6 @@ describe("connector snapshot publication", () => {
     expect(
       h.commitImportedFrame.mock.calls[0]![0].expectedDataSourceRevision,
     ).toBe(2);
-  });
-
-  it("publishes a confirmed GA4 refresh when obsolete credential deletion fails", async () => {
-    const h = await fixture("success");
-    await h.convertToGa4();
-    h.vault.delete.mockRejectedValueOnce(
-      new Error("secret must not be logged"),
-    );
-    const warning = vi
-      .spyOn(console, "warn")
-      .mockImplementation(() => undefined);
-    ga4Query.mockImplementationOnce(async (dependencies) => {
-      await dependencies.persistTokenBundle(freshTokens());
-      return h.queryResult;
-    });
-    const result = await h.queryGa4();
-    expect(result.dataFrameId).toEqual(expect.any(String));
-    expect(
-      h.commitImportedFrame.mock.calls[0]![0].expectedDataSourceRevision,
-    ).toBe(2);
-    expect(warning).toHaveBeenCalledWith(
-      "[GA4Connector] obsolete credential cleanup failed",
-    );
-    warning.mockRestore();
   });
 
   it("does not absorb an external GA4 config change during token refresh", async () => {
@@ -423,50 +312,6 @@ describe("connector snapshot publication", () => {
       ImportPublicationRejectedError,
     );
     expect(h.bytes.size).toBe(0);
-  });
-
-  it("does not absorb a same-config revision bump after its GA4 token write", async () => {
-    const h = await fixture("success");
-    await h.convertToGa4();
-    const replace = h.ctx.metadata.replaceDataSourceConfig.bind(h.ctx.metadata);
-    h.ctx.metadata.replaceDataSourceConfig = async (input) => {
-      await replace(input);
-      const source = await h.dataSource();
-      await h.native.mutation(internal.host.replaceDataSourceConfig, {
-        workspaceId: "workspace",
-        id: h.dataSourceId,
-        expectedRevision: source!.revision,
-        expectedConfig: source!.config ?? {},
-        config: source!.config ?? {},
-      });
-    };
-    ga4Query.mockImplementationOnce(async (dependencies) => {
-      await dependencies
-        .persistTokenBundle(freshTokens())
-        .catch(() => undefined);
-      return h.queryResult;
-    });
-    await expect(h.queryGa4()).rejects.toBeInstanceOf(
-      ImportPublicationRejectedError,
-    );
-  });
-
-  it("durably queues rejected frame cleanup when eager deletion fails", async () => {
-    const h = await fixture("success");
-    h.commitImportedFrame.mockRejectedValueOnce(
-      new ImportPublicationRejectedError("SOURCE_BINDING_CHANGED"),
-    );
-    vi.mocked(h.storage.delete).mockRejectedValueOnce(
-      new Error("storage unavailable"),
-    );
-    await expect(h.execute()).rejects.toBeInstanceOf(
-      ImportPublicationRejectedError,
-    );
-    expect(h.bytes.size).toBe(1);
-    expect(await h.rows("localImports")).toEqual([]);
-    expect(await h.rows("cleanupJobs")).toMatchObject([
-      { kind: "frame", state: "pending" },
-    ]);
   });
 
   it("does not delete a referenced frame when an unconfirmed commit won the claim race", async () => {

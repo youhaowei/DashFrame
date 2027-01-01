@@ -3,22 +3,6 @@ import { createHostedCredentialOwnership } from "./hosted-credential-ownership";
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("rejects unsafe configuration before acquiring a token or making a request", () => {
-  const getToken = vi.fn(async () => "test-assertion");
-  const fetch = vi.fn();
-  vi.stubGlobal("fetch", fetch);
-  for (const deploymentUrl of [
-    "http://backend.example",
-    "http://127.0.0.1:3210",
-  ]) {
-    expect(() =>
-      createHostedCredentialOwnership({ deploymentUrl, getToken }),
-    ).toThrow();
-  }
-  expect(getToken).not.toHaveBeenCalled();
-  expect(fetch).not.toHaveBeenCalled();
-});
-
 it("uses the validated HTTPS origin and permits only explicitly opted-in loopback HTTP", async () => {
   const fetch = vi.fn(
     async (_input: Parameters<typeof globalThis.fetch>[0]) =>

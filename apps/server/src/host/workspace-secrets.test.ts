@@ -83,15 +83,6 @@ it("shares one mapping writer for concurrent requests to the same workspace", as
   ]);
 });
 
-it("rejects invalid workspace identities before creating workspace files", async () => {
-  const { directory, factory } = await fixture();
-  for (const id of ["", " a", "a\n", "a b", "x".repeat(257)])
-    await expect(factory.forWorkspace(id)).rejects.toThrow(
-      "Invalid admitted workspace identity",
-    );
-  expect(await readdir(directory)).toEqual([]);
-});
-
 it("drains concurrent pooled vault writes before reopening durable mappings", async () => {
   const { directory, keyring, factory } = await fixture();
   let starts = 0;

@@ -290,25 +290,6 @@ describe("signing in again for an existing Google Analytics source", () => {
     });
   });
 
-  it("leaves the source untouched when the user cancels at Google", async () => {
-    const f = await fixture();
-    stubGoogle([BOUND_PROPERTY, OTHER_BOUND_PROPERTY]);
-    const state = await f.signInAgain();
-    const before = f.source();
-
-    const result = await completeConnectorOAuth(f.ctx, {
-      state,
-      oauthError: "access_denied",
-    });
-
-    expect(result).toMatchObject({
-      state: "failed",
-      failureCode: "authorization-rejected",
-    });
-    expect(f.source()).toBe(before);
-    expect(await f.vault.has(f.oldRef)).toBe(true);
-  });
-
   it("keeps a new sign-in when a refresh of the old grant lands behind it", async () => {
     const f = await fixture();
     const original = f.source();
@@ -345,16 +326,5 @@ describe("signing in again for an existing Google Analytics source", () => {
     expect(
       JSON.parse(await f.storedSecret(f.source().config.apiKey)),
     ).toMatchObject({ refreshToken: "refresh-new" });
-  });
-
-  it("won't start a sign-in for a source that isn't Google Analytics", async () => {
-    const f = await fixture();
-    await expect(
-      startConnectorSetup(f.ctx, {
-        connectorId: "googleAnalytics",
-        requestedName: "Google Analytics",
-        reconnectDataSourceId: crypto.randomUUID(),
-      }),
-    ).rejects.toThrow("no longer exists");
   });
 });

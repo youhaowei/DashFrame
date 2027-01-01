@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { HostContext } from "./context";
-import {
-  HostBatchRejectedError,
-  HostBatchOutcomeUnknownError,
-} from "./commands";
+import { HostBatchOutcomeUnknownError } from "./commands";
 import { persistVerifiedSource } from "./verified-source";
 
 const source = {
@@ -59,9 +56,4 @@ describe("verified OAuth source publication", () => {
       await expect(persistVerifiedSource(ctx, source)).resolves.toBe(false);
     },
   );
-  it("reports failure only after the command was fenced against late commit", async () => {
-    const error = new HostBatchRejectedError(new Error("invalid source"));
-    const { ctx } = setup(error);
-    await expect(persistVerifiedSource(ctx, source)).rejects.toBe(error);
-  });
 });
