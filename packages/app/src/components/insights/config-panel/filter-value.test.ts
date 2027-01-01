@@ -100,4 +100,10 @@ describe("buildFilterValue", () => {
       ),
     ).toEqual([1, 2, 3]);
   });
+
+  it("builds a trimmed string array for in on a text field", () => {
+    expect(
+      buildFilterValue(draft({ operator: "in", scalarValue: " a , b ,c" })),
+    ).toEqual(["a", "b", "c"]);
+  });
 });

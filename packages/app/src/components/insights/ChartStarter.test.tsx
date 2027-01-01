@@ -49,6 +49,7 @@ import {
   buildColumnActionCommands,
   ChartStarter,
   MAX_CHART_STARTER_CANDIDATES,
+  chartStarterMetric,
   thumbnailGeometry,
 } from "./ChartStarter";
 import { isPlainSumColumn } from "./config-panel/MetricsSection";
@@ -339,6 +340,18 @@ describe("chart starter metrics", () => {
     });
     expect(suggestions.length).toBeGreaterThan(0);
     expect(suggestions.every((s) => s.aggregation !== "sum")).toBe(true);
+  });
+
+  it("previews and saves the same metric, contract included", () => {
+    const table = withSalesContract({ kind: "additive" });
+    const sum = suggestChartStarters(FIELDS, ANALYSIS, ROWS.length).find(
+      (s) => s.aggregation === "sum",
+    )!;
+    expect(chartStarterMetric(table, sum)).toMatchObject({
+      aggregation: "sum",
+      columnName: "Sales",
+      contract: { kind: "additive" },
+    });
   });
 });
 
