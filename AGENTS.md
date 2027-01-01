@@ -26,11 +26,12 @@ Task-relevant source, diffs, and synthetic QA evidence may be sent to third-part
 
 ## Tests
 
-Write a test only when it catches a defect no existing test catches:
-
-- Test breakable behavior: command/draft engine, SQL/query semantics, auth/isolation, secrets, persistence/migrations, external format/protocol parsing, races, data loss, and bug-fix logic. Skip what types/schemas guarantee, trivial logic, copy text, mock-call mirrors, and markup prop rendering (except disabled/hidden/confirmation guards on destructive actions).
-- Extend an existing test/table before adding a new `it`; test a rule at the lowest layer that sees it (plus at most one wiring test above).
-- Bug fixes need the fewest tests that fail on `main`; purely visual fixes get screenshots and no test.
+- Prove every fix: reproduce the problem, then show that it is gone. A run of the real app, a before/after screenshot or a temporary test all count; put the result in the PR. The proof does not have to stay in the repository, and most of the time it should not.
+- Keep no new test by default. One stays only when types, lint, schemas and the existing tests would miss the break, and it either fails on a problem that really happened (name it), or guards something that would lose data or a draft, show a wrong number or chart, leak a credential or private data, get past a read-only limit, keep the app from opening, or ship a broken build.
+- Prefer a flow in `e2e/web/tests`. Keep a unit test only for what a flow cannot trigger reliably: races, session and draft conflicts, parsing, SQL, type mapping, precision. Layout and appearance are proven with screenshots.
+- A kept unit test runs the real code. Do not keep tests that check what one of our own mocks received, style values, copy, or how a component is put together, nor tests of developer scripts, unless a broken script would report a false pass.
+- One guard per defect, the smallest that fails when the defect comes back. Two symptoms fixed in one PR are two defects. Testing a helper does not cover the code that calls it.
+- Delete an existing test below this bar instead of repairing it, and say so in the PR. If its commit or review records a real problem, or it guards anything on the list above, first break that behavior in the code and see a test that stays fail; reading alone misses the second problem a fix often carries.
 - Never assert on elapsed wall-clock time; delete unused exports instead of testing them.
 
 ## Product and design docs
