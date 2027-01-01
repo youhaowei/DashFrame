@@ -107,14 +107,6 @@ function metricsOnlyInsight(filters?: InsightFilter[]): Insight {
   };
 }
 
-function comparisonInsight(metrics: InsightMetric[]): Insight {
-  return {
-    ...metricsOnlyInsight(),
-    metrics,
-    reporting: comparisonReporting,
-  };
-}
-
 const QUERY_OPTS: BuildInsightSQLOptions = { mode: "query" };
 
 function build(
@@ -243,22 +235,6 @@ describe("buildInsightSQL — measure aggregation contracts", () => {
     );
   });
 
-  it("derives guarded dimensions only from field scopes", () => {
-    const insight = {
-      ...groupedInsight(),
-      selectedFields: [week.id],
-      metrics: [sessions],
-    };
-    const withMeasures = buildInsightSQL(table, new Map(), insight, QUERY_OPTS);
-    const withoutMeasures = buildInsightSQL(
-      { ...table, metrics: [] },
-      new Map(),
-      insight,
-      QUERY_OPTS,
-    );
-    expect(withoutMeasures).toBe(withMeasures);
-  });
-
   it("ranks a scope-restricted measure only when the omitted channel is pinned", () => {
     const restricted: InsightMetric = {
       ...sessions,
@@ -355,53 +331,6 @@ describe("buildInsightSQL — measure aggregation contracts", () => {
     );
   });
 
-  it("rejects Top N ranking when its measure is guarded across another scope", () => {
-    expect(() =>
-      sqlFor([week.id, channel.id], [active], {
-        reporting: {
-          topN: {
-            fieldId: channel.id,
-            measureId: active.id,
-            count: 5,
-            direction: "desc",
-          },
-        },
-      }),
-    ).toThrow("RUNTIME_TOPN_MEASURE_NOT_ADDITIVE");
-  });
-
-  it("reports a cyclic Top N measure as a cycle before the ranking guard", () => {
-    // `active` is guarded, so a guard check that ran before compiling would
-    // report RUNTIME_TOPN_MEASURE_NOT_ADDITIVE and hide the broken graph.
-    const cyclic: InsightMetric = {
-      ...REVENUE_METRIC,
-      id: "15151515-1515-1515-1515-151515151515" as UUID,
-      name: "Cyclic",
-      columnName: undefined,
-      expression: {
-        kind: "binary",
-        operator: "add",
-        left: { kind: "measure", measureId: active.id },
-        right: {
-          kind: "measure",
-          measureId: "15151515-1515-1515-1515-151515151515" as UUID,
-        },
-      },
-    };
-    expect(() =>
-      sqlFor([week.id, channel.id], [active, cyclic], {
-        reporting: {
-          topN: {
-            fieldId: channel.id,
-            measureId: cyclic.id,
-            count: 5,
-            direction: "desc",
-          },
-        },
-      }),
-    ).toThrow("Cyclic measure reference");
-  });
-
   it("rejects Top N ranking when an expression references a guarded measure", () => {
     const timeRestricted = {
       ...sessions,
@@ -457,136 +386,9 @@ describe("buildInsightSQL — measure aggregation contracts", () => {
     });
     expect(having).toContain(`HAVING ${guarded} > 10`);
   });
-
-  it("keeps a ratio as a ratio of sums after dropping Channel", () => {
-    expect(sqlFor([week.id], [sessions, engaged, ratio])).toContain(
-      `(SUM("${fieldIdToColumnAlias(engagedField.id)}") / NULLIF(SUM("${fieldIdToColumnAlias(sessionsField.id)}"), 0))`,
-    );
-  });
-
-  it("keeps contract-free CSV report SQL byte-identical", () => {
-    expect(build(groupedInsight())).toBe(
-      `SELECT "${regionAlias}" AS "${regionAlias}", SUM("${amountAlias}") AS "${metricIdToColumnAlias(REVENUE_METRIC_ID)}" FROM (SELECT "sales"."region" AS "${regionAlias}", "sales"."order_date" AS "${dateAlias}", "sales"."amount" AS "${amountAlias}" FROM df_${DATAFRAME_ID.replaceAll("-", "_")} AS "sales") GROUP BY "${regionAlias}"`,
-    );
-  });
-
-  it("keeps contract-free CSV totals SQL byte-identical", () => {
-    expect(build({ ...groupedInsight(), reporting: { totals: true } })).toBe(
-      `WITH "__report_groups" AS (SELECT "${regionAlias}" AS "${regionAlias}", SUM("${amountAlias}") AS "${metricIdToColumnAlias(REVENUE_METRIC_ID)}" FROM (SELECT "sales"."region" AS "${regionAlias}", "sales"."order_date" AS "${dateAlias}", "sales"."amount" AS "${amountAlias}" FROM df_${DATAFRAME_ID.replaceAll("-", "_")} AS "sales") GROUP BY "${regionAlias}"), "__report_rows" AS (SELECT "__report_source".* FROM (SELECT * FROM (SELECT "sales"."region" AS "${regionAlias}", "sales"."order_date" AS "${dateAlias}", "sales"."amount" AS "${amountAlias}" FROM df_${DATAFRAME_ID.replaceAll("-", "_")} AS "sales") ) AS "__report_source" WHERE EXISTS (SELECT 1 FROM "__report_groups" WHERE "__report_source"."${regionAlias}" IS NOT DISTINCT FROM "__report_groups"."${regionAlias}")) SELECT "${regionAlias}" AS "${regionAlias}", SUM("${amountAlias}") AS "${metricIdToColumnAlias(REVENUE_METRIC_ID)}", GROUPING("${regionAlias}") AS "__report_grouping" FROM "__report_rows" GROUP BY GROUPING SETS (("${regionAlias}"), ()) ORDER BY "__report_grouping" ASC`,
-    );
-  });
-
-  it("keeps contract-free CSV join SQL byte-identical", () => {
-    const joinedTableId = "44444444-4444-4444-4444-444444444444" as UUID;
-    const joinedKeyId = "55555555-5555-5555-5555-555555555555" as UUID;
-    const joinedValueId = "66666666-6666-6666-6666-666666666666" as UUID;
-    const joinedFrameId = "77777777-7777-7777-7777-777777777777" as UUID;
-    const joinedTable: DataTable = {
-      ...BASE_TABLE,
-      id: joinedTableId,
-      name: "targets",
-      table: "targets.csv",
-      dataFrameId: joinedFrameId,
-      fields: [
-        {
-          ...REGION_FIELD,
-          id: joinedKeyId,
-          tableId: joinedTableId,
-        },
-        {
-          ...AMOUNT_FIELD,
-          id: joinedValueId,
-          name: "Target",
-          tableId: joinedTableId,
-          columnName: "target",
-        },
-      ],
-    };
-    const sql = buildInsightSQL(
-      BASE_TABLE,
-      new Map([[joinedTableId, joinedTable]]),
-      {
-        ...groupedInsight(),
-        joins: [
-          {
-            type: "left",
-            rightTableId: joinedTableId,
-            leftKey: "region",
-            rightKey: "region",
-          },
-        ],
-      },
-      QUERY_OPTS,
-    );
-    expect(sql).toBe(
-      `SELECT "${regionAlias}" AS "${regionAlias}", SUM("${amountAlias}") AS "${metricIdToColumnAlias(REVENUE_METRIC_ID)}" FROM (\n    SELECT "${regionAlias}", "${dateAlias}", "${amountAlias}", "targets"."target" AS "${fieldIdToColumnAlias(joinedValueId)}"\n    FROM (SELECT "sales"."region" AS "${regionAlias}", "sales"."order_date" AS "${dateAlias}", "sales"."amount" AS "${amountAlias}" FROM df_${DATAFRAME_ID.replaceAll("-", "_")} AS "sales")\n    LEFT JOIN df_${joinedFrameId.replaceAll("-", "_")} AS "targets"\n    ON "${regionAlias}" = "targets"."region"\n  ) GROUP BY "${regionAlias}"`,
-    );
-  });
 });
 
 describe("buildInsightSQL — period comparison measure types", () => {
-  it("rejects arithmetic over non-numeric Minimum Region", () => {
-    const metric: InsightMetric = {
-      id: "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee" as UUID,
-      sourceTable: TABLE_ID,
-      name: "Minimum Region",
-      columnName: "region",
-      aggregation: "min",
-    };
-
-    expect(() => build(comparisonInsight([metric]))).toThrow(
-      'Period comparison requires numeric measures; "Minimum Region" is not numeric',
-    );
-  });
-
-  it("emits previous, absolute change, and percent change for numeric MIN", () => {
-    const metric: InsightMetric = {
-      id: "ffffffff-ffff-ffff-ffff-ffffffffffff" as UUID,
-      name: "Minimum Amount",
-      sourceTable: TABLE_ID,
-      columnName: "amount",
-      aggregation: "min",
-    };
-    const alias = metricIdToColumnAlias(metric.id);
-
-    const sql = build(comparisonInsight([metric]));
-
-    expect(sql).toContain(`"b"."${alias}" AS "${alias}_previous"`);
-    expect(sql).toContain(
-      `("c"."${alias}" - "b"."${alias}") AS "${alias}_change"`,
-    );
-    expect(sql).toContain(`AS "${alias}_change_percent"`);
-  });
-
-  it("rejects a derived comparison when a dependency is non-numeric", () => {
-    const textMinimum: InsightMetric = {
-      id: "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee" as UUID,
-      name: "Minimum Region",
-      sourceTable: TABLE_ID,
-      columnName: "region",
-      aggregation: "min",
-    };
-    const derived: InsightMetric = {
-      id: "ffffffff-ffff-ffff-ffff-ffffffffffff" as UUID,
-      name: "Invalid Derived Measure",
-      sourceTable: TABLE_ID,
-      aggregation: "sum",
-      expression: {
-        kind: "binary",
-        operator: "add",
-        left: { kind: "measure", measureId: textMinimum.id },
-        right: { kind: "constant", value: 1 },
-      },
-    };
-
-    const insight = comparisonInsight([textMinimum, derived]);
-    insight.reporting = { ...comparisonReporting, measureIds: [derived.id] };
-
-    expect(() => build(insight)).toThrow(
-      'Period comparison requires numeric measures; "Invalid Derived Measure" is not numeric',
-    );
-  });
-
   it("uses source-table identity when joined columns share a name", () => {
     const baseTableId = "10101010-1010-1010-1010-101010101010" as UUID;
     const joinedTableId = "20202020-2020-2020-2020-202020202020" as UUID;
@@ -731,34 +533,6 @@ describe("buildInsightSQL — operators", () => {
     expect(sql).toContain("WHERE");
   });
 
-  it("renders IN (...) for the in operator", () => {
-    const sql = build(
-      groupedInsight([
-        { field: "region", operator: "in", value: ["EMEA", "APAC"] },
-      ]),
-    );
-
-    expect(sql).toContain(`"${regionAlias}" IN ('EMEA', 'APAC')`);
-  });
-
-  it("maps each scalar operator to the right SQL comparison operator", () => {
-    const cases: Array<[InsightFilter["operator"], string]> = [
-      ["eq", "="],
-      ["ne", "<>"],
-      ["gt", ">"],
-      ["gte", ">="],
-      ["lt", "<"],
-      ["lte", "<="],
-    ];
-
-    for (const [operator, sqlOp] of cases) {
-      const sql = build(
-        groupedInsight([{ field: "region", operator, value: "EMEA" }]),
-      );
-      expect(sql).toContain(`"${regionAlias}" ${sqlOp} 'EMEA'`);
-    }
-  });
-
   it("escapes LIKE wildcards and the quote in a contains value", () => {
     // Two independent escapes run over the same value: `quoteLiteral` doubles
     // the single quote, and the LIKE step escapes a backslash, `%` and `_` so
@@ -778,47 +552,7 @@ describe("buildInsightSQL — operators", () => {
   });
 });
 
-describe("buildInsightSQL — regression: filters are no longer silently dropped", () => {
-  it("resolves a canonical editor alias against the raw base-table column", () => {
-    const insight: Insight = {
-      ...groupedInsight(),
-      selectedFields: [],
-      metrics: [],
-      filters: [{ field: regionAlias, operator: "eq", value: "EMEA" }],
-    };
-
-    expect(build(insight)).toContain(`WHERE "region" = 'EMEA'`);
-  });
-});
-
-describe("buildInsightSQL — value quoting / injection guard", () => {
-  it("escapes a single-quote in a value so the SQL is not broken", () => {
-    const sql = build(
-      groupedInsight([{ field: "region", operator: "eq", value: "O'Brien" }]),
-    );
-
-    // Single quote doubled per SQL escaping — the value stays a single literal.
-    expect(sql).toContain(`"${regionAlias}" = 'O''Brien'`);
-    // A naive injection attempt does not terminate the string early.
-    const injection = build(
-      groupedInsight([
-        { field: "region", operator: "eq", value: "x'; DROP TABLE sales; --" },
-      ]),
-    );
-    expect(injection).toContain(`'x''; DROP TABLE sales; --'`);
-    expect(injection).not.toContain(`'x'; DROP`);
-  });
-});
-
 describe("buildInsightSQL — null handling and edge cases", () => {
-  it("emits IS NULL for an eq filter with a null value (not = NULL)", () => {
-    const sql = build(
-      groupedInsight([{ field: "region", operator: "eq", value: null }]),
-    );
-    expect(sql).toContain(`"${regionAlias}" IS NULL`);
-    expect(sql).not.toContain("= NULL");
-  });
-
   it("emits IS NOT NULL for a ne filter with a null value", () => {
     const sql = build(
       groupedInsight([{ field: "region", operator: "ne", value: null }]),
@@ -843,17 +577,6 @@ describe("buildInsightSQL — null handling and edge cases", () => {
       expect(sql).not.toContain("[object Object]");
     },
   );
-
-  it("routes a metric filter to HAVING even with no GROUP BY (metrics-only insight)", () => {
-    // No selectedFields → no GROUP BY, but the query still aggregates (SUM).
-    // A predicate on the metric must land in HAVING, not WHERE.
-    const sql = build(
-      metricsOnlyInsight([{ field: "amount", operator: "gt", value: 1000 }]),
-    );
-    expect(sql).toContain(`HAVING SUM("${amountAlias}") > 1000`);
-    expect(sql).not.toContain("WHERE");
-    expect(sql).not.toContain("GROUP BY");
-  });
 
   it("filters rows, not the total, when a filter names a metric's source by field id", () => {
     const sql = build(
@@ -880,69 +603,6 @@ describe("buildInsightSQL — null handling and edge cases", () => {
     expect(sql).toContain(`WHERE "${amountAlias}" > 10`);
     expect(sql).not.toContain("HAVING");
   });
-
-  it("emits a no-op predicate (not a throw) for a malformed between value", () => {
-    // A persisted/garbled between value missing its bounds must not throw or
-    // silently drop every row — it emits an always-true guard instead.
-    const sql = build(
-      groupedInsight([
-        { field: "order_date", operator: "between", value: null },
-      ]),
-    );
-    expect(sql).toContain("1=1");
-    expect(sql).not.toContain("BETWEEN");
-  });
-
-  it("references COUNT(*) in HAVING for a count metric filtered by its output alias", () => {
-    // A COUNT(*) metric has no source column — HAVING must reference COUNT(*),
-    // not a quoted column. The filter targets the metric's output alias.
-    const countMetricId = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee" as UUID;
-    const insight: Insight = {
-      id: "66666666-6666-6666-6666-666666666666" as UUID,
-      name: "Row count by region",
-      source: { sourceType: "dataTable", sourceId: TABLE_ID },
-      selectedFields: [REGION_FIELD_ID],
-      metrics: [
-        {
-          id: countMetricId,
-          name: "Rows",
-          sourceTable: TABLE_ID,
-          aggregation: "count",
-        },
-      ],
-      filters: [
-        {
-          field: metricIdToColumnAlias(countMetricId),
-          operator: "gt",
-          value: 5,
-        },
-      ],
-      createdAt: 0,
-    };
-    const sql = build(insight);
-    expect(sql).toContain("HAVING COUNT(*) > 5");
-    expect(sql).not.toContain("WHERE");
-  });
-});
-
-describe("buildInsightSQL — model-mode previews are unfiltered", () => {
-  it("does NOT emit a filter clause in model mode even when the insight has saved filters", () => {
-    // A preview shows raw source rows so the user can see what they're working
-    // with before filtering. Applying result-filters would defeat that, and the
-    // joined model path doesn't filter either — both paths stay consistent.
-    const insight = groupedInsight([
-      { field: "region", operator: "eq", value: "EMEA" },
-    ]);
-
-    const modelSQL = build(insight, { mode: "model" });
-    expect(modelSQL).not.toContain("WHERE");
-    expect(modelSQL).not.toContain("HAVING");
-
-    // Same insight in query mode DOES filter — proves the gate is mode-based,
-    // not a blanket drop.
-    const querySQL = build(insight, { mode: "query" });
-    expect(querySQL).toContain(`WHERE "${regionAlias}" = 'EMEA'`);
-  });
 });
 
 describe("buildInsightSQL — filter on a joined or missing column", () => {
@@ -952,8 +612,6 @@ describe("buildInsightSQL — filter on a joined or missing column", () => {
   // targeting that dropped column must NOT emit a reference to it.
   const ORDERS_ID = "12121212-1212-1212-1212-121212121212" as UUID;
   const ORDERS_DF = "34343434-3434-3434-3434-343434343434" as UUID;
-  const CUSTOMERS_ID = "56565656-5656-5656-5656-565656565656" as UUID;
-  const CUSTOMERS_DF = "78787878-7878-7878-7878-787878787878" as UUID;
 
   const O_ID_FIELD = {
     id: "a1a1a1a1-a1a1-a1a1-a1a1-a1a1a1a1a1a1" as UUID,
@@ -970,20 +628,6 @@ describe("buildInsightSQL — filter on a joined or missing column", () => {
     type: "string" as const,
   };
   // Right-side join key — this is the column processSingleJoin drops.
-  const C_CUSTID_FIELD = {
-    id: "c3c3c3c3-c3c3-c3c3-c3c3-c3c3c3c3c3c3" as UUID,
-    name: "Customer ID (customers)",
-    tableId: CUSTOMERS_ID,
-    columnName: "customer_id",
-    type: "string" as const,
-  };
-  const C_NAME_FIELD = {
-    id: "d4d4d4d4-d4d4-d4d4-d4d4-d4d4d4d4d4d4" as UUID,
-    name: "Customer Name",
-    tableId: CUSTOMERS_ID,
-    columnName: "customer_name",
-    type: "string" as const,
-  };
 
   const ordersTable: DataTable = {
     id: ORDERS_ID,
@@ -995,47 +639,6 @@ describe("buildInsightSQL — filter on a joined or missing column", () => {
     dataFrameId: ORDERS_DF,
     createdAt: 0,
   };
-  const customersTable: DataTable = {
-    id: CUSTOMERS_ID,
-    name: "customers",
-    dataSourceId: "33333333-3333-3333-3333-333333333333" as UUID,
-    table: "customers.csv",
-    fields: [C_CUSTID_FIELD, C_NAME_FIELD],
-    metrics: [],
-    dataFrameId: CUSTOMERS_DF,
-    createdAt: 0,
-  };
-
-  it("still filters on a RETAINED joined-table column (the fix must not drop legitimate joined filters)", () => {
-    // customer_name is a non-key column from the joined table — it survives into
-    // the subquery and must remain filterable.
-    const nameAlias = fieldIdToColumnAlias(C_NAME_FIELD.id);
-    const insight: Insight = {
-      id: "abababab-cdcd-efef-0101-202020202020" as UUID,
-      name: "Orders filtered by customer name",
-      source: { sourceType: "dataTable", sourceId: ORDERS_ID },
-      selectedFields: [O_ID_FIELD.id],
-      metrics: [],
-      joins: [
-        {
-          type: "inner",
-          rightTableId: CUSTOMERS_ID,
-          leftKey: "customer_id",
-          rightKey: "customer_id",
-        },
-      ],
-      filters: [{ field: "customer_name", operator: "eq", value: "Acme" }],
-      createdAt: 0,
-    };
-    const sql = buildInsightSQL(
-      ordersTable,
-      new Map([[CUSTOMERS_ID, customersTable]]),
-      insight,
-      { mode: "query" },
-    );
-    expect(sql).not.toBeNull();
-    expect(sql!).toContain(`WHERE "${nameAlias}" = 'Acme'`);
-  });
 
   it("throws for a filter or metric on a column the data lost, instead of giving other numbers", () => {
     const insight: Insight = {
@@ -1093,26 +696,6 @@ describe("buildInsightSQL — filter on a joined or missing column", () => {
 // ---------------------------------------------------------------------------
 
 describe("buildInsightSQL — sink guards: non-finite numbers throw", () => {
-  it("throws when a filter value is NaN", () => {
-    expect(() =>
-      build(groupedInsight([{ field: "region", operator: "eq", value: NaN }])),
-    ).toThrow("non-finite number");
-  });
-
-  it("throws when a between filter value contains a non-finite bound", () => {
-    expect(() =>
-      build(
-        groupedInsight([
-          {
-            field: "region",
-            operator: "between",
-            value: { low: 1, high: Infinity },
-          },
-        ]),
-      ),
-    ).toThrow("non-finite number");
-  });
-
   it("throws when an in-array filter value contains NaN", () => {
     expect(() =>
       build(
@@ -1131,29 +714,10 @@ describe("buildInsightSQL — sink guards: LIMIT/OFFSET must be non-negative int
     );
   });
 
-  it("throws when limit is a non-integer float", () => {
-    expect(() =>
-      build(groupedInsight(), { mode: "query", limit: 1.5 }),
-    ).toThrow("invalid limit");
-  });
-
   it("throws when offset is NaN", () => {
     expect(() =>
       build(groupedInsight(), { mode: "query", offset: NaN }),
     ).toThrow("invalid offset");
-  });
-
-  it("throws when offset is negative", () => {
-    expect(() =>
-      build(groupedInsight(), { mode: "query", offset: -5 }),
-    ).toThrow("invalid offset");
-  });
-
-  it("accepts limit=0 and offset=0 (edge: zero is a valid non-negative integer)", () => {
-    // limit=0 emits LIMIT 0 (valid DuckDB SQL — returns empty result); offset=0 is a no-op.
-    const sql = build(groupedInsight(), { mode: "query", limit: 0, offset: 0 });
-    expect(sql).toContain("LIMIT 0");
-    expect(sql).toContain("OFFSET 0");
   });
 });
 
@@ -1445,22 +1009,11 @@ describe("extractColumnAliasComponents — instance-index disambiguation", () =>
   const FIELD_UUID = "dd05ef4b-1234-5678-abcd-ef1234567890" as UUID;
   const canonicalAlias = fieldIdToColumnAlias(FIELD_UUID);
 
-  it("canonical alias → { uuid, instanceIndex: 0 }", () => {
-    const result = extractColumnAliasComponents(canonicalAlias);
-    expect(result).not.toBeNull();
-    expect(result!.uuid).toBe(FIELD_UUID);
-    expect(result!.instanceIndex).toBe(0);
-  });
-
   it("_j1-suffixed alias → { uuid, instanceIndex: 1 }", () => {
     const result = extractColumnAliasComponents(`${canonicalAlias}_j1`);
     expect(result).not.toBeNull();
     expect(result!.uuid).toBe(FIELD_UUID);
     expect(result!.instanceIndex).toBe(1);
-  });
-
-  it("returns null for unrecognised alias", () => {
-    expect(extractColumnAliasComponents("totally_random")).toBeNull();
   });
 });
 

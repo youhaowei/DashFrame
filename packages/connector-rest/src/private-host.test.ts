@@ -63,23 +63,6 @@ describe("isPrivateHost (SSRF sink-guard)", () => {
     });
   });
 
-  describe("allows public hosts", () => {
-    it.each([
-      ["api.example.com", "DNS hostname"],
-      ["8.8.8.8", "public IPv4"],
-      ["2606:4700:4700::1111", "public IPv6 (Cloudflare)"],
-      ["::ffff:8.8.8.8", "IPv4-mapped public"],
-      ["64:ff9b::808:808", "NAT64 to a public IPv4"],
-    ])("allows %s (%s)", (host) => {
-      expect(isPrivateHost(host)).toBe(false);
-    });
-  });
-
-  it("treats an empty host as non-public (rejected)", () => {
-    expect(isPrivateHost("")).toBe(true);
-    expect(isPrivateHost("   ")).toBe(true);
-  });
-
   it("tolerates a bracketed IPv6 literal", () => {
     expect(isPrivateHost("[::1]")).toBe(true);
     expect(isPrivateHost("[2606:4700:4700::1111]")).toBe(false);

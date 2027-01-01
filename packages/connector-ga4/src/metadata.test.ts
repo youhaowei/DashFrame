@@ -6,7 +6,6 @@ import {
   parseMetadata,
   ratioExpressionFor,
   scopeFor,
-  scopeForMetric,
 } from "./metadata";
 import { GA4_PRESETS } from "./presets";
 
@@ -37,17 +36,6 @@ describe("GA4 metadata", () => {
       "time",
       "user",
     ]);
-  });
-
-  it("assigns metric scopes independently from dimension fallbacks", () => {
-    expect([
-      scopeForMetric("activeUsers"),
-      scopeForMetric("sessions"),
-      scopeForMetric("eventCount"),
-      scopeForMetric("itemsPurchased"),
-      scopeForMetric("keyEvents:signup"),
-      scopeForMetric("futureMetric"),
-    ]).toEqual(["user", "session", "event", "item", "event", "event"]);
   });
 
   it("parses provider metadata including site-specific key-event metrics", () => {

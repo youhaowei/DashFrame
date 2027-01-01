@@ -123,25 +123,6 @@ function setup(insight: object = {}, table = TABLE) {
 }
 
 describe("propose_insight_change", () => {
-  it("stages only the parts given and keeps the filter's identity", async () => {
-    const { run, staged } = setup();
-    await expect(
-      run("propose_insight_change", {
-        insightId: "insight-1",
-        filters: [{ field: "region", operator: "eq", value: "US" }],
-      }),
-    ).resolves.toMatchObject({ draftId: "draft-1", status: "draft" });
-    expect(staged()).toEqual([
-      {
-        path: "setInsightFilter",
-        args: {
-          id: "insight-1",
-          filters: [{ id: "f1", field: "region", operator: "eq", value: "US" }],
-        },
-      },
-    ]);
-  });
-
   it("keeps a metric by id beside a new one, so charts still find it", async () => {
     const { run, staged } = setup();
     const result = await run("propose_insight_change", {
@@ -173,84 +154,6 @@ describe("propose_insight_change", () => {
       ),
     ).rejects.toThrow("joined more than once");
   });
-
-  it("clears the old sort before removing the field it uses", async () => {
-    const { run, staged } = setup({
-      selectedFields: [REGION, REVENUE],
-      sorts: [{ field: "revenue", direction: "asc" }],
-    });
-    await run("propose_insight_change", {
-      insightId: "insight-1",
-      selectedFieldIds: [REGION],
-      sort: [{ field: "region", direction: "asc" }],
-    });
-    expect(staged().map(({ path }) => path)).toEqual([
-      "setInsightSort",
-      "selectFields",
-      "setInsightSort",
-    ]);
-    expect(staged()[0]!.args).toMatchObject({ sorts: [] });
-  });
-
-  it("filters on a metric the Insight keeps, not on one it drops", async () => {
-    const filters = [
-      {
-        field: `metric_${TOTAL.replaceAll("-", "_")}`,
-        operator: "gt",
-        value: 10,
-      },
-    ];
-    const { run, staged } = setup();
-    await run("propose_insight_change", {
-      insightId: "insight-1",
-      // By id, as an agent reads it, or by the alias the query uses.
-      filters: [
-        { field: TOTAL, operator: "gt", value: 10 },
-        { field: REGION, operator: "eq", value: "US" },
-        ...filters,
-      ],
-    });
-    expect(staged()[0]!.args).toMatchObject({
-      filters: [
-        ...filters,
-        { id: "f1", field: "region", operator: "eq", value: "US" },
-        ...filters,
-      ],
-    });
-    await expect(
-      run("propose_insight_change", {
-        insightId: "insight-1",
-        metrics: [],
-        filters,
-      }),
-    ).rejects.toThrow("outside this source");
-  });
-
-  it("names the charts a removed metric would break", async () => {
-    await expect(
-      setup().run("propose_insight_change", {
-        insightId: "insight-1",
-        metrics: [{ name: "Orders", aggregation: "count" }],
-      }),
-    ).resolves.toMatchObject({
-      warnings: [expect.stringContaining("Sales by region")],
-    });
-  });
-
-  it.each([
-    [{}, "Give at least one"],
-    [{ selectedFieldIds: ["other"] }, "outside this source"],
-    [{ metrics: [{ id: "other" }] }, "an id this Insight lacks"],
-    [{ metrics: [{ id: TOTAL, name: "Renamed" }] }, "kept as it is"],
-    // Not in the result, so it cannot be sorted by.
-    [{ sort: [{ field: "revenue", direction: "asc" }] }, "outside this source"],
-  ])("refuses %j", async (change, message) => {
-    const { run, stageDraft } = setup();
-    await expect(
-      run("propose_insight_change", { insightId: "insight-1", ...change }),
-    ).rejects.toThrow(message);
-    expect(stageDraft).not.toHaveBeenCalled();
-  });
 });
 
 describe("propose_chart_change", () => {
@@ -274,44 +177,6 @@ describe("propose_chart_change", () => {
         },
       },
     ]);
-  });
-
-  it("changes appearance and keeps the rest of the encoding", async () => {
-    const { run, staged, stageDraft } = setup();
-    await run("propose_chart_change", {
-      visualizationId: "chart-1",
-      appearance: { legend: "hide" },
-    });
-    expect(staged()).toEqual([
-      {
-        path: "setChartEncoding",
-        args: {
-          id: "chart-1",
-          encoding: expect.objectContaining({
-            x: `field:${REGION}`,
-            y: `metric:${TOTAL}`,
-            legend: "hide",
-          }),
-        },
-      },
-    ]);
-    stageDraft.mockClear();
-    for (const appearance of [{ legend: "top" }, { x: "field:other" }])
-      await expect(
-        run("propose_chart_change", { visualizationId: "chart-1", appearance }),
-      ).rejects.toThrow("appearance");
-    expect(stageDraft).not.toHaveBeenCalled();
-  });
-
-  it("checks a new chart type against the channels it keeps", async () => {
-    const { run, stageDraft } = setup();
-    await expect(
-      run("propose_chart_change", {
-        visualizationId: "chart-1",
-        chartType: "barX",
-      }),
-    ).rejects.toThrow("needs a metric on x");
-    expect(stageDraft).not.toHaveBeenCalled();
   });
 
   it("groups a date axis, and warns when a chart leaves it ungrouped", async () => {

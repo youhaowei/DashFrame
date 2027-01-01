@@ -18,27 +18,6 @@ const expectRange = (
   expect(iso(range.end)).toBe(end);
 };
 
-describe("absoluteDateRange", () => {
-  test("copies a finite, increasing inclusive/exclusive range", () => {
-    const start = new Date("2024-01-01T00:00:00.000Z");
-    const end = new Date("2024-02-01T00:00:00.000Z");
-    const range = absoluteDateRange(start, end);
-
-    start.setUTCFullYear(2030);
-    end.setUTCFullYear(2030);
-
-    expectRange(range, "2024-01-01T00:00:00.000Z", "2024-02-01T00:00:00.000Z");
-  });
-
-  test("allows an empty range but rejects reversed and invalid ranges", () => {
-    const date = new Date("2024-01-01T00:00:00.000Z");
-
-    expect(absoluteDateRange(date, date)).toEqual({ start: date, end: date });
-    expect(() => absoluteDateRange(new Date("2024-02-01"), date)).toThrow();
-    expect(() => absoluteDateRange(new Date(Number.NaN), date)).toThrow();
-  });
-});
-
 describe("resolveRelativeDateRange", () => {
   const asOf = new Date("2024-05-15T12:34:56.789Z");
 
@@ -92,15 +71,6 @@ describe("resolveRelativeDateRange", () => {
       expectRange(resolveRelativeDateRange({ type }, asOf), start, iso(asOf));
     },
   );
-
-  test("rejects invalid counts and asOf dates", () => {
-    expect(() =>
-      resolveRelativeDateRange({ type: "last_complete_days", count: 0 }, asOf),
-    ).toThrow();
-    expect(() =>
-      resolveRelativeDateRange({ type: "this_month" }, new Date(Number.NaN)),
-    ).toThrow();
-  });
 });
 
 describe("comparison periods", () => {

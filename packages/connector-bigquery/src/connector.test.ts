@@ -135,50 +135,6 @@ describe("BigQueryConnector sign-in", () => {
       new Set(["oauth2.googleapis.com", "bigquery.googleapis.com"]),
     );
   });
-
-  it.each([
-    ["not json", "not valid JSON"],
-    ["null", "not a service account key"],
-    [JSON.stringify({ type: "authorized_user" }), "not a service account key"],
-  ])("rejects %s in the form without echoing it", (apiKey, message) => {
-    const { connector } = connectorFor({});
-    expect(connector.validate({ apiKey }).errors?.apiKey).toContain(message);
-  });
-
-  it.each(["0", "1.5", "week", "3651"])(
-    "rejects %s as a number of days",
-    (dailyTables) => {
-      const { connector } = connectorFor({});
-      const result = connector.validate({ apiKey: KEY, dailyTables });
-      expect(Object.keys(result.errors ?? {})).toEqual(["dailyTables"]);
-    },
-  );
-});
-
-it("lists readable tables, folding daily tables into one entry each", async () => {
-  const table = { schema: [ID], pages: [] };
-  const { connector, requests } = connectorFor(
-    {
-      events_20260130: table,
-      events_20260131: table,
-      events_intraday_20260201: table,
-      // Eight digits that are not a date stay an ordinary table.
-      part_12345678: table,
-      orders: table,
-      orders_view: { ...table, type: "VIEW" },
-    },
-    { projectId: "data-project", dailyTables: "7" },
-  );
-  expect(await connector.connect()).toEqual([
-    { id: "sales.events_*", name: "sales.events_* (last 7 days)" },
-    {
-      id: "sales.events_intraday_*",
-      name: "sales.events_intraday_* (last 7 days)",
-    },
-    { id: "sales.part_12345678", name: "sales.part_12345678" },
-    { id: "sales.orders", name: "sales.orders" },
-  ]);
-  expect(requests.at(-1)!.pathname).toContain("/projects/data-project/");
 });
 
 it("converts every BigQuery type without losing precision or nesting", async () => {

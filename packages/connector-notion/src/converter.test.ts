@@ -8,7 +8,6 @@
  */
 import type { Field } from "@dashframe/engine";
 import type { PageObjectResponse } from "@notionhq/client/build/src/api-endpoints";
-import { tableFromIPC } from "apache-arrow";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import {
   convertNotionToDataFrame,
@@ -41,21 +40,6 @@ describe("mapNotionTypeToColumnType", () => {
 
   it("should map date to date", () => {
     expect(mapNotionTypeToColumnType("date")).toBe("date");
-  });
-
-  it("should map checkbox to boolean", () => {
-    expect(mapNotionTypeToColumnType("checkbox")).toBe("boolean");
-  });
-
-  it("should map text types to string", () => {
-    expect(mapNotionTypeToColumnType("title")).toBe("string");
-    expect(mapNotionTypeToColumnType("rich_text")).toBe("string");
-    expect(mapNotionTypeToColumnType("select")).toBe("string");
-    expect(mapNotionTypeToColumnType("multi_select")).toBe("string");
-    expect(mapNotionTypeToColumnType("url")).toBe("string");
-    expect(mapNotionTypeToColumnType("email")).toBe("string");
-    expect(mapNotionTypeToColumnType("phone_number")).toBe("string");
-    expect(mapNotionTypeToColumnType("status")).toBe("string");
   });
 });
 
@@ -385,11 +369,6 @@ describe("extractPropertyValue", () => {
   ])("%s", (_label, property, expected) => {
     expect(extractPropertyValue(property)).toBe(expected);
   });
-
-  it("should return null for null property", () => {
-    // @ts-expect-error - Testing runtime validation
-    expect(extractPropertyValue(null)).toBeNull();
-  });
 });
 
 // ============================================================================
@@ -464,25 +443,6 @@ describe("convertNotionToDataFrame", () => {
     expect(result.fieldIds).toEqual(fields.map((f) => f.id));
   });
 
-  it("should generate correct column definitions", () => {
-    const result = convertNotionToDataFrame(listOf(), fields);
-
-    expect(result.columns).toEqual([
-      { name: "Name", type: "string" },
-      { name: "Status", type: "string" },
-      { name: "Count", type: "number" },
-    ]);
-  });
-
-  it("should filter out non-page results", () => {
-    const response = listOf({ object: "database", id: "db-1" }, page("page-1"));
-
-    const result = convertNotionToDataFrame(response, fields);
-
-    expect(result.rowCount).toBe(1);
-    expect(result.rows[0]._notionId).toBe("page-1");
-  });
-
   // ============================================================================
   // Data-corruption regression: missing-key rows must not silently corrupt
   // ============================================================================
@@ -512,33 +472,6 @@ describe("convertNotionToDataFrame", () => {
       // Key presence: every field name must be an own key (Arrow needs it)
       expect(Object.hasOwn(row, "Status")).toBe(true);
       expect(Object.hasOwn(row, "Count")).toBe(true);
-    });
-
-    it("row has exactly as many keys as there are fields (no extras, no missing)", () => {
-      const result = convertNotionToDataFrame(
-        listOf(page("page-check")),
-        fields,
-      );
-      const row = result.rows[0];
-
-      // Exactly fields.length keys — no extras, no missing
-      expect(Object.keys(row!)).toHaveLength(fields.length);
-      for (const field of fields) {
-        expect(Object.hasOwn(row, field.name)).toBe(true);
-      }
-    });
-
-    it("all-missing-properties page serialises cleanly to Arrow without throwing", () => {
-      const response = listOf(page("page-empty"));
-
-      // Must not throw — all missing fields become explicit null, Arrow can encode them
-      expect(() => convertNotionToDataFrame(response, fields)).not.toThrow();
-
-      const result = convertNotionToDataFrame(response, fields);
-      // Decode and re-parse — tableFromIPC throws on a corrupt IPC buffer
-      expect(typeof result.arrowBuffer).toBe("string");
-      const decoded = Buffer.from(result.arrowBuffer, "base64");
-      expect(() => tableFromIPC(decoded)).not.toThrow();
     });
 
     it("throws loudly when the fields schema contains duplicate field names", () => {

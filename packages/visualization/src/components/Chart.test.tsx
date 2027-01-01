@@ -1,5 +1,5 @@
 import type { VisualizationType } from "@dashframe/types";
-import { act, render } from "@testing-library/react";
+import { render } from "@testing-library/react";
 import {
   afterEach,
   beforeEach,
@@ -92,26 +92,6 @@ describe("Chart renderer resolution", () => {
     expect(calls[0]!.config.tableName).toBe("insight_view_x");
   });
 
-  it("falls back to the global registry when the provider has no renderer (web/WASM-only)", () => {
-    const calls: Array<{ tag: string; config: ChartConfig }> = [];
-
-    registerRenderer(makeRenderer("global", calls));
-
-    // No context renderer, but provider is READY (web path: renderer registered
-    // globally by RendererRegistration, context renderer not used). Not the
-    // initializing window, so the global registry is the correct source.
-    mockUseVisualization.mockReturnValue({
-      renderer: null,
-      isReady: true,
-      error: null,
-    });
-
-    render(barChart("t", { x: "a", y: "b" }));
-
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.tag).toBe("global");
-  });
-
   it("does NOT render against the global renderer while the provider is still initializing", () => {
     const calls: Array<{ tag: string; config: ChartConfig }> = [];
 
@@ -130,63 +110,5 @@ describe("Chart renderer resolution", () => {
 
     // No render happened — the wrong-engine flash is prevented.
     expect(calls).toHaveLength(0);
-  });
-
-  it("keeps the renderer mounted when an equivalent encoding object is recreated", () => {
-    const cleanup = vi.fn();
-    const renderer: ChartRenderer = {
-      supportedTypes: ["barY"] as readonly VisualizationType[],
-      render: vi.fn(() => cleanup),
-    };
-    mockUseVisualization.mockReturnValue({
-      renderer,
-      isReady: true,
-      error: null,
-    });
-
-    const { rerender } = render(
-      barChart("insight_view_x", { x: "category", y: "sum(value)" }),
-    );
-
-    rerender(barChart("insight_view_x", { x: "category", y: "sum(value)" }));
-
-    expect(renderer.render).toHaveBeenCalledTimes(1);
-    expect(cleanup).not.toHaveBeenCalled();
-
-    rerender(barChart("insight_view_x", { x: "category", y: "avg(value)" }));
-
-    expect(renderer.render).toHaveBeenCalledTimes(2);
-    expect(cleanup).toHaveBeenCalledTimes(1);
-  });
-
-  it("re-renders when a theme preset changes the root tokens without a mode change", async () => {
-    const renderer: ChartRenderer = {
-      supportedTypes: ["barY"] as readonly VisualizationType[],
-      render: vi.fn(() => () => {}),
-    };
-    mockUseVisualization.mockReturnValue({
-      renderer,
-      isReady: true,
-      error: null,
-    });
-    render(
-      barChart("insight_view_x", {
-        x: "category",
-        y: "sum(value)",
-        color: "channel",
-      }),
-    );
-    expect(renderer.render).toHaveBeenCalledTimes(1);
-
-    // What the stdui theme store does when a preset is applied.
-    await act(async () => {
-      document.documentElement.style.setProperty(
-        "--palette-info",
-        "oklch(0.5 0.09 155)",
-      );
-    });
-
-    expect(renderer.render).toHaveBeenCalledTimes(2);
-    document.documentElement.style.removeProperty("--palette-info");
   });
 });

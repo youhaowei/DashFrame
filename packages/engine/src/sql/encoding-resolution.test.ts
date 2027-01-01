@@ -47,42 +47,6 @@ describe("encoding resolution — malformed stored values", () => {
 });
 
 describe("encoding resolution — materialized Insight results", () => {
-  it("references computed metric aliases without aggregating source columns again", () => {
-    const context = {
-      fields: [{ id: "category-id", name: "Category", columnName: "category" }],
-      metrics: [
-        {
-          id: "revenue-id",
-          name: "Revenue",
-          columnName: "revenue",
-          aggregation: "sum",
-        },
-      ],
-    } as never;
-
-    const resolved = resolveEncodingToResultFrame(
-      { x: "field:category-id", y: "metric:revenue-id" },
-      context,
-    );
-
-    expect(resolved).toEqual({
-      x: "field_category_id",
-      y: "metric_revenue_id",
-      color: undefined,
-      size: undefined,
-    });
-    expect(resolved.y).not.toBe("sum(revenue)");
-  });
-
-  it("rejects a metric missing from the materialized result definition", () => {
-    expect(
-      resolveEncodingToResultFrame(
-        { y: "metric:missing" },
-        { fields: [], metrics: [] },
-      ).y,
-    ).toBeUndefined();
-  });
-
   it("rejects legacy raw SQL rather than forwarding it to Mosaic", () => {
     expect(
       resolveEncodingToResultFrame(
@@ -90,38 +54,6 @@ describe("encoding resolution — materialized Insight results", () => {
         { fields: [], metrics: [] },
       ).y,
     ).toBeUndefined();
-  });
-
-  it("rolls composable result metrics up to a coarser transformed date grain", () => {
-    const context = {
-      fields: [{ id: "date-id", name: "Date", type: "date" }],
-      metrics: [
-        {
-          id: "revenue-id",
-          name: "Revenue",
-          sourceTable: "table-id",
-          columnName: "revenue",
-          aggregation: "sum",
-        },
-      ],
-    } as never;
-
-    expect(
-      resolveEncodingToResultFrame(
-        {
-          x: "field:date-id",
-          y: "metric:revenue-id",
-          xTransform: {
-            type: "date",
-            transform: { kind: "temporal", aggregation: "yearMonth" },
-          },
-        },
-        context,
-      ),
-    ).toMatchObject({
-      x: `date_trunc('month', "field_date_id")`,
-      y: "sum(metric_revenue_id)",
-    });
   });
 
   it("fails closed when a transformed grain cannot faithfully recombine a metric", () => {

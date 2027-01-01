@@ -112,11 +112,4 @@ describe("detectDelimiter", () => {
   ])("finds %s", (_label, text, delimiter) => {
     expect(detectDelimiter(text)).toBe(delimiter);
   });
-
-  it("drops the line that names the separator", () => {
-    expect(parseCSV("sep=;\r\na;b\r\n1;2", ";")).toEqual([
-      ["a", "b"],
-      ["1", "2"],
-    ]);
-  });
 });

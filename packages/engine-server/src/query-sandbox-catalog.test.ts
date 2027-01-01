@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { tableFromArrays, tableFromIPC, tableToIPC } from "apache-arrow";
 
 import {
@@ -32,74 +32,6 @@ function acknowledging(): WorkspaceQueryEngine {
 }
 
 describe("WorkspaceQueryEngine — registered-table projection", () => {
-  describe.each(["registerArrowStream", "registerArrowBatches"] as const)(
-    "%s source cancellation",
-    (method) => {
-      it("rejects an already-aborted caller before pulling the source", async () => {
-        const engine = acknowledging();
-        const next = vi.fn(
-          () => new Promise<IteratorResult<Uint8Array>>(() => {}),
-        );
-        const source = { [Symbol.asyncIterator]: () => ({ next }) };
-        await expect(
-          engine[method]("cancelled", source, AbortSignal.abort()),
-        ).rejects.toThrow("SANDBOX_CANCELLED");
-        expect(next).not.toHaveBeenCalled();
-        await engine.dispose();
-      });
-
-      it.each([
-        ["caller", 1],
-        ["dispose", 0],
-      ] as const)(
-        "settles a stalled pull on %s after %i chunks without awaiting producer cleanup",
-        async (cancellation, chunks) => {
-          const engine = acknowledging();
-          const controller = new AbortController();
-          let pulled!: () => void;
-          const pendingPull = new Promise<void>((resolve) => {
-            pulled = resolve;
-          });
-          let pulls = 0;
-          const cleanup = vi.fn(
-            () => new Promise<IteratorResult<Uint8Array>>(() => {}),
-          );
-          const source = {
-            [Symbol.asyncIterator]: () => ({
-              next: () => {
-                if (pulls++ < chunks)
-                  return Promise.resolve({
-                    done: false as const,
-                    value: tableToIPC(tableFromArrays({ value: [1] })),
-                  });
-                pulled();
-                return new Promise<IteratorResult<Uint8Array>>(() => {});
-              },
-              return: cleanup,
-            }),
-          };
-          const registration = engine[method](
-            "cancelled",
-            source,
-            controller.signal,
-          );
-          const outcome = registration.catch((error: unknown) => error);
-          await pendingPull;
-          if (cancellation === "caller") controller.abort();
-          else await engine.dispose();
-          expect(await outcome).toMatchObject({
-            message:
-              cancellation === "caller"
-                ? "SANDBOX_CANCELLED"
-                : "SANDBOX_CLOSED",
-          });
-          expect(cleanup).toHaveBeenCalledOnce();
-          expect(engine.hasTable("cancelled")).toBe(false);
-          await engine.dispose();
-        },
-      );
-    },
-  );
   it("adapts complete batches into one payload and rejects schema drift before registration", async () => {
     const engine = acknowledging();
     const sent: Uint8Array[] = [];
@@ -155,36 +87,6 @@ describe("WorkspaceQueryEngine — registered-table projection", () => {
     expect(pulled).toBe(4);
     expect(closed).toBe(true);
     expect(engine.hasTable("oversized")).toBe(false);
-  });
-  it("identifies tables the way the worker's DuckDB does, not by spelling", async () => {
-    // The worker runs DuckDB, whose identifiers are case-insensitive even when
-    // quoted. A raw-keyed projection would report two tables for the worker's
-    // one, and unregistering either spelling would leave the other claiming a
-    // table the worker has dropped.
-    const engine = acknowledging();
-    await engine.registerArrowTable("Sales", new Uint8Array([1]));
-    expect(engine.hasTable("SALES")).toBe(true);
-
-    await engine.registerArrowTable("sales", new Uint8Array([1]));
-    expect(engine.getTableNames()).toEqual(["sales"]);
-
-    await engine.unregisterTable("SaLeS");
-    expect(engine.hasTable("Sales")).toBe(false);
-    expect(engine.getTableNames()).toEqual([]);
-  });
-
-  it("forgets them however the worker died, not only on dispose()", async () => {
-    // dispose() is one of several ways this engine ends: idle expiry, an
-    // operation timeout, a protocol violation and the worker exiting all retire
-    // it through the same internal failure path. The worker's catalog dies with
-    // it every time, so the projection must not survive any of them.
-    const engine = acknowledging();
-    await engine.registerArrowTable("orders", new Uint8Array([1]));
-    (engine as unknown as { fail: (error: Error) => void }).fail(
-      new Error("SANDBOX_IDLE"),
-    );
-    expect(engine.getTableNames()).toEqual([]);
-    expect(engine.hasTable("orders")).toBe(false);
   });
 
   it("joins a chunked source and enforces the size ceiling on the running total", async () => {

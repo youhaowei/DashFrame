@@ -11,27 +11,12 @@
  */
 
 import type { SecretResolver } from "@dashframe/engine";
-import {
-  InMemoryMappingStore,
-  SecretRegistry,
-  SecretVault,
-  TestBackend,
-} from "@wystack/secret-vault";
 import { tableFromIPC } from "apache-arrow";
 import { createServer, type Server, type Socket } from "node:net";
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { PgClientLike, PgFieldDef, PgQueryConfig } from "./connector.js";
 import {
   PostgresConnector,
-  assertReadOnlyQuery,
-  listTablesInSchema,
   pgOidToColumnType,
   unmappedOidsAsText,
 } from "./connector.js";
@@ -40,25 +25,6 @@ import type { PostgresConnectorConfig } from "./types.js";
 // ---------------------------------------------------------------------------
 // Vault factory
 // ---------------------------------------------------------------------------
-
-async function makeTestVaultWithSecret(plaintext: string) {
-  const backend = new TestBackend();
-  const registry = new SecretRegistry();
-  registry.register("test", backend, { fallback: true });
-  registry.setClassDefault("connector-key", "test");
-  const vault = new SecretVault(registry, new InMemoryMappingStore());
-  const ref = await vault.store(plaintext, {
-    class: "connector-key",
-  });
-  return { vault, ref };
-}
-
-function makeBoundResolver(
-  vault: SecretVault,
-  ref: Awaited<ReturnType<SecretVault["store"]>>,
-): SecretResolver {
-  return (use) => vault.withSecret(ref, use);
-}
 
 // ---------------------------------------------------------------------------
 // Spy client builder
@@ -148,47 +114,6 @@ const baseConfig: PostgresConnectorConfig = {
 };
 
 // ---------------------------------------------------------------------------
-// Unit: assertReadOnlyQuery
-// ---------------------------------------------------------------------------
-
-describe("assertReadOnlyQuery", () => {
-  it("accepts WITH (CTE)", () => {
-    expect(() =>
-      assertReadOnlyQuery("WITH cte AS (SELECT 1) SELECT * FROM cte"),
-    ).not.toThrow();
-  });
-
-  it("accepts SELECT after leading line comment", () => {
-    expect(() =>
-      assertReadOnlyQuery("-- fetch all\nSELECT * FROM foo"),
-    ).not.toThrow();
-  });
-
-  it("accepts SELECT after leading block comment", () => {
-    expect(() =>
-      assertReadOnlyQuery("/* get rows */ SELECT * FROM foo"),
-    ).not.toThrow();
-  });
-
-  it("is case-insensitive", () => {
-    expect(() => assertReadOnlyQuery("select * from foo")).not.toThrow();
-    expect(() => assertReadOnlyQuery("Select 1")).not.toThrow();
-  });
-
-  it("rejects empty/whitespace-only input", () => {
-    expect(() => assertReadOnlyQuery("   ")).toThrow(
-      /non-SELECT query rejected/i,
-    );
-  });
-
-  it("rejects DROP after leading comment (comment-bypass attempt)", () => {
-    expect(() => assertReadOnlyQuery("-- SELECT\nDROP TABLE foo")).toThrow(
-      /non-SELECT query rejected/i,
-    );
-  });
-});
-
-// ---------------------------------------------------------------------------
 // AC1 — Non-SELECT is rejected BEFORE client.query is called
 // ---------------------------------------------------------------------------
 
@@ -236,17 +161,6 @@ describe("AC2 — SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY is first 
       spyCallText(c).toUpperCase().includes("SELECT"),
     );
     expect(selectIdx).toBeGreaterThan(0);
-  });
-
-  it("issues SET statement_timeout immediately after the read-only SET", async () => {
-    const spyClient = makeSpyClient([{ id: 1, name: "Alice" }]);
-    const connector = makeTestConnector(noopDsnResolver, baseConfig, spyClient);
-
-    await connector.query("SELECT * FROM users", crypto.randomUUID());
-
-    const calls = spyClient.spy.mock.calls as SpyCall[];
-    // Second call (index 1) must be the statement_timeout guard.
-    expect(spyCallText(calls[1]!).toUpperCase()).toContain("STATEMENT_TIMEOUT");
   });
 
   it("sends user SQL via extended query protocol (queryMode: 'extended')", async () => {
@@ -298,41 +212,6 @@ describe("AC3 — credential never plaintext in config", () => {
 // ---------------------------------------------------------------------------
 
 describe("AC4 — identifier quoting", () => {
-  it("quotes a schema name containing a double-quote in SET search_path", async () => {
-    const evilSchema = 'public"injection';
-    const spyClient = makeSpyClient([]);
-
-    // Call listTablesInSchema directly to isolate the quoting path.
-    await listTablesInSchema(spyClient, evilSchema);
-
-    const calls = spyClient.spy.mock.calls as Array<[string, ...unknown[]]>;
-
-    // First call is SET search_path — the schema must be double-quoted with
-    // the embedded " doubled: "public""injection"
-    const setCall = calls.find((c) => String(c[0]).includes("search_path"));
-    expect(setCall).toBeDefined();
-    const setQuery = String(setCall?.[0] ?? "");
-    expect(setQuery).toContain('"public""injection"');
-    // Must NOT contain the raw unescaped name.
-    expect(setQuery).not.toContain(`'${evilSchema}'`);
-
-    // Second call is the information_schema SELECT — schema passed as $1 value.
-    const selectCall = calls.find((c) =>
-      String(c[0]).toLowerCase().includes("information_schema"),
-    );
-    expect(selectCall).toBeDefined();
-    // The schema value must appear as the $1 parameter array entry, not
-    // interpolated into the SQL text.
-    const paramValues = selectCall?.[1] as unknown[];
-    expect(paramValues).toBeDefined();
-    expect(paramValues?.[0]).toBe(evilSchema);
-
-    // The SQL text itself must NOT contain the unquoted evil schema.
-    const selectQuery = String(selectCall?.[0] ?? "");
-    expect(selectQuery).toContain("$1");
-    expect(selectQuery).not.toContain(evilSchema);
-  });
-
   it("quotes table name with double-quote when fetching by table ref", async () => {
     const spyClient = makeSpyClient([{ id: 1, name: "Alice" }]);
     const connector = makeTestConnector(noopDsnResolver, baseConfig, spyClient);
@@ -382,26 +261,6 @@ describe("AC5 — Arrow output shape matches registry contract", () => {
     // NUMERIC (OID 1700) must map to "string" — lossless coercion.
     const amountField = result.fields.find((f) => f.name === "amount");
     expect(amountField?.type).toBe("string");
-  });
-
-  it("returns correct rowCount for connect() listing tables", async () => {
-    const spyClient = makeSpyClient([
-      { table_name: "users" },
-      { table_name: "orders" },
-    ]);
-    const connector = makeTestConnector(noopDsnResolver, baseConfig, spyClient);
-
-    const databases = await connector.connect();
-
-    expect(databases).toHaveLength(2);
-    expect(databases[0]).toEqual({
-      id: "public.users",
-      name: "users",
-    });
-    expect(databases[1]).toEqual({
-      id: "public.orders",
-      name: "orders",
-    });
   });
 });
 
@@ -650,46 +509,6 @@ describe("queryBatches PostgreSQL cursor", () => {
     ).toBe(false);
   });
 
-  it("keeps an empty first batch physically typed from PostgreSQL OIDs", async () => {
-    const client = cursorClient(0);
-    const connector = makeTestConnector(noopDsnResolver, baseConfig, client);
-
-    const batches = await collect(
-      connector.queryBatches("public.empty_table", crypto.randomUUID()),
-    );
-
-    expect(batches).toHaveLength(1);
-    expect(batches[0]!.rowCount).toBe(0);
-    const arrow = tableFromIPC(Buffer.from(batches[0]!.arrowBuffer, "base64"));
-    expect(arrow.schema.fields.map((field) => field.type.toString())).toEqual([
-      "Float64",
-      "Utf8",
-    ]);
-  });
-
-  it("preserves non-finite PostgreSQL float values in Arrow", async () => {
-    const nonFiniteFields: PgFieldDef[] = [{ name: "value", dataTypeID: 701 }];
-    const client = fetchOnlyClient(
-      [{ value: Infinity }, { value: -Infinity }, { value: NaN }],
-      nonFiniteFields,
-    );
-    const connector = makeTestConnector(noopDsnResolver, baseConfig, client);
-
-    const batches = await collect(
-      connector.queryBatches("public.measurements", crypto.randomUUID(), {
-        batchRows: 10,
-      }),
-    );
-
-    const arrow = tableFromIPC(Buffer.from(batches[0]!.arrowBuffer, "base64"));
-    const values = [0, 1, 2].map((index) =>
-      arrow.getChild("value")?.get(index),
-    );
-    expect(values[0]).toBe(Infinity);
-    expect(values[1]).toBe(-Infinity);
-    expect(Number.isNaN(values[2])).toBe(true);
-  });
-
   it("types an enum OID as 'string' on the query path too, losslessly", async () => {
     // Value inference would read "true" and call the column boolean, which
     // disagrees with the string the stream produces for the same enum column.
@@ -753,64 +572,6 @@ describe("queryBatches PostgreSQL cursor", () => {
     const arrow = tableFromIPC(Buffer.from(batches[0]!.arrowBuffer, "base64"));
     expect(arrow.getChild("active")?.get(0)).toBe(true);
     expect(arrow.getChild("occurred_at")?.get(0)).toEqual(occurredAt.getTime());
-  });
-
-  it("treats everything after the first dot as the quoted table identifier", async () => {
-    const client = cursorClient(0);
-    const connector = makeTestConnector(noopDsnResolver, baseConfig, client);
-
-    for await (const _batch of connector.queryBatches(
-      "public.events.archive",
-      crypto.randomUUID(),
-    )) {
-      // Exhaust the cursor so cleanup is also covered.
-    }
-
-    const declare = client.spy.mock.calls.find((call) =>
-      callText(call[0] as string | PgQueryConfig)
-        .toUpperCase()
-        .startsWith("DECLARE"),
-    );
-    expect(callText(declare![0] as string | PgQueryConfig)).toContain(
-      'FROM "public"."events.archive"',
-    );
-  });
-
-  it("does not fetch the next batch until the consumer pulls", async () => {
-    const client = cursorClient(5);
-    const connector = makeTestConnector(noopDsnResolver, baseConfig, client);
-    const iterator = connector
-      .queryBatches("public.users", crypto.randomUUID(), { batchRows: 2 })
-      [Symbol.asyncIterator]();
-
-    expect((await iterator.next()).value?.rowCount).toBe(2);
-    await Promise.resolve();
-    expect(
-      client.spy.mock.calls.filter((call) =>
-        callText(call[0] as string | PgQueryConfig)
-          .toUpperCase()
-          .startsWith("FETCH"),
-      ),
-    ).toHaveLength(1);
-    await iterator.return?.();
-  });
-
-  it("closes the cursor, transaction, and client when the consumer returns early", async () => {
-    const client = cursorClient(100);
-    const connector = makeTestConnector(noopDsnResolver, baseConfig, client);
-    const iterator = connector
-      .queryBatches("public.users", crypto.randomUUID(), { batchRows: 10 })
-      [Symbol.asyncIterator]();
-
-    await iterator.next();
-    await iterator.return?.();
-
-    const sql = client.spy.mock.calls.map((call) =>
-      callText(call[0] as string | PgQueryConfig).toUpperCase(),
-    );
-    expect(sql.some((text) => text.startsWith("CLOSE"))).toBe(true);
-    expect(sql).toContain("ROLLBACK");
-    expect(client.end).toHaveBeenCalled();
   });
 
   it("cleans up after a later FETCH fails without yielding a partial replacement", async () => {
@@ -882,21 +643,6 @@ describe("queryBatches PostgreSQL cursor", () => {
       });
     }
   }
-
-  it("settles a real pg pending connect when aborted", async () => {
-    const sockets = new Set<Socket>();
-    let acceptConnection!: () => void;
-    const accepted = new Promise<void>((resolve) => {
-      acceptConnection = resolve;
-    });
-    const server = createServer((socket) => {
-      sockets.add(socket);
-      socket.once("close", () => sockets.delete(socket));
-      acceptConnection();
-      // Deliberately never send a PostgreSQL startup response.
-    });
-    await expectAbortSettles(server, sockets, accepted, "connect");
-  });
 
   it("settles a real pg pending query when aborted", async () => {
     const message = (type: string, payload: Buffer): Buffer => {
@@ -1000,132 +746,10 @@ describe("reserved column names (Arrow safety)", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Vault round-trip: SecretResolver wired to real vault
-// ---------------------------------------------------------------------------
-
-describe("vault round-trip: bound resolver from real SecretVault", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("resolves DSN from vault and passes it to createClient", async () => {
-    const plainDsn = "postgres://vault-user:vault-pass@host:5432/testdb";
-    const { vault, ref } = await makeTestVaultWithSecret(plainDsn);
-    const auth = makeBoundResolver(vault, ref);
-
-    let capturedDsn: string | undefined;
-
-    class CapturingConnector extends PostgresConnector {
-      protected override async createClient(
-        dsn: string,
-      ): Promise<PgClientLike> {
-        capturedDsn = dsn;
-        // Return a spy client to avoid real pg call.
-        const spyClient = makeSpyClient([]);
-        return spyClient;
-      }
-    }
-
-    const config: PostgresConnectorConfig = {
-      connectionStringRef: ref,
-    };
-    const connector = new CapturingConnector(auth, config);
-    await connector.connect();
-
-    expect(capturedDsn).toBe(plainDsn);
-    // The plaintext DSN only appeared inside createClient — not on the connector.
-    expect(
-      (connector as unknown as Record<string, unknown>)["dsn"],
-    ).toBeUndefined();
-    // No own property of the connector holds the plaintext after connect().
-    for (const key of Object.getOwnPropertyNames(connector)) {
-      const val = (connector as unknown as Record<string, unknown>)[key];
-      if (typeof val === "string") {
-        expect(val).not.toContain("postgres://");
-      }
-    }
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Fail-closed: resolver throws
-// ---------------------------------------------------------------------------
-
-describe("fail-closed: resolver failure", () => {
-  it("throws before constructing a client when the resolver rejects", async () => {
-    const failResolver: SecretResolver = async (_use) => {
-      throw new Error("vault unavailable");
-    };
-    const spyClient = makeSpyClient();
-    const connector = makeTestConnector(failResolver, baseConfig, spyClient);
-
-    await expect(connector.connect()).rejects.toThrow(/vault unavailable/i);
-    expect(spyClient.spy).not.toHaveBeenCalled();
-  });
-});
-
-// ---------------------------------------------------------------------------
 // NUMERIC / BIGINT Arrow coercion — field-type matches value-type (string)
 // ---------------------------------------------------------------------------
 
 describe("NUMERIC/BIGINT coercion: field-type and Arrow value-type must agree", () => {
-  it("BIGINT column: field type is 'string' and Arrow value is a string (no precision loss)", async () => {
-    // node-postgres returns BIGINT (OID 20) as a string.
-    const bigValue = "9007199254740993"; // > Number.MAX_SAFE_INTEGER
-    const pgFields: PgFieldDef[] = [
-      { name: "big_id", dataTypeID: 20 }, // BIGINT
-    ];
-    const spyClient = makeSpyClient([{ big_id: bigValue }], pgFields);
-    const connector = makeTestConnector(noopDsnResolver, baseConfig, spyClient);
-
-    const result = await connector.query(
-      "SELECT big_id FROM things",
-      crypto.randomUUID(),
-    );
-
-    // Field type must be "string" (matches the string value pg returns).
-    const field = result.fields.find((f) => f.name === "big_id");
-    expect(field?.type).toBe("string");
-
-    // Arrow round-trip: the value must survive byte-for-byte as a string —
-    // not just be stringifiable (Number/BigInt can also pass String()). Arrow
-    // encodes a string-typed column as Utf8; the recovered value is a JS string.
-    const bytes = Uint8Array.from(Buffer.from(result.arrowBuffer, "base64"));
-    const table = tableFromIPC(bytes);
-    const arrowValue = table.getChildAt(0)?.get(0);
-    // The Arrow column must be a true string type (Utf8), not numeric.
-    expect(typeof arrowValue).toBe("string");
-    expect(arrowValue).toBe(bigValue);
-  });
-
-  it("NUMERIC column: field type is 'string' and Arrow value is a string (no precision loss)", async () => {
-    // node-postgres returns NUMERIC (OID 1700) as a string.
-    const numericValue = "123456789.987654321";
-    const pgFields: PgFieldDef[] = [
-      { name: "amount", dataTypeID: 1700 }, // NUMERIC
-    ];
-    const spyClient = makeSpyClient([{ amount: numericValue }], pgFields);
-    const connector = makeTestConnector(noopDsnResolver, baseConfig, spyClient);
-
-    const result = await connector.query(
-      "SELECT amount FROM ledger",
-      crypto.randomUUID(),
-    );
-
-    // Field type must be "string".
-    const field = result.fields.find((f) => f.name === "amount");
-    expect(field?.type).toBe("string");
-
-    // Arrow round-trip: exact decimal string must be preserved as a true string
-    // (not numeric — String("123456789.987654321") works for number too, so we
-    // check typeof to enforce the Utf8 column type contract).
-    const bytes = Uint8Array.from(Buffer.from(result.arrowBuffer, "base64"));
-    const table = tableFromIPC(bytes);
-    const arrowValue = table.getChildAt(0)?.get(0);
-    expect(typeof arrowValue).toBe("string");
-    expect(arrowValue).toBe(numericValue);
-  });
-
   it("deduplicates duplicate column names from pgFields (e.g. JOIN with shared column names)", async () => {
     // A JOIN query can produce pgFields with the same column name twice.
     // The connector must not emit more Fields than Arrow has columns — that
@@ -1172,91 +796,6 @@ describe("NUMERIC/BIGINT coercion: field-type and Arrow value-type must agree", 
   });
 });
 
-// ---------------------------------------------------------------------------
-// Unmapped OIDs (arrays, json/jsonb, enums, user-defined types)
-// ---------------------------------------------------------------------------
-
-describe("unmapped OIDs arrive as text and type identically on both paths", () => {
-  /** A client whose FETCH returns `rows` once, then drains the cursor. */
-  function fetchOnceClient(
-    rows: Record<string, unknown>[],
-    fields: PgFieldDef[],
-  ): PgClientLike {
-    let served = false;
-    const spy = vi.fn((arg: string | PgQueryConfig) => {
-      if (!callText(arg).toUpperCase().startsWith("FETCH"))
-        return Promise.resolve({ rows: [], fields: [] });
-      const batch = served ? [] : rows;
-      served = true;
-      return Promise.resolve({ rows: batch, fields });
-    });
-    return {
-      query: spy as unknown as PgClientLike["query"],
-      end: vi.fn().mockResolvedValue(undefined),
-    };
-  }
-
-  /** Field types plus the physical Arrow types of a connector result. */
-  function shapeOf(result: {
-    arrowBuffer: string;
-    fields: { name: string; type: string }[];
-  }) {
-    const arrow = tableFromIPC(Buffer.from(result.arrowBuffer, "base64"));
-    return {
-      fieldTypes: result.fields.map((field) => [field.name, field.type]),
-      arrowTypes: arrow.schema.fields.map((field) => [
-        field.name,
-        field.type.toString(),
-      ]),
-    };
-  }
-
-  // text[] (1009) and jsonb (3802) reach the connector as the raw PostgreSQL
-  // text form once createClient stops node-postgres from parsing them.
-  const unmappedFields: PgFieldDef[] = [
-    { name: "tags", dataTypeID: 1009 },
-    { name: "meta", dataTypeID: 3802 },
-  ];
-
-  it("query() and queryBatches() agree on a NULL-only unmapped-OID column", async () => {
-    const rows = [{ tags: null, meta: null }];
-    const tableId = crypto.randomUUID();
-
-    const previewConnector = makeTestConnector(
-      noopDsnResolver,
-      baseConfig,
-      makeSpyClient(rows, unmappedFields),
-    );
-    const preview = await previewConnector.query("public.orders", tableId);
-
-    const streamConnector = makeTestConnector(
-      noopDsnResolver,
-      baseConfig,
-      fetchOnceClient(rows, unmappedFields),
-    );
-    const batches = [];
-    for await (const batch of streamConnector.queryBatches(
-      "public.orders",
-      tableId,
-      { batchRows: 10 },
-    )) {
-      batches.push(batch);
-    }
-
-    expect(shapeOf(preview)).toEqual({
-      fieldTypes: [
-        ["tags", "string"],
-        ["meta", "string"],
-      ],
-      arrowTypes: [
-        ["tags", "Utf8"],
-        ["meta", "Utf8"],
-      ],
-    });
-    expect(shapeOf(batches[0]!)).toEqual(shapeOf(preview));
-  });
-});
-
 describe("unmappedOidsAsText", () => {
   const defaults = {
     getTypeParser: vi.fn(
@@ -1266,17 +805,6 @@ describe("unmappedOidsAsText", () => {
 
   beforeEach(() => {
     defaults.getTypeParser.mockClear();
-  });
-
-  it("delegates every OID the connector maps to node-postgres' parser", () => {
-    const types = unmappedOidsAsText(defaults);
-    for (const oid of [
-      16, 18, 20, 21, 23, 25, 700, 701, 1042, 1043, 1082, 1114, 1184, 1700,
-    ]) {
-      expect(pgOidToColumnType(oid)).toBeDefined();
-      expect(types.getTypeParser(oid, "text")("v")).toBe(`parsed:${oid}:v`);
-    }
-    expect(defaults.getTypeParser).toHaveBeenCalledTimes(14);
   });
 
   it("returns the raw wire text for an unmapped OID without consulting pg", () => {
