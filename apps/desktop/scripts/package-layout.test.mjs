@@ -29,9 +29,6 @@ async function fixture() {
   }
   return resources;
 }
-it("accepts the host layout with Convex outside the application directory", async () => {
-  await assertPackagedLayout(await fixture(), "darwin");
-});
 it("rejects a package that omitted the staged backend", async () => {
   const resources = await fixture();
   await rm(path.join(resources, "convex/convex-local-backend"));

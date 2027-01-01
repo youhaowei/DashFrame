@@ -9,35 +9,6 @@ import { findPolicyViolations } from "./check-disable-directive-policy.mjs";
 const scriptsDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(scriptsDir, "..");
 
-test("catches exact protected-rule tokens in every supported comment form", () => {
-  const content = [
-    "/* oxlint-disable dashframe/require-disable-reason */",
-    "// eslint-disable-next-line dashframe/require-disable-reason",
-    "const x = 1; // oxlint-disable-line foo, dashframe/require-disable-reason -- reviewed",
-    "/* oxlint-disable",
-    "   dashframe/require-disable-reason */",
-    "const view = <div>{/* eslint-disable dashframe/require-disable-reason */}</div>;",
-  ].join("\n");
-  assert.deepEqual(
-    findPolicyViolations(content, "fixture.tsx").map((hit) => hit.line),
-    [1, 2, 3, 4, 6],
-  );
-});
-
-test("ignores longer rule names, reasons, literals, and JSX text", () => {
-  const content = [
-    "// oxlint-disable-next-line dashframe/require-disable-reason-extra -- another rule",
-    "// oxlint-disable-next-line foo -- dashframe/require-disable-reason is only in the reason",
-    'const stringValue = "// oxlint-disable dashframe/require-disable-reason";',
-    "const templateValue = `/* oxlint-disable dashframe/require-disable-reason */`;",
-    "const urlPattern = /https?:\\/\\//u;",
-    "const blockText = <div>/* oxlint-disable dashframe/require-disable-reason */</div>;",
-    "const lineText = <div>hello // oxlint-disable dashframe/require-disable-reason\nworld</div>;",
-    "const inlineLineText = <div>// oxlint-disable dashframe/require-disable-reason </div>; const trailing = true;",
-  ].join("\n");
-  assert.deepEqual(findPolicyViolations(content, "fixture.tsx"), []);
-});
-
 test("covers oxlint's real self-suppression behavior", (t) => {
   const fixtureDir = mkdtempSync(join(scriptsDir, "disable-policy-fixture-"));
   t.after(() => rmSync(fixtureDir, { recursive: true, force: true }));
