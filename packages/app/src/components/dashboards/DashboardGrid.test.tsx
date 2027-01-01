@@ -4,6 +4,7 @@ import {
 } from "@/test/native-query-fixture";
 import { act, render } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { getBreakpointFromWidth } from "react-grid-layout/build/responsiveUtils";
 
 const mocks = vi.hoisted(() => ({
   gridProps: null as Record<string, unknown> | null,
@@ -59,7 +60,11 @@ vi.mock("./DashboardItem", () => ({
   },
 }));
 
-import { DashboardGrid } from "./DashboardGrid";
+import {
+  DashboardGrid,
+  REPORT_GRID_BREAKPOINTS,
+  projectReportLayouts,
+} from "./DashboardGrid";
 
 const dashboard = {
   id: "dashboard",
@@ -174,6 +179,28 @@ describe("DashboardGrid canonical layout persistence", () => {
       { x: 1, y: 0, width: 4, height: 4 },
       { x: 2, y: 0, width: 4, height: 4 },
       { x: 2, y: 0, width: 4, height: 5 },
+    ]);
+  });
+});
+
+describe("DashboardGrid responsive layout", () => {
+  beforeEach(() => {
+    mocks.gridProps = null;
+  });
+
+  it("keeps a 6+6 report in two columns in a 960px laptop report pane", () => {
+    // The grid gets these breakpoints, and the library picks from them.
+    render(<DashboardGrid dashboard={dashboard} isEditable />);
+    expect(mocks.gridProps?.breakpoints).toBe(REPORT_GRID_BREAKPOINTS);
+    expect(getBreakpointFromWidth(REPORT_GRID_BREAKPOINTS, 960)).toBe("lg");
+    expect(getBreakpointFromWidth(REPORT_GRID_BREAKPOINTS, 700)).toBe("md");
+    const { lg } = projectReportLayouts([
+      { id: "a", x: 0, y: 0, width: 6, height: 5 },
+      { id: "b", x: 6, y: 0, width: 6, height: 5 },
+    ]);
+    expect(lg.map(({ x, w }) => [x, w])).toEqual([
+      [0, 6],
+      [6, 6],
     ]);
   });
 });

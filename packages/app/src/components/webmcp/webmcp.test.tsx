@@ -301,6 +301,31 @@ describe("DashFrame WebMCP registry", () => {
     });
   });
 
+  it.each([
+    ["between", [1, 10]],
+    ["between", null],
+    ["between", 10],
+    ["between", { low: 1 }],
+    ["between", { high: 10 }],
+    ["between", { low: 1, high: undefined }],
+    ["contains", null],
+  ])(
+    "rejects malformed %s values before staging: %j",
+    async (operator, value) => {
+      const stageDraft = vi.fn(async () => ({ draftId: "draft-1" }));
+      await expect(
+        tool("propose_insight", { stageDraft }).execute({
+          name: "Filtered orders",
+          sourceType: "dataTable",
+          sourceId: TABLE.id,
+          selectedFieldIds: [],
+          filters: [{ field: "status", operator, value }],
+        }),
+      ).rejects.toThrow(operator);
+      expect(stageDraft).not.toHaveBeenCalled();
+    },
+  );
+
   it("checks draft output membership and fails closed if draft inspection fails", async () => {
     const stageDraft = vi.fn();
     const options = {
@@ -357,6 +382,59 @@ describe("DashFrame WebMCP registry", () => {
       expect(stageDraft).not.toHaveBeenCalled();
     },
   );
+
+  it("rejects non-executable filter references and sorts outside the result", async () => {
+    const stageDraft = vi.fn(async () => ({ draftId: "draft-1" }));
+    const proposeInsight = tool("propose_insight", { stageDraft });
+    const base = {
+      name: "Open orders",
+      sourceType: "dataTable",
+      sourceId: "table-1",
+      selectedFieldIds: ["field-status"],
+    };
+
+    // The display name; a query knows only the source column.
+    await expect(
+      proposeInsight.execute({
+        ...base,
+        filters: [{ field: "Status", operator: "eq", value: "open" }],
+      }),
+    ).rejects.toThrow("filters contains a field outside this source");
+    await expect(
+      proposeInsight.execute({
+        ...base,
+        sort: [{ field: "created_at", direction: "desc" }],
+      }),
+    ).rejects.toThrow("sort contains a field outside this source");
+    expect(stageDraft).not.toHaveBeenCalled();
+  });
+
+  it("accepts executable fields from an unconfigured source Insight", async () => {
+    const stageDraft = vi.fn(async () => ({ draftId: "draft-1" }));
+    const unconfigured = {
+      ...INSIGHT,
+      id: "unconfigured-insight",
+      selectedFields: [],
+      metrics: [],
+    } as Insight;
+
+    await expect(
+      tool("propose_insight", {
+        stageDraft,
+        data: { insights: [INSIGHT, unconfigured] },
+      }).execute({
+        name: "Derived orders",
+        sourceType: "insight",
+        sourceId: unconfigured.id,
+        selectedFieldIds: ["field-status"],
+        filters: [
+          { field: "field_field_status", operator: "eq", value: "open" },
+        ],
+        sort: [{ field: "field_field_status", direction: "asc" }],
+      }),
+    ).resolves.toMatchObject({ status: "draft" });
+    expect(stageDraft).toHaveBeenCalledOnce();
+  });
 
   it("applies the assistant privacy floor to returned cell values", async () => {
     queryDataFrameMock.mockResolvedValue({

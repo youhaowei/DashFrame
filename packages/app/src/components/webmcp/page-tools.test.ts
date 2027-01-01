@@ -3,6 +3,7 @@ import type {
   Dashboard,
   DataTable,
   Insight,
+  InsightFilter,
   Visualization,
 } from "@dashframe/types";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -102,6 +103,25 @@ function setup(data: Partial<PageData> = {}, busy: string | null = null) {
   return { tools, ui, amendDraft, run };
 }
 
+type Values = Map<string, InsightFilter["value"]>;
+
+/** The page's own control state, as the dashboard publishes it. */
+function openControls(initial: Values, rendersAtOnce = true) {
+  const page = { values: initial };
+  const publish = () =>
+    useWebMCPPageStore.getState().setDashboard({
+      dashboardId: "dash-b",
+      transientControlValues: Object.fromEntries(page.values),
+      controlTypes: { region: "text", year: "number" },
+      setTransientControlValues: (next) => {
+        page.values = typeof next === "function" ? next(page.values) : next;
+        if (rendersAtOnce) publish();
+      },
+    });
+  publish();
+  return page;
+}
+
 afterEach(() => {
   const store = useWebMCPPageStore.getState();
   store.setDashboard(null);
@@ -127,5 +147,49 @@ describe("in-page WebMCP tools", () => {
     box.value = "Half a note";
     expect(pageBusy(document)).toContain("unsaved text");
     box.remove();
+  });
+
+  it("turns controls in view, and Undo keeps what the person set since", async () => {
+    const page = openControls(new Map([["region", "US"]]));
+    const { run, ui } = setup();
+    await run("set_dashboard_controls", {
+      dashboardId: "dash-b",
+      values: [{ controlId: "region", value: null }],
+    });
+    // The control bar's "Include all" is the empty string.
+    expect(page.values).toEqual(new Map([["region", ""]]));
+
+    page.values = new Map([...page.values, ["year", 2026]]);
+    ui.announceControls.mock.calls[0]![1]();
+    expect(page.values).toEqual(
+      new Map<string, InsightFilter["value"]>([
+        ["region", "US"],
+        ["year", 2026],
+      ]),
+    );
+
+    await run("set_dashboard_controls", {
+      dashboardId: "dash-b",
+      values: [{ controlId: "region" }],
+    });
+    expect(page.values.has("region")).toBe(false);
+  });
+
+  it("keeps an earlier change the page has not rendered yet", async () => {
+    const page = openControls(new Map(), false);
+    const { run } = setup();
+    for (const change of [
+      { controlId: "region", value: "US" },
+      { controlId: "year", value: 2026 },
+    ])
+      await run("set_dashboard_controls", {
+        dashboardId: "dash-b",
+        values: [change],
+      });
+    const both = { region: "US", year: 2026 };
+    expect(Object.fromEntries(page.values)).toEqual(both);
+    expect(
+      useWebMCPPageStore.getState().dashboard?.transientControlValues,
+    ).toEqual(both);
   });
 });

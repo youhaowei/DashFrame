@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { formatRelativeTime } from "./format-relative-time";
+import {
+  formatRelativeTime,
+  formatRelativeTimeWithVerb,
+} from "./format-relative-time";
 
 describe("formatRelativeTime", () => {
   const now = 1_800_000_000_000;
@@ -11,5 +14,14 @@ describe("formatRelativeTime", () => {
 
   it("does not call a timestamp two hours ahead fresh", () => {
     expect(formatRelativeTime(now, now + 2 * 3_600_000)).toBe("—");
+  });
+
+  it("keeps an unknown time bare instead of prefixing a verb", () => {
+    expect(formatRelativeTimeWithVerb("updated", now, now - 60_000)).toBe(
+      "updated 1m ago",
+    );
+    expect(
+      formatRelativeTimeWithVerb("refreshed", now, now + 2 * 3_600_000),
+    ).toBe("—");
   });
 });

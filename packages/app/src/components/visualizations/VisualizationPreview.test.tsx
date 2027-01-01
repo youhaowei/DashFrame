@@ -127,6 +127,34 @@ function setDataReady() {
   mockUseDataTables.mockReturnValue({ data: [dataTable] });
 }
 
+it("renders from a supplied materialization without starting preview hooks", () => {
+  mockUseInsight.mockClear();
+  mockUseDataTables.mockClear();
+  mockUseInsightView.mockClear();
+  mockUseInsightPagination.mockClear();
+  mockResolveEncoding.mockReturnValueOnce({ x: "field_f1" });
+
+  render(
+    <VisualizationPreview
+      visualization={visualization}
+      materialization={{
+        insight,
+        dataTable,
+        dataFrameId: "frame-shared",
+        isReady: true,
+        error: null,
+        resolvedFields: [],
+      }}
+    />,
+  );
+
+  expect(mockUseInsight).not.toHaveBeenCalled();
+  expect(mockUseDataTables).not.toHaveBeenCalled();
+  expect(mockUseInsightView).not.toHaveBeenCalled();
+  expect(mockUseInsightPagination).not.toHaveBeenCalled();
+  expect(screen.getByTestId("chart")).toBeTruthy();
+});
+
 it("requests and renders a presentation frame for a supplied metric materialization", () => {
   const fieldId = "10000000-0000-4000-8000-000000000001";
   const metricId = "20000000-0000-4000-8000-000000000001";
@@ -556,6 +584,41 @@ describe("VisualizationPreview — missing Insight", () => {
 
     expect(screen.getByText("Failed to load")).toBeTruthy();
     expect(container.querySelector("svg")).toBeNull();
+  });
+});
+
+describe("VisualizationPreview — render failure", () => {
+  function renderThrowingChart(fallback?: React.ReactNode) {
+    setDataReady();
+    mockResolveEncoding.mockReturnValue({ x: "field_f1" });
+    mockUseInsightView.mockReturnValue({
+      viewName: "frame-ready",
+      isReady: true,
+      error: null,
+    });
+    // Every render throws: React retries a failed render once.
+    mockChart.mockImplementation(() => {
+      throw new Error("invalid saved encoding");
+    });
+    // The boundary logs what it catches; keep the test output quiet.
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    render(
+      <VisualizationPreview
+        visualization={visualization}
+        fallback={fallback}
+      />,
+    );
+    consoleError.mockRestore();
+    mockChart.mockReset();
+  }
+
+  it("shows the caller's fallback when the chart throws", () => {
+    renderThrowingChart(<span data-testid="custom-fallback">custom</span>);
+
+    expect(screen.getByTestId("custom-fallback")).toBeTruthy();
+    expect(screen.queryByText("Can't display this chart")).toBeNull();
   });
 });
 

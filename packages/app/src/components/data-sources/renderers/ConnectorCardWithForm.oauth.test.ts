@@ -76,6 +76,27 @@ describe("ConnectorCardWithForm OAuth setup", () => {
     openUrl.mockResolvedValue(true);
   });
 
+  it("does not start connector work when the ownership claim is denied", async () => {
+    const onActivityChange = vi.fn((active: boolean) => !active);
+    render(
+      createElement(ConnectorCardWithForm, {
+        connector: oauthConnector,
+        onFileSelect: vi.fn(),
+        onConnect: vi.fn(),
+        onOAuthConnect: vi.fn(),
+        onActivityChange,
+      }),
+    );
+
+    await act(async () => {
+      await cardState.onConnect?.();
+    });
+
+    expect(onActivityChange).toHaveBeenCalledOnce();
+    expect(execute).not.toHaveBeenCalled();
+    expect(mutate).not.toHaveBeenCalled();
+  });
+
   function renderOAuthCard(unavailableReason?: string) {
     const onActivityChange = vi.fn(() => true);
     render(
@@ -140,6 +161,12 @@ describe("ConnectorCardWithForm OAuth setup", () => {
         ),
       ),
     ).toBe("Google Analytics OAuth is not configured");
+  });
+
+  it("keeps generic copy for network failures", async () => {
+    expect(
+      await setupErrorMessage(new TypeError("Failed to fetch")),
+    ).toBeUndefined();
   });
 
   it("opens the authorization URL only after the server issues it", async () => {

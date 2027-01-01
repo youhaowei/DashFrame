@@ -1,6 +1,15 @@
 import { nativeQueryMocks } from "@/test/native-query-fixture";
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vite-plus/test";
+/**
+ * The shelf in the nav footer.
+ *
+ * - Pinned items sit above recent ones; pin and × change the stored shelf.
+ * - With a page target registered, items it does not take fold into one
+ *   "Not for this page" row that expands.
+ */
+import { useShellStore } from "@/lib/stores/shell-store";
+import { act, render, renderHook, screen } from "@testing-library/react";
+import { useCallback } from "react";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const { server } = vi.hoisted(() => ({
   server: {
@@ -19,10 +28,136 @@ vi.mock("convex/react", async (importOriginal) => ({
   })),
 }));
 
+import { useHeldOpen } from "./CollapsedShelf";
+import {
+  AppDragProvider,
+  useDropTarget,
+  type DropVerdict,
+} from "./drag-context";
+import { ShelfPanel } from "./NavShelf";
 import { ShelfScope, useShelf } from "./shelf-scope";
 import { putOnShelf, shelfStorageKey } from "./shelf-store";
 
 const P1 = shelfStorageKey("p1");
+
+function MetricsOnlyTarget() {
+  const accepts = useCallback(
+    (item: { kind: string }): DropVerdict =>
+      item.kind === "metric"
+        ? { ok: true, label: "Use metric" }
+        : { ok: false, reason: "Metrics only" },
+    [],
+  );
+  const onDrop = useCallback(() => {}, []);
+  const { setNodeRef } = useDropTarget({
+    id: "example",
+    role: "page",
+    accepts,
+    onDrop,
+  });
+  return <div ref={setNodeRef} />;
+}
+
+function seed() {
+  server.tables = [
+    {
+      id: "t1",
+      metrics: [{ id: "m1", name: "Sum of Sales" }],
+    },
+  ];
+  server.visualizations = [{ id: "v1", name: "Sales by Product" }];
+  putOnShelf(P1, {
+    kind: "chart",
+    id: "v1",
+    scope: "i1",
+    label: "Sales by Product",
+  });
+  putOnShelf(P1, {
+    kind: "metric",
+    id: "m1",
+    scope: "t1",
+    label: "Sum of Sales",
+  });
+}
+
+describe("ShelfPanel", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    server.tables = [];
+    server.visualizations = [];
+    useShellStore.setState({ shelfOpen: true });
+  });
+
+  it("offers a chip for dragging only while a page target can take it", async () => {
+    seed();
+    function renderCarrying(extra?: React.ReactNode) {
+      return render(
+        <AppDragProvider
+          overlay={(drag) => <p data-testid="carried">{drag.item.label}</p>}
+        >
+          <ShelfScope storageKey={P1}>
+            {extra}
+            <ShelfPanel targetId="shelf-nav" />
+          </ShelfScope>
+        </AppDragProvider>,
+      );
+    }
+    // jsdom has no PointerEvent: a MouseEvent carries the coordinates the
+    // pointer sensor reads, and `isPrimary` is added by hand.
+    function pointer(target: EventTarget, type: string, at: number) {
+      const event = new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        clientX: at,
+        clientY: at,
+      });
+      Object.defineProperty(event, "isPrimary", { value: true });
+      act(() => {
+        target.dispatchEvent(event);
+      });
+    }
+    function carry(label: string) {
+      const chip = document.querySelector(`[data-shelf-item="${label}"]`)!;
+      pointer(chip, "pointerdown", 0);
+      pointer(document, "pointermove", 40);
+      return chip;
+    }
+
+    // Only the shelf is a target, and it refuses its own items.
+    const { unmount } = renderCarrying();
+    const idle = carry("Sum of Sales");
+    expect(idle.className).not.toContain("cursor-grab");
+    expect(screen.queryByTestId("carried")).toBeNull();
+    pointer(document, "pointerup", 40);
+    unmount();
+
+    renderCarrying(<MetricsOnlyTarget />);
+    const live = carry("Sum of Sales");
+    expect(live.className).toContain("cursor-grab");
+    expect(screen.getByTestId("carried").textContent).toBe("Sum of Sales");
+    pointer(document, "pointerup", 40);
+    // The sensor swallows the next click for 50ms after a drag; let that
+    // lapse so it cannot eat a click in the next test.
+    await new Promise((resolve) => {
+      setTimeout(resolve, 60);
+    });
+  });
+});
+
+describe("useHeldOpen", () => {
+  it("keeps a close asked for during a drag and applies it when the drag ends", () => {
+    const { result, rerender } = renderHook(({ held }) => useHeldOpen(held), {
+      initialProps: { held: false },
+    });
+    act(() => result.current.onOpenChange(true)); // opened by hover
+    rerender({ held: true }); // a chip is carried out of the flyout
+    act(() => result.current.onOpenChange(false)); // the pointer left
+    expect(result.current.open).toBe(true);
+    rerender({ held: false }); // the chip landed
+    expect(result.current.open).toBe(false);
+  });
+});
 
 describe("ShelfScope", () => {
   function Count() {

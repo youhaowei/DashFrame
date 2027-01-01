@@ -5,9 +5,11 @@
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
+  SHELF_RECENT_LIMIT,
   parseShelf,
   putOnShelf,
   readShelf,
+  setShelfItemPinned,
   shelfStorageKey,
   type ShelfItemRef,
 } from "./shelf-store";
@@ -22,6 +24,17 @@ const labels = () => readShelf(P1).map((item) => item.label);
 describe("shelf store", () => {
   beforeEach(() => {
     window.localStorage.clear();
+  });
+
+  it("makes an unpinned item the newest recent one, so the limit keeps it", () => {
+    putOnShelf(P1, metric(0));
+    setShelfItemPinned(P1, "metric:m0", true);
+    for (let n = 1; n <= SHELF_RECENT_LIMIT; n++) putOnShelf(P1, metric(n));
+
+    setShelfItemPinned(P1, "metric:m0", false);
+    expect(readShelf(P1)[0]).toMatchObject({ id: "m0", pinned: false });
+    expect(labels()).toContain("Metric 0");
+    expect(readShelf(P1)).toHaveLength(SHELF_RECENT_LIMIT);
   });
 
   it("keeps each project's and account's shelf apart, and refuses with no key", () => {

@@ -1,3 +1,4 @@
+import { reportMeasureFormats } from "@dashframe/engine";
 import { describe, expect, it } from "vite-plus/test";
 import type { Field, Insight, VisualizationEncoding } from "@dashframe/types";
 import {
@@ -121,6 +122,33 @@ describe("report runtime presentation", () => {
 
     expect(result.y).toBeUndefined();
     expect(result.size).toBe("metric:rate");
+  });
+});
+
+it("preserves the selected measure's percent format when a viewer switches from orders to conversion", () => {
+  const formatted: Insight = {
+    ...insight,
+    metrics: insight.metrics.map((metric) =>
+      metric.id === "rate"
+        ? { ...metric, format: { style: "percent", decimals: 1 } }
+        : metric,
+    ),
+  };
+  const runtime = { measures: ["rate"] };
+  const presentation = reportPresentation(formatted, runtime);
+  const encoding = reportEncoding(
+    { y: "metric:orders" },
+    formatted,
+    runtime,
+    fields,
+  );
+  expect(encoding.y).toBe("metric:rate");
+  expect(reportMeasureFormats(presentation).metric_rate).toEqual({
+    style: "percent",
+    decimals: 1,
+  });
+  expect(reportMeasureFormats(presentation).metric_orders).toEqual({
+    style: "number",
   });
 });
 

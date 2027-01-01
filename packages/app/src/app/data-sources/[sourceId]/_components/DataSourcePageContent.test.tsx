@@ -408,6 +408,10 @@ function Page({
   );
 }
 
+const nameInput = () =>
+  screen.getByRole("textbox", { name: "Source name" }) as HTMLInputElement;
+const inspector = () => screen.queryByRole("textbox", { name: "Display name" });
+
 beforeEach(() => {
   vi.clearAllMocks();
   mockUseProfile.mockReturnValue({});
@@ -442,6 +446,21 @@ describe("DataSourcePageContent — loading contract", () => {
     screen.getByRole("heading", { name: "Couldn't load tables" });
     screen.getByRole("alert");
     expect(screen.queryByText("No tables yet")).toBeNull();
+  });
+});
+
+describe("DataSourcePageContent — source configuration pane", () => {
+  it("saves nothing when a source rename is cancelled with Escape", async () => {
+    givenSource(FILE_SOURCE, [ORDERS]);
+    render(<Page />);
+
+    // Focused, so the handler's own blur() fires onBlur synchronously.
+    act(() => nameInput().focus());
+    fireEvent.change(nameInput(), { target: { value: "My uploads" } });
+    await act(async () => fireEvent.keyDown(nameInput(), { key: "Escape" }));
+
+    expect(mockCommitBatch).not.toHaveBeenCalled();
+    expect(nameInput().value).toBe("Local Files");
   });
 });
 
@@ -665,6 +684,30 @@ describe("DataSourcePageContent — preview and column inspector", () => {
         },
       ],
     });
+  });
+
+  it("saves nothing when a column rename is cancelled with Escape", async () => {
+    render(<Page />);
+    fireEvent.click(screen.getByRole("button", { name: "Amount" }));
+
+    act(() => inspector()!.focus());
+    fireEvent.change(inspector()!, { target: { value: "Order total" } });
+    await act(async () => fireEvent.keyDown(inspector()!, { key: "Escape" }));
+
+    expect(mockCommitBatch).not.toHaveBeenCalled();
+    expect((inspector() as HTMLInputElement).value).toBe("Amount");
+  });
+
+  it("puts the saved column name back when a rename fails", async () => {
+    mockCommitBatch.mockRejectedValue(new Error("write failed"));
+    render(<Page />);
+    fireEvent.click(screen.getByRole("button", { name: "Amount" }));
+
+    fireEvent.change(inspector()!, { target: { value: "Order total" } });
+    await act(async () => fireEvent.blur(inspector()!));
+
+    expect(mockToastError).toHaveBeenCalledWith("Failed to rename column");
+    expect((inspector() as HTMLInputElement).value).toBe("Amount");
   });
 });
 

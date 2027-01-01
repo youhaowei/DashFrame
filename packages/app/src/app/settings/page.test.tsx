@@ -173,6 +173,22 @@ beforeEach(() => {
 });
 
 describe("SettingsPage", () => {
+  it("says the host could not be asked instead of hiding credentials", () => {
+    mockHost.capabilitiesFail = true;
+    render(<SettingsPage />);
+    const credentials = section("Credentials");
+    expect(
+      within(credentials)
+        .getAllByRole("alert")
+        .map((alert) => alert.textContent),
+    ).toContain("Couldn't check whether this host can store credentials.");
+    expect(credentials.textContent).not.toContain("workspace owner");
+    fireEvent.click(
+      within(credentials).getByRole("button", { name: "Try again" }),
+    );
+    expect(mockRefetch).toHaveBeenCalledOnce();
+  });
+
   it("lists active access credentials and revokes one", async () => {
     mockHost.credentials = [
       {
@@ -216,5 +232,35 @@ describe("SettingsPage", () => {
     );
     await waitFor(() => expect(mockClearAllData).toHaveBeenCalledOnce());
     expect(mockReloadRoot).toHaveBeenCalledOnce();
+  });
+
+  it("reports a failed clear in plain words, keeping the host's error out of the page", async () => {
+    mockClearAllData.mockRejectedValue(
+      new Error("SQLITE_BUSY: database is locked"),
+    );
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    render(<SettingsPage />);
+    fireEvent.click(
+      within(section("Project")).getByRole("button", {
+        name: "Clear all data…",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Clear all data" }),
+    );
+    await waitFor(() =>
+      expect(mockShowError).toHaveBeenCalledWith("Failed to clear data", {
+        description: "Try again. If it keeps failing, check the host logs.",
+      }),
+    );
+    expect(JSON.stringify(mockShowError.mock.calls)).not.toContain(
+      "SQLITE_BUSY",
+    );
+    expect(consoleError).toHaveBeenCalled();
+    expect(mockReloadRoot).not.toHaveBeenCalled();
+    consoleError.mockRestore();
   });
 });

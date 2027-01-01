@@ -24,6 +24,14 @@ function draft(overrides: Partial<FilterDraft>): FilterDraft {
 }
 
 describe("isFilterDraftValid", () => {
+  describe("scalar operators", () => {
+    it("rejects a non-finite number on a numeric field", () => {
+      expect(
+        isFilterDraftValid(draft({ inputType: "number", scalarValue: "abc" })),
+      ).toBe(false);
+    });
+  });
+
   describe("between operator", () => {
     it("rejects when either bound is empty", () => {
       expect(

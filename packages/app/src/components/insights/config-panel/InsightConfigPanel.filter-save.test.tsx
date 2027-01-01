@@ -340,4 +340,31 @@ describe("InsightConfigPanel filter saves", () => {
       },
     });
   });
+
+  it("replaces an edited viewer control without moving it", async () => {
+    renderPanel({
+      ...insight,
+      runtimeControls: {
+        filters: [
+          { filterId: "region", key: "region", label: "Region" },
+          { filterId: "period", key: "period", label: "Period" },
+        ],
+      },
+    });
+
+    click("Edit first viewer filter");
+    await waitFor(() => expect(commitBatch).toHaveBeenCalledOnce());
+    expect(commandsOfCall(0)).toContainEqual({
+      path: "setInsightRuntimeControls",
+      args: {
+        id: insight.id,
+        runtimeControls: {
+          filters: [
+            { filterId: "region", key: "region", label: "Sales region" },
+            { filterId: "period", key: "period", label: "Period" },
+          ],
+        },
+      },
+    });
+  });
 });

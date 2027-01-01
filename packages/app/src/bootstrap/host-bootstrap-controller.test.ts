@@ -90,6 +90,28 @@ function harness(
 }
 
 describe("browser bootstrap controller", () => {
+  it.each(["signed-out", "pending-admission", "unavailable"] as const)(
+    "does not construct a runtime for %s",
+    async (status) => {
+      const test = harness(async () => ({ status }));
+
+      await vi.waitFor(() => expect(test.views).toHaveLength(2));
+
+      expect(test.createRuntime).not.toHaveBeenCalled();
+      expect(test.views[1]?.status).toBe(status);
+      if (status === "signed-out") {
+        if (test.views[1]?.status !== status) throw new Error("wrong view");
+        test.views[1].onSignIn();
+        expect(test.signIn).toHaveBeenCalledOnce();
+      }
+      if (status === "pending-admission") {
+        if (test.views[1]?.status !== status) throw new Error("wrong view");
+        test.views[1].onSignOut();
+        expect(test.signOut).toHaveBeenCalledOnce();
+      }
+    },
+  );
+
   it("aborts a superseded lookup and discards its late admitted result", async () => {
     const first = deferred<HostAccessResult<Config>>();
     const second = deferred<HostAccessResult<Config>>();

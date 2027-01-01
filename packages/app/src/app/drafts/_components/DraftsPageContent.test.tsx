@@ -390,6 +390,34 @@ describe("DraftsPageContent — centre and lifecycle", () => {
     );
   });
 
+  it("shows the empty state after discarding the only draft the list still shows", async () => {
+    const user = userEvent.setup();
+    givenDrafts([NEWER]);
+    mockClientQuery.mockResolvedValue([NEWER]);
+    render(<Page />);
+
+    await user.click(
+      screen.getByRole("button", { name: "More draft actions" }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", { name: /Discard draft/ }),
+    );
+    mockNavigate.mockClear();
+    await act(async () => {
+      await user.click(screen.getByRole("button", { name: "Discard draft" }));
+    });
+
+    await screen.findByRole("heading", {
+      name: "No changes waiting for review",
+    });
+    expect(mockNavigate).toHaveBeenCalledWith({ to: "/drafts", replace: true });
+    expect(
+      mockNavigate.mock.calls.some(
+        ([to]) => to.params?.draftId === NEWER.draftId,
+      ),
+    ).toBe(false);
+  });
+
   it("discards the open draft only after confirmation", async () => {
     const user = userEvent.setup();
     givenDrafts([NEWER]);

@@ -1,8 +1,10 @@
 import type { CombinedField } from "@/lib/insights/compute-combined-fields";
 import type { DataTable, InsightMetric } from "@dashframe/types";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { FieldsSection } from "./FieldsSection";
+import { FiltersSection } from "./FiltersSection";
 import { MetricsSection } from "./MetricsSection";
 
 const table = {
@@ -35,6 +37,8 @@ const metric = {
   aggregation: "sum",
 } as InsightMetric;
 
+const rejectedSave = () => Promise.reject(new Error("write failed"));
+
 function metrics(
   onAdd = vi.fn(),
   onEdit = vi.fn(),
@@ -63,6 +67,51 @@ describe("insight config popover saves", () => {
         disconnect() {}
       },
     );
+  });
+
+  it("keeps the filter popover open and reports a rejected save", async () => {
+    render(
+      <FiltersSection
+        filters={[]}
+        combinedFields={[field]}
+        onReorder={vi.fn()}
+        onRemove={vi.fn()}
+        onSave={rejectedSave}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add filter" }));
+    fireEvent.change(screen.getByLabelText("Value"), {
+      target: { value: "100" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(
+      await screen.findByText("Failed to save filter: write failed"),
+    ).toBeTruthy();
+    expect(screen.getByLabelText("Value")).toBeTruthy();
+  });
+
+  it("renames from the stored field name instead of its disambiguated label", () => {
+    render(
+      <FieldsSection
+        selectedFields={[{ ...field, displayName: "Orders · Amount" }]}
+        availableFields={[]}
+        tables={[table]}
+        baseTableId={table.id}
+        onReorder={vi.fn()}
+        onRemove={vi.fn()}
+        onSave={vi.fn()}
+        onAdd={vi.fn()}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit Orders · Amount" }),
+    );
+    expect(
+      (screen.getByLabelText("Display name") as HTMLInputElement).value,
+    ).toBe("Amount");
+    expect(
+      screen.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
+    ).toBe(true);
   });
 
   it("starts one field save when Enter is pressed again mid-save", async () => {
@@ -98,6 +147,43 @@ describe("insight config popover saves", () => {
     expect(onSave).toHaveBeenCalledOnce();
   });
 
+  it("clears a nonnumeric column when switching to a numeric aggregation", async () => {
+    const user = userEvent.setup({ delay: null });
+    const mixedTable = {
+      ...table,
+      fields: [
+        ...table.fields!,
+        { id: "field-2", name: "Region", columnName: "region", type: "text" },
+      ],
+    } as DataTable;
+    const regionMetric = {
+      ...metric,
+      id: "metric-region",
+      name: "First region",
+      columnName: "region",
+      aggregation: "min",
+    } as InsightMetric;
+    render(
+      <MetricsSection
+        metrics={[regionMetric]}
+        dataTable={mixedTable}
+        onReorder={vi.fn()}
+        onRemove={vi.fn()}
+        onAdd={vi.fn()}
+        onEdit={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Edit First region" }));
+    await user.click(screen.getByLabelText("Aggregation"));
+    await user.click(await screen.findByRole("option", { name: "Sum" }));
+
+    expect(screen.getByLabelText("Column").textContent).toContain("Column");
+    expect(
+      screen.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
+    ).toBe(true);
+  }, 10_000);
+
   it("repairs a stored count metric that still carries a column", async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
     const stored = {
@@ -118,5 +204,42 @@ describe("insight config popover saves", () => {
       aggregation: "count",
       columnName: undefined,
     });
+  });
+
+  it("keeps an existing metric name when its formula changes", async () => {
+    const user = userEvent.setup({ delay: null });
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(metrics(vi.fn(), onSave, [metric]));
+    await user.click(screen.getByRole("button", { name: "Edit Total amount" }));
+    await user.click(screen.getByLabelText("Aggregation"));
+    await user.click(await screen.findByRole("option", { name: "Average" }));
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(
+      "Total amount",
+    );
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0]).toMatchObject({
+      name: "Total amount",
+      aggregation: "avg",
+    });
+  }, 10_000);
+
+  it("refreshes an existing metric editor from saved props when reopened", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const view = render(metrics(vi.fn(), onSave, [metric]));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Total amount" }));
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Revenue" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    view.rerender(metrics(vi.fn(), onSave, [{ ...metric, name: "Revenue" }]));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Revenue" }));
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(
+      "Revenue",
+    );
+    expect(
+      screen.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
+    ).toBe(true);
   });
 });
