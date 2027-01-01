@@ -125,6 +125,41 @@ it("lists only visible drafts when foreign owners exceed the workspace cap", asy
     expect.objectContaining({ draftId: ownDraftId }),
   ]);
 }, 15_000);
+it("rejects a discard confirmed before new steps arrived and keeps them", async () => {
+  const { tableId } = await seed();
+  const { draftId } = await service().mutation(api.app.draftBatch, {
+    commands: [rename(tableId, "First")],
+  });
+  const seen = await user().query(api.app.draftPublishReview, { draftId });
+  await service().mutation(api.app.draftBatch, {
+    draftId,
+    commands: [rename(tableId, "Second")],
+  });
+  await expect(
+    user().mutation(api.app.discardDraft, {
+      draftId,
+      expectedCommandCount: seen.commandCount,
+    }),
+  ).rejects.toThrow("changed since review");
+  await expect(
+    user().mutation(api.app.discardDraft, {
+      draftId,
+      expectedLogSignature: seen.logSignature,
+    }),
+  ).rejects.toThrow("changed since review");
+  expect(
+    (await user().query(api.app.draftPublishReview, { draftId })).commandCount,
+  ).toBe(2);
+  const current = await user().query(api.app.draftPublishReview, { draftId });
+  await user().mutation(api.app.discardDraft, {
+    draftId,
+    expectedCommandCount: current.commandCount,
+    expectedLogSignature: current.logSignature,
+  });
+  await expect(
+    user().query(api.app.draftPublishReview, { draftId }),
+  ).rejects.toThrow("Draft unavailable");
+});
 it("rejects a discard of a draft whose step was replaced by another", async () => {
   const { tableId } = await seed();
   const { draftId } = await service().mutation(api.app.draftBatch, {
@@ -720,6 +755,40 @@ it("still sees a live edit to a value the draft matched when a conflict was reso
   ]);
 });
 
+it("offers to drop a step whose field the live version removed after a rebase", async () => {
+  const { sourceId, tableId } = await seed();
+  const field = {
+    id: uuid(),
+    name: "region",
+    tableId,
+    type: "string" as const,
+  };
+  const kept = { id: uuid(), name: "kept", tableId, type: "string" as const };
+  const update = cmd("UpdateField", {
+    nodeId: tableId,
+    fieldId: field.id,
+    updates: { name: "Region" },
+  });
+  await commit(
+    cmd("AddField", { nodeId: tableId, field }),
+    cmd("AddField", { nodeId: tableId, field: kept }),
+  );
+  const draftId = await propose(update, rename(sourceId, "Draft"));
+  await commit(update, rename(sourceId, "Live"));
+  await resolve(draftId, "draft");
+  await commit(cmd("RemoveField", { nodeId: tableId, fieldId: field.id }));
+  expect(await conflictsOf(draftId)).toMatchObject([
+    {
+      reason: "edited",
+      commandIndexes: [0],
+      canKeepDraft: false,
+      places: [{ property: "field", item: { id: field.id } }],
+    },
+  ]);
+  await resolve(draftId, "live");
+  await user().mutation(api.app.publishDraft, await publication(draftId));
+});
+
 it("offers only the live version of an artifact deleted since the draft", async () => {
   const { tableId, sourceId } = await seed();
   const draftId = await propose(
@@ -843,6 +912,78 @@ it("keeps the live version when a GA4 draft edited another part of the question"
   const saved = await user().query(api.app.getInsight, { id });
   expect(saved?.name).toBe("Renamed");
   expect(saved?.metrics[0]?.name).toBe("Active users");
+});
+
+it("offers draft steps that only run as one batch", async () => {
+  const { tableId } = await seed(),
+    id = uuid(),
+    base = uuid(),
+    ratio = uuid();
+  const metrics = (name: string) => {
+    const rows = { sourceTable: tableId, aggregation: "count" as const };
+    return [
+      { ...rows, id: base, name },
+      {
+        ...rows,
+        id: ratio,
+        name: "Ratio",
+        expression: { kind: "measure" as const, measureId: base },
+      },
+    ];
+  };
+  await commit(
+    cmd("CreateInsight", {
+      id,
+      name: "Insight",
+      source: { sourceType: "dataTable", sourceId: tableId },
+      metrics: metrics("Rows"),
+    }),
+  );
+  // The first removal is only valid because the second follows it.
+  const draftId = await propose(
+    cmd("RemoveMetric", { nodeId: id, metricId: base }),
+    cmd("RemoveMetric", { nodeId: id, metricId: ratio }),
+  );
+  await commit(cmd("SetInsightMetrics", { id, metrics: metrics("Live") }));
+  expect(await conflictsOf(draftId)).toEqual([
+    expect.objectContaining({ commandIndexes: [0, 1], canKeepDraft: true }),
+  ]);
+});
+
+it("separates an insight's filters from its other settings", async () => {
+  const { tableId } = await seed(),
+    id = uuid();
+  const filter = (value: string) =>
+    cmd("SetInsightFilter", {
+      id,
+      filters: [
+        { field: "region", operator: "eq", value: { kind: "value", v: value } },
+      ],
+    });
+  await commit(
+    cmd("CreateInsight", {
+      id,
+      name: "Insight",
+      source: { sourceType: "dataTable", sourceId: tableId },
+    }),
+  );
+  const filters = await propose(filter("EMEA"));
+  const metrics = await propose(
+    cmd("AddMetric", {
+      nodeId: id,
+      metric: {
+        id: uuid(),
+        name: "Rows",
+        sourceTable: tableId,
+        aggregation: "count",
+      },
+    }),
+  );
+  await commit(filter("APAC"));
+  expect(await conflictsOf(metrics)).toEqual([]);
+  expect((await conflictsOf(filters))[0]?.places).toEqual([
+    expect.objectContaining({ kind: "insight", property: "filters" }),
+  ]);
 });
 
 it("lets a draft's author fix it in place after a person sends it back", async () => {

@@ -21,6 +21,17 @@ beforeEach(() => {
   });
 });
 
+it("attributes an atomic metric replacement preview to its insight", async () => {
+  const { insightId } = await seedChain();
+  const diff = await user.query(api.app.previewDiff, {
+    commands: [cmd("SetInsightMetrics", { id: insightId, metrics: [] })],
+  });
+  expect(diff.error).toBeUndefined();
+  expect(diff.directNodes).toEqual([
+    expect.objectContaining({ nodeId: insightId, kind: "insight" }),
+  ]);
+});
+
 async function seedVisualization() {
   return (await seedChain()).visualizationId;
 }
@@ -239,3 +250,99 @@ it("keeps a report orphaned or stale when its chart is not deleted", async () =>
   const report = await user.query(api.app.getDashboard, { id: reportId });
   expect(report?.items).toHaveLength(1);
 });
+
+it("reports a data frame linked through a deleted parent artifact", async () => {
+  const sourceId = uuid();
+  const frameId = uuid();
+  await user.mutation(api.app.commitBatch, {
+    commands: [
+      cmd("CreateDataSource", {
+        id: sourceId,
+        type: "csv",
+        name: "Source",
+      }),
+    ],
+  });
+  await t.run((ctx) =>
+    ctx.db.insert("dataFrames", {
+      workspaceId: "workspace",
+      id: frameId,
+      revision: 1,
+      name: "Derived frame",
+      createdAt: Date.now(),
+      parentArtifactId: sourceId,
+      storage: { type: "file", key: frameId },
+      fieldIds: [],
+    }),
+  );
+
+  const diff = await user.query(api.app.previewDiff, {
+    commands: [cmd("DeleteNode", { id: sourceId })],
+  });
+
+  expect(diff.affectedDownstream).toContainEqual({
+    nodeId: frameId,
+    kind: "dataFrame",
+    name: "Derived frame",
+    edge: "parentArtifact",
+    via: { kind: "dataSource", id: sourceId },
+    flag: "orphaned",
+  });
+});
+
+it.each(["source", "table"])(
+  "previews all frames removed by a %s deletion",
+  async (kind) => {
+    const { sourceId, tableId } = await seedChain();
+    const sourceFrame = uuid(),
+      definitionFrame = uuid(),
+      linkedFrame = uuid();
+    const targetFrames =
+      kind === "source"
+        ? [sourceFrame, definitionFrame, linkedFrame]
+        : [definitionFrame, linkedFrame];
+    await t.run(async (ctx) => {
+      for (const [id, owner] of [
+        [sourceFrame, { sourceId }],
+        [definitionFrame, { definitionId: tableId }],
+        [linkedFrame, {}],
+      ] as const) {
+        await ctx.db.insert("dataFrames", {
+          workspaceId: "workspace",
+          id,
+          revision: 1,
+          name: id,
+          createdAt: Date.now(),
+          storage: { type: "file", key: id },
+          fieldIds: [],
+          ...owner,
+        });
+      }
+      const table = await ctx.db
+        .query("dataTables")
+        .filter((q) => q.eq(q.field("id"), tableId))
+        .unique();
+      await ctx.db.patch(table!._id, { dataFrameId: linkedFrame });
+    });
+    const commands = [
+      cmd("DeleteNode", { id: kind === "source" ? sourceId : tableId }),
+    ];
+    const diff = await user.query(api.app.previewDiff, { commands });
+    const previewFrames = diff.affectedDownstream.filter(
+      (node) => node.kind === "dataFrame",
+    );
+    expect(previewFrames.map((node) => node.nodeId).sort()).toEqual(
+      [...targetFrames].sort(),
+    );
+    expect(previewFrames.every((node) => node.flag === "orphaned")).toBe(true);
+    await user.mutation(api.app.commitBatch, { commands });
+    const remaining = await t.run((ctx) =>
+      ctx.db.query("dataFrames").collect(),
+    );
+    expect(
+      [sourceFrame, definitionFrame, linkedFrame]
+        .filter((id) => !remaining.some((row) => row.id === id))
+        .sort(),
+    ).toEqual([...targetFrames].sort());
+  },
+);

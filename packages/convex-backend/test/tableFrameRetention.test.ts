@@ -593,6 +593,26 @@ it("shares one frame budget across every delete in a batch and reclaims the rest
   expect(await claim(linked!)).toBe("claimable");
 }, 60_000);
 
+it("deletes an unfinished chart with more results than one budget and reclaims the rest", async () => {
+  vi.useFakeTimers();
+  const { tableId } = await seed();
+  const reportId = crypto.randomUUID();
+  await user().mutation(api.app.commitBatch, {
+    commands: [cmd("CreateDashboard", { id: reportId, name: "Report" })],
+  });
+  const chart = await user().mutation(api.charts.start, {
+    reportId,
+    tableId,
+    name: "Chart",
+  });
+  await seedFrames(FRAME_BATCH + 10, undefined, { insightId: chart.insightId });
+  await user().mutation(api.charts.discard, { ...chart, revision: 1 });
+  expect(await t.run((ctx) => ctx.db.query("insights").collect())).toEqual([]);
+  expect(await frames()).toHaveLength(10);
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await frames()).toEqual([]);
+}, 60_000);
+
 it("clears only the remote table when a local import shares its frame", async () => {
   const { sourceId, tableId } = await seed();
   const shared = await refresh(sourceId, tableId, null, 1);

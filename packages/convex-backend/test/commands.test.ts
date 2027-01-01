@@ -592,6 +592,23 @@ describe("existing command behavior on native Convex", () => {
     expect(refReplaced).not.toBe("new");
     expect(replaced?.name).toBe("N");
   });
+  it("SetDataSourceConfig sink guard: extra.connectionString throws and leaves config unchanged", async () => {
+    const sourceId = id();
+    await commit(
+      cmd("CreateDataSource", { id: sourceId, type: "postgres", name: "P" }),
+    );
+    await expect(
+      commit(
+        cmd("SetDataSourceConfig", {
+          id: sourceId,
+          extra: { connectionString: "postgresql://plaintext" } as Record<
+            string,
+            unknown
+          >,
+        }),
+      ),
+    ).rejects.toThrow();
+  });
   it("should commit a field rename and its viewer controls together or not at all", async () => {
     const { tableId } = await makeTable();
     const fieldId = id();
@@ -726,6 +743,73 @@ describe("existing command behavior on native Convex", () => {
       selectedFields: [],
       sorts: [{ field: fieldAlias, direction: "desc" }],
     });
+  });
+  it("accepts a visualization from the addressed draft but rejects one from another draft", async () => {
+    const { tableId } = await makeTable();
+    const insightId = id();
+    const visualizationId = id();
+    const dashboardId = id();
+    await commit(cmd("CreateDashboard", { id: dashboardId, name: "D" }));
+    const own = await draftCommit(
+      cmd("CreateInsight", {
+        id: insightId,
+        name: "Draft insight",
+        source: { sourceType: "dataTable", sourceId: tableId },
+      }),
+    );
+    await client.mutation(api.app.draftBatch, {
+      draftId: own.draftId,
+      commands: [
+        cmd("CreateVisualization", {
+          id: visualizationId,
+          name: "Draft chart",
+          insightId,
+          visualizationType: "barY",
+          encoding: {},
+          spec: {},
+        }),
+      ],
+    });
+    await expect(
+      client.mutation(api.app.draftBatch, {
+        draftId: own.draftId,
+        commands: [
+          cmd("AddDashboardItem", {
+            dashboardId,
+            item: {
+              id: id(),
+              type: "visualization",
+              visualizationId,
+              x: 0,
+              y: 0,
+              width: 6,
+              height: 4,
+            },
+          }),
+        ],
+      }),
+    ).resolves.toMatchObject({ draftId: own.draftId });
+
+    const foreign = await draftCommit();
+    await expect(
+      client.mutation(api.app.draftBatch, {
+        draftId: foreign.draftId,
+        commands: [
+          cmd("AddDashboardItem", {
+            dashboardId,
+            item: {
+              id: id(),
+              type: "visualization",
+              visualizationId,
+              x: 0,
+              y: 0,
+              width: 6,
+              height: 4,
+            },
+          }),
+        ],
+      }),
+    ).rejects.toThrow("visualization");
   });
   it("does not reuse a modified insight", async () => {
     const { tableId } = await makeTable();
@@ -1564,6 +1648,65 @@ describe("existing command behavior on native Convex", () => {
     expect(stored.sourceTable).toBe(tableId); // untouched key survives the merge
     expect(stored.aggregation).toBe("avg");
   });
+  it("should reject a structurally malformed encoding on SetChartEncoding, naming the format", async () => {
+    const { tableId } = await makeTable();
+    const insightId = id();
+    const vizId = id();
+    await commit(
+      cmd("CreateInsight", {
+        id: insightId,
+        name: "I",
+        source: { sourceType: "dataTable", sourceId: tableId },
+      }),
+      cmd("CreateVisualization", {
+        id: vizId,
+        name: "Chart",
+        insightId,
+        visualizationType: "barY",
+        spec: {},
+      }),
+    );
+
+    await expect(
+      commit(
+        cmd("SetChartEncoding", {
+          id: vizId,
+          encoding: { x: { field: "region" } } as never,
+        }),
+      ),
+    ).rejects.toThrow();
+
+    // Nothing was written — the visualization keeps its original encoding.
+    const rows = await vizsById(vizId);
+    expect(rows[0]?.encoding).toEqual({});
+  });
+  it("should reject a malformed encoding on CreateVisualization — nothing is inserted", async () => {
+    const { tableId } = await makeTable();
+    const insightId = id();
+    const vizId = id();
+    await commit(
+      cmd("CreateInsight", {
+        id: insightId,
+        name: "I",
+        source: { sourceType: "dataTable", sourceId: tableId },
+      }),
+    );
+
+    await expect(
+      commit(
+        cmd("CreateVisualization", {
+          id: vizId,
+          name: "Chart",
+          insightId,
+          visualizationType: "barY",
+          spec: {},
+          encoding: { y: { field: "amount" } } as never,
+        }),
+      ),
+    ).rejects.toThrow();
+
+    expect(await vizsById(vizId)).toHaveLength(0);
+  });
   it("rejects chart encoding references outside the insight output", async () => {
     const { tableId } = await makeTable();
     const outputFieldId = id();
@@ -1604,6 +1747,64 @@ describe("existing command behavior on native Convex", () => {
           }),
         ),
       ).rejects.toThrow("not output by Insight");
+  });
+  it("places a composed widget after items already staged in the draft", async () => {
+    const { tableId } = await makeTable();
+    const insightId = id();
+    const visualizationId = id();
+    const dashboardId = id();
+    await commit(
+      cmd("CreateInsight", {
+        id: insightId,
+        name: "I",
+        source: { sourceType: "dataTable", sourceId: tableId },
+      }),
+      cmd("CreateVisualization", {
+        id: visualizationId,
+        name: "V",
+        insightId,
+        visualizationType: "barY",
+        spec: {},
+      }),
+      cmd("CreateDashboard", { id: dashboardId, name: "D" }),
+    );
+    const first = await draftCommit(
+      cmd("AddDashboardItem", {
+        dashboardId,
+        item: {
+          id: id(),
+          type: "visualization",
+          visualizationId,
+          x: 0,
+          y: 0,
+          width: 6,
+          height: 4,
+        },
+      }),
+    );
+    await client.mutation(api.app.draftBatch, {
+      draftId: first.draftId,
+      commands: [
+        cmd("AddDashboardItem", {
+          dashboardId,
+          item: {
+            id: id(),
+            type: "visualization",
+            visualizationId,
+            x: 0,
+            y: 0,
+            width: 6,
+            height: 4,
+          },
+        }),
+      ],
+    });
+
+    const dashboard = await client.query(api.app.getDashboard, {
+      id: dashboardId,
+      draftId: first.draftId,
+    });
+    expect(dashboard?.items.map((item) => item.y)).toEqual([0, 4]);
   });
   describe("tile sort override key limit", () => {
     const twoKeys = [
@@ -3156,6 +3357,51 @@ it("prunes runtime dimensions when a join removes an unselected joined field", a
     (await client.query(api.app.getInsight, { id: insightId }))
       ?.runtimeControls,
   ).toBeUndefined();
+});
+
+it("limits report totals to sixteen dimensions when enabling or changing fields", async () => {
+  const { tableId } = await makeTable();
+  const insightId = id();
+  const fieldIds = Array.from({ length: 17 }, () => id());
+  await commit(
+    cmd("CreateInsight", {
+      id: insightId,
+      name: "Wide report",
+      source: { sourceType: "dataTable", sourceId: tableId },
+    }),
+    ...fieldIds.map((fieldId, index) =>
+      cmd("AddField", {
+        nodeId: tableId,
+        field: {
+          id: fieldId,
+          tableId,
+          name: `Dimension ${index + 1}`,
+          columnName: `dimension_${index + 1}`,
+          type: "string",
+        },
+      }),
+    ),
+    cmd("SelectFields", { id: insightId, fieldIds }),
+  );
+  await expect(
+    commit(
+      cmd("SetInsightReporting", {
+        id: insightId,
+        reporting: { totals: true },
+      }),
+    ),
+  ).rejects.toThrow("at most 16 dimensions");
+
+  await commit(
+    cmd("SelectFields", { id: insightId, fieldIds: fieldIds.slice(0, 16) }),
+    cmd("SetInsightReporting", {
+      id: insightId,
+      reporting: { totals: true },
+    }),
+  );
+  await expect(
+    commit(cmd("SelectFields", { id: insightId, fieldIds })),
+  ).rejects.toThrow("at most 16 dimensions");
 });
 
 it("rejects invalid metric currency codes", async () => {

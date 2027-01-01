@@ -309,6 +309,59 @@ describe("undo", () => {
     expect((await review(publicationId)).blocked).toBe("dependedOn");
   });
 
+  it("names charts that use a field only the published selection offered", async () => {
+    const ids = await seed(),
+      kept = uuid(),
+      dropped = uuid(),
+      derived = uuid(),
+      chart = uuid();
+    const field = (id: UUID, name: string) =>
+      ({
+        id,
+        name,
+        columnName: name,
+        tableId: ids.table,
+        type: "string",
+      }) as never;
+    await commit(
+      cmd("AddField", { nodeId: ids.table, field: field(kept, "kept") }),
+      cmd("AddField", { nodeId: ids.table, field: field(dropped, "dropped") }),
+      cmd("SelectFields", { id: ids.insight, fieldIds: [kept] }),
+    );
+    // An empty selection offers every field.
+    const publicationId = await publish(
+      cmd("SelectFields", { id: ids.insight, fieldIds: [] }),
+    );
+    // One chart reads the insight directly, one through another insight.
+    await commit(
+      cmd("SetChartEncoding", {
+        id: ids.chart,
+        encoding: { x: `field:${dropped}` },
+      } as never),
+      cmd("CreateInsight", {
+        id: derived,
+        name: "Derived",
+        source: { sourceType: "insight", sourceId: ids.insight },
+      }),
+      cmd("CreateVisualization", {
+        id: chart,
+        insightId: derived,
+        name: "Through",
+        visualizationType: "barY",
+        encoding: { x: `field:${dropped}` },
+        spec: {},
+      } as never),
+    );
+    expect(
+      (await review(publicationId)).alsoAffected.map((a) => [a.id, a.effect]),
+    ).toEqual(
+      expect.arrayContaining([
+        [ids.chart, "breaks"],
+        [chart, "breaks"],
+      ]),
+    );
+  });
+
   it("reloads a source's tables when its settings go back", async () => {
     const ids = await seed();
     const publicationId = await publish(

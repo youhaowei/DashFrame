@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { convexTest } from "convex-test";
 import type { UserIdentity } from "convex/server";
 import schema from "../convex/schema";
-import { api } from "../convex/_generated/api";
+import { api, internal } from "../convex/_generated/api";
 import { listAll } from "./listAll";
 
 const modules = import.meta.glob("../convex/**/*.ts");
@@ -154,4 +154,36 @@ it("denies authority, principal, purpose, admission, and caller-selected ownersh
   await expect(
     host("a", a).mutation(api.hostedCredentials.revoke, args),
   ).rejects.toThrow("admission");
+});
+
+it("rejects malformed IDs and never registers historical revocations, even without an ownership row", async () => {
+  const a = await admit("a");
+  const b = await admit("b");
+  await expect(
+    host("a", a).mutation(api.hostedCredentials.register, {
+      credentialId: "not-a-uuid",
+    }),
+  ).rejects.toThrow("ID");
+  const credentialId = randomUUID();
+  await t.mutation(internal.host.revokeCredential, {
+    workspaceId: a,
+    credentialId,
+  });
+  for (const [subject, workspaceId] of [
+    ["a", a],
+    ["b", b],
+  ] as const)
+    await expect(
+      host(subject, workspaceId).mutation(api.hostedCredentials.register, {
+        credentialId,
+      }),
+    ).rejects.toThrow("revoked");
+  await expect(
+    host("a", a).mutation(api.hostedCredentials.revoke, {
+      credentialId: randomUUID(),
+    }),
+  ).rejects.toThrow("ownership");
+  expect(
+    await t.run((ctx) => ctx.db.query("credentialOwners").take(10)),
+  ).toEqual([]);
 });
