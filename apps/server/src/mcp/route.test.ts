@@ -504,6 +504,69 @@ describe("MCP route", () => {
     expect(serialized).not.toContain(definitionId);
   });
 
+  it("fails closed when a ready frame page contradicts the report schema", async () => {
+    const dataFrameId = crypto.randomUUID();
+    const fakeApp: ApplicationOperations = {
+      forPrincipal() {
+        return this;
+      },
+      async execute(path: string) {
+        if (path === "getDataFrameEntry") return { id: dataFrameId };
+        if (path === "queryDataFrame") {
+          return {
+            status: "ready",
+            schema: [{ id: "value", name: "value", type: "number" }],
+            rows: [{ value: 1 }],
+            totalCount: 1,
+            page: { offset: 0, limit: 50, returned: 2 },
+          };
+        }
+        throw new Error(`Unexpected call: ${path}`);
+      },
+    };
+    const tool = createMcpTools(
+      fakeApp,
+      { principal: { kind: "service", credentialId: "test" } },
+      "stateless",
+    ).find((candidate) => candidate.name === "render_data_frame");
+
+    await expect(tool!.execute({ dataFrameId })).resolves.toMatchObject({
+      isError: true,
+      structuredContent: {
+        status: "failed",
+        code: "FRAME_UNAVAILABLE",
+        message: "The requested DataFrame is unavailable.",
+      },
+    });
+  });
+
+  it("lets a report page itself and tells agents how to write valid commands", async () => {
+    const { client, transport } = await connect();
+    try {
+      const { tools } = await client.listTools();
+      const tool = (name: string) => tools.find((item) => item.name === name);
+      // A host refuses Previous and Next in a report without both of these.
+      expect(tool("query_data_frame")?._meta).toMatchObject({
+        ui: { visibility: ["model", "app"] },
+        "openai/widgetAccessible": true,
+      });
+      const description = tool("draft_batch")?.description;
+      // An agent told that part of a batch was saved skips those commands.
+      expect(description).toContain("resubmit the entire batch");
+      expect(description).not.toContain("prefix committed");
+      // The server rejects a sum without a column, and a sort by the source
+      // column name when the Insight reads another Insight.
+      expect(description).toContain(
+        "required for sum, avg, min, max, and count_distinct; optional for count",
+      );
+      expect(description).toContain(
+        "field_223e4567_e89b_42d3_a456_426614174000",
+      );
+    } finally {
+      await transport.close();
+    }
+  });
+
   it("serves the versioned, network-isolated MCP App resource", async () => {
     const { client, transport } = await connect();
     try {

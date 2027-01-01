@@ -207,4 +207,9 @@ describe("importing a GA4 property", () => {
     const again = await ctx.metadata.getDataTable(tableId);
     expect((again as { metrics: Metric[] }).metrics).toEqual(table.metrics);
   });
+
+  it("leaves a legacy report's table with its Count", async () => {
+    const { table, count } = await importedTable("v1");
+    expect(table.metrics).toEqual([count]);
+  });
 });

@@ -1,6 +1,7 @@
 import { expect, it } from "vite-plus/test";
 import { isServe } from "./args";
 import { chooseEndpoint } from "./endpoint";
+import { takeGlobalOptions } from "./run";
 
 it.each<[string, boolean]>([
   ["--token t", true],
@@ -11,6 +12,14 @@ it.each<[string, boolean]>([
   ["--project /sales list-data-sources", false],
 ])("routes `dashframe %s` to the server: %s", (line, expected) => {
   expect(isServe(line.split(" "))).toBe(expected);
+});
+
+it.each([
+  ["request-column-review --reason -h", false],
+  ["request-column-review --reason=--help", false],
+  ["review --print -h", true],
+])("reads `dashframe %s` as asking for help: %s", (line, help) => {
+  expect(takeGlobalOptions(line.split(" ")).options.help).toBe(help);
 });
 
 it("does not guess between two open projects", () => {

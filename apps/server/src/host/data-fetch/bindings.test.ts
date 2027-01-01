@@ -294,6 +294,34 @@ describe("Source Binding registry", () => {
     expect(result.rowCount).toBe(10_001);
   });
 
+  it("proves completion with an empty page after an exact page boundary", async () => {
+    const productionEmptyPage = () => {
+      const arrow = new Table({ value: vectorFromArray([]) });
+      return {
+        arrowBuffer: Buffer.from(tableToIPC(arrow, "stream")).toString(
+          "base64",
+        ),
+        rowCount: 0,
+        fieldIds: ["f"],
+        fields: page([]).fields,
+      };
+    };
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce(page(Array.from({ length: 10_000 }, (_, i) => i)))
+      .mockResolvedValueOnce(productionEmptyPage());
+    ga4ConnectorFor.mockResolvedValue({ query });
+    const binding = await resolveSourceBinding(
+      context({ table, source }),
+      table.id,
+    );
+
+    await expect(
+      fetchGa4Binding(context({ table, source }), binding),
+    ).resolves.toMatchObject({ rowCount: 10_000 });
+    expect(query).toHaveBeenCalledTimes(2);
+  });
+
   it("fails closed when a later page changes the Arrow schema", async () => {
     const query = vi
       .fn()

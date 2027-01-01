@@ -1,16 +1,48 @@
+import type { LocalProjectHandle } from "@dashframe/server-core";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   assertAccessRootOutsideProject,
   assertBindIsSafe,
   createStandaloneSecretServices,
   parseArgs,
+  shutdownStandaloneResources,
 } from "./index";
 
 describe("dashframe serve CLI", () => {
+  describe("standalone shutdown", () => {
+    function resources(close: LocalProjectHandle["close"]) {
+      return {
+        project: { close },
+        server: { stop: vi.fn() },
+        engine: { dispose: vi.fn().mockResolvedValue(undefined) },
+      };
+    }
+
+    it("exits nonzero when Convex shutdown fails", async () => {
+      const exit = vi.fn();
+      const error = new Error("Convex stop failed");
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => undefined);
+      try {
+        await shutdownStandaloneResources(
+          {
+            ...resources(vi.fn().mockResolvedValue(undefined)),
+            server: { stop: vi.fn().mockRejectedValue(error) },
+          },
+          exit,
+        );
+      } finally {
+        consoleError.mockRestore();
+      }
+      expect(exit).toHaveBeenCalledWith(1);
+    });
+  });
+
   describe("parseArgs", () => {
     it("should reject --insecure as an unknown argument", () => {
       expect(() => parseArgs(["--insecure"])).toThrow(
@@ -36,6 +68,17 @@ describe("dashframe serve CLI", () => {
       expect(() => assertBindIsSafe({ hostname })).toThrow(
         /without an authentication token/,
       );
+    });
+
+    it("should still allow real 127.0.0.0/8 literals without a token", () => {
+      // The fix must not narrow loopback to 127.0.0.1 — local dev and Electron
+      // bind elsewhere in the block.
+      for (const hostname of ["127.0.0.1", "127.0.0.53", "127.1.2.3"]) {
+        expect(() => assertBindIsSafe({ hostname })).not.toThrow();
+      }
+      expect(() => assertBindIsSafe({ hostname: "localhost" })).not.toThrow();
+      expect(() => assertBindIsSafe({ hostname: "::1" })).not.toThrow();
+      expect(() => assertBindIsSafe({})).not.toThrow();
     });
 
     it("should reject a stray insecure key rather than honour it", () => {

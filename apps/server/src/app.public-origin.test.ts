@@ -21,6 +21,25 @@ const token = "public-origin-token";
 const proxyOrigin = "https://proxy-qa.localhost";
 const otherOrigin = "https://other-qa.localhost";
 
+describe("public origin validation", () => {
+  // These reject inside createDashframeServer before it starts anything, so
+  // they need no project and no Convex backend.
+  it.each([
+    "not a url",
+    "https://proxy.localhost/api",
+    // This round-trips through URL.origin, so only a scheme check rejects it.
+    "ws://example.com",
+  ])("refuses %j before starting anything", async (value) => {
+    await expect(
+      createDashframeServer({
+        project: { dir: "/nonexistent", workspaceId: "w", name: "n" },
+        authToken: token,
+        publicOrigin: value,
+      }),
+    ).rejects.toThrow(/publicOrigin/);
+  });
+});
+
 describe("OAuth callback link back into the web app", () => {
   it.each([
     // A dev proxy (Vite) serves the app on the public origin.

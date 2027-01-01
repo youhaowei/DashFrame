@@ -2,7 +2,11 @@ import type { ApplicationOperations } from "./host/application";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { handleConnectorOAuthCallback } from "./connector-oauth-callback";
+import {
+  handleConnectorOAuthCallback,
+  handleConnectorResumeLanding,
+  handleConnectorSetupResume,
+} from "./connector-oauth-callback";
 import { ConnectorSetupGateError } from "./connector-setup/session-store";
 
 function fakeApp(
@@ -94,6 +98,60 @@ describe("connector OAuth browser routes", () => {
         expect(html).not.toContain("evil");
       },
     );
+  });
+
+  it("executes on the application it was given, with no principal argument, on the callback and both resume paths", async () => {
+    const call = vi.fn(async (operation: string, _input: unknown) =>
+      operation === "completeConnectorOAuth"
+        ? { state: "connected" }
+        : {
+            state: "awaiting-user-auth",
+            authorizeUrl: "https://accounts.google.com/authorize",
+          },
+    );
+    const executeSpy = vi.fn(async (...args: unknown[]) => {
+      if (args.length !== 2) {
+        throw new Error("Principal mismatch");
+      }
+      return call(args[0] as string, args[1]);
+    });
+    const bound = fakeApp(
+      executeSpy as unknown as ApplicationOperations["execute"],
+    );
+    const hono = new Hono();
+    hono.get("/api/connectors/oauth/callback", (c) =>
+      handleConnectorOAuthCallback(c, bound),
+    );
+    hono.get("/api/connectors/setup/:sessionId/resume", (c) =>
+      handleConnectorSetupResume(c, bound),
+    );
+    hono.get("/", (c) => handleConnectorResumeLanding(c, bound));
+
+    expect(
+      (
+        await hono.request(
+          "/api/connectors/oauth/callback?state=opaque&code=code",
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (await hono.request("/api/connectors/setup/session/resume")).status,
+    ).toBe(200);
+    expect(
+      (
+        await hono.request("/?resumeConnector=session", {
+          redirect: "manual",
+        })
+      ).status,
+    ).toBe(302);
+    expect(call.mock.calls).toEqual([
+      [
+        "completeConnectorOAuth",
+        { state: "opaque", code: "code", oauthError: undefined },
+      ],
+      ["reissueConnectorSetupResume", { sessionId: "session" }],
+      ["reissueConnectorSetupResume", { sessionId: "session" }],
+    ]);
   });
 
   it("renders a generic error and logs only a session-free gate code", async () => {

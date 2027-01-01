@@ -178,6 +178,24 @@ describe("AC-5: locatorHint in locator", () => {
 // ---------------------------------------------------------------------------
 
 describe("error propagation: corrupt or missing blob", () => {
+  it("withSecret re-throws non-ENOENT read errors (EISDIR)", async () => {
+    // Replace the blob with a directory so readFile throws EISDIR (not ENOENT).
+    // withSecret must NOT swallow this as "secret not found".
+    const mock = makeMockSafeStorage();
+    const backend = new ElectronKeychainBackend(tmpDir, mock);
+    const locator = await backend.store("value");
+    const blobPath = path.join(tmpDir, encodeURIComponent(locator));
+    await fs.unlink(blobPath);
+    await fs.mkdir(blobPath);
+
+    await expect(backend.withSecret(locator, async (p) => p)).rejects.toSatisfy(
+      (e: unknown) => {
+        const msg = e instanceof Error ? e.message : "";
+        return !msg.includes("No encrypted blob found");
+      },
+    );
+  });
+
   it("delete re-throws non-ENOENT errors (EISDIR)", async () => {
     // Replace blob with a dir — unlink on a dir throws EISDIR (non-ENOENT).
     const mock = makeMockSafeStorage();

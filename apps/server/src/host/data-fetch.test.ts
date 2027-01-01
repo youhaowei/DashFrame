@@ -55,6 +55,12 @@ function fetchContext(): HostContext {
 const productFieldId = "10000000-0000-4000-8000-000000000001";
 const countryFieldId = "10000000-0000-4000-8000-000000000002";
 
+const previewDefinition = {
+  baseTableId: "table-1",
+  selectedFields: [productFieldId],
+  metrics: [],
+};
+
 describe("Insight presentation requests", () => {
   it("uses an ephemeral frame after runtime selection and never offers a saved fallback", async () => {
     const insightId = "00000000-0000-4000-8000-000000000001";
@@ -626,6 +632,30 @@ describe("runInsight", () => {
       retryable: false,
     });
     expect(result).not.toHaveProperty("lastSuccessful");
+  });
+});
+
+describe("fetchData exclusive", () => {
+  it("asks for an exclusive ephemeral frame only when the caller does", async () => {
+    const execute = vi.fn(
+      async (_args: { target: unknown }): Promise<InsightFetchResult> => ({
+        status: "failed",
+        code: "EXPECTED",
+        message: "expected",
+        retryable: false,
+        diagnosticId: "diagnostic",
+      }),
+    );
+    const { fetchData } = createDataFetchFunctions(execute);
+    await fetchData(fetchContext(), {
+      insight: previewDefinition,
+      exclusive: true,
+    });
+    await fetchData(fetchContext(), { insight: previewDefinition });
+    expect(execute.mock.calls.map(([args]) => args.target)).toEqual([
+      { kind: "ephemeral", exclusive: true },
+      { kind: "ephemeral" },
+    ]);
   });
 });
 

@@ -247,4 +247,11 @@ describe("streaming production materialization", () => {
       expect(f.engine.getTableNames()).toEqual([]);
     },
   );
+
+  it("preserves schema for 0 rows including an empty terminal page", async () => {
+    const f = await fixture(0);
+    const result = await f.run();
+    expect(result).toMatchObject({ status: "ready", rowCount: 0 });
+    expect(f.publications[0]?.result.schema).toHaveLength(2);
+  });
 });

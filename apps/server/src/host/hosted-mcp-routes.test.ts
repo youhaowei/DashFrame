@@ -148,6 +148,16 @@ describe("universal /mcp endpoint", () => {
     expect(outage.headers.get("WWW-Authenticate")).toBeNull();
   });
 
+  it("refuses a token that names no client with 403 and no challenge", async () => {
+    const { authorized, calls } = setup({
+      verify: { ok: false, reason: "unidentified client" },
+    });
+    const response = await authorized();
+    expect(response.status).toBe(403);
+    expect(response.headers.get("WWW-Authenticate")).toBeNull();
+    expect(calls.admission).toBe(0);
+  });
+
   it("returns 403, not 401, for an account without admission", async () => {
     for (const status of ["pending", "revoked"] as const) {
       const response = await setup({
@@ -159,6 +169,17 @@ describe("universal /mcp endpoint", () => {
     expect(
       (await setup({ admission: new Error("down") }).authorized()).status,
     ).toBe(503);
+  });
+
+  it("answers a permanent grant denial with 403 and a grant outage with 503", async () => {
+    const refused = await setup({ grant: { status: "refused" } }).authorized();
+    expect(refused.status).toBe(403);
+    expect(refused.headers.get("WWW-Authenticate")).toBeNull();
+    const outage = await setup({
+      grant: new TypeError("fetch failed"),
+    }).authorized();
+    expect(outage.status).toBe(503);
+    expect(outage.headers.get("WWW-Authenticate")).toBeNull();
   });
 
   it("ends the flow with 403 for a revoked grant instead of a sign-in loop", async () => {
