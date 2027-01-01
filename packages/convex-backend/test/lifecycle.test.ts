@@ -79,6 +79,22 @@ async function seed() {
   });
   return { sourceId, tableId, frameId, ref };
 }
+it("queues physical cleanup through a direct public commit", async () => {
+  const { sourceId, frameId, ref } = await seed();
+  await user().mutation(api.app.commitBatch, {
+    commands: [cmd("DeleteNode", { id: sourceId })],
+  });
+  expect(
+    (await list()).page.map(({ kind, resourceId }) => ({ kind, resourceId })),
+  ).toEqual(
+    expect.arrayContaining([
+      { kind: "frame", resourceId: frameId },
+      { kind: "secret", resourceId: ref },
+    ]),
+  );
+  expect(await claim("frame", frameId)).not.toBeNull();
+  expect(await claim("secret", ref)).not.toBeNull();
+});
 it("protects resources retained by a draft until discard", async () => {
   const { sourceId, tableId, frameId, ref } = await seed();
   const { draftId } = await user().mutation(api.app.draftBatch, {
