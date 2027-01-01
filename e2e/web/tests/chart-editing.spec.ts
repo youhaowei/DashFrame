@@ -144,6 +144,7 @@ test.describe("Chart Editing", () => {
     });
     await horizontal.click();
     await expect(horizontal).toHaveAttribute("aria-pressed", "true");
+    await waitForChart();
 
     // The report's tab and the chart's tab both survive a reload; the URL
     // names the one that is active.
