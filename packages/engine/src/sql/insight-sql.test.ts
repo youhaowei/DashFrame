@@ -609,6 +609,17 @@ describe("buildInsightSQL — null handling and edge cases", () => {
     },
   );
 
+  it("routes a metric filter to HAVING even with no GROUP BY (metrics-only insight)", () => {
+    // No selectedFields → no GROUP BY, but the query still aggregates (SUM).
+    // A predicate on the metric must land in HAVING, not WHERE.
+    const sql = build(
+      metricsOnlyInsight([{ field: "amount", operator: "gt", value: 1000 }]),
+    );
+    expect(sql).toContain(`HAVING SUM("${amountAlias}") > 1000`);
+    expect(sql).not.toContain("WHERE");
+    expect(sql).not.toContain("GROUP BY");
+  });
+
   it("filters rows, not the total, when a filter names a metric's source by field id", () => {
     const sql = build(
       groupedInsight([{ field: AMOUNT_FIELD_ID, operator: "gt", value: 10 }]),

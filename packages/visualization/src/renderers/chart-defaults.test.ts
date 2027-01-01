@@ -398,8 +398,28 @@ describe.each(["barY", "barX"] as const)("%s chart defaults", (type) => {
 });
 
 // Where Plot draws axis text: translate(x,y) on the text and its group.
+function position(node: Element | null) {
+  let x = 0;
+  let y = 0;
+  for (let el = node; el && el.tagName !== "svg"; el = el.parentElement) {
+    const match = /translate\(([-\d.]+),\s*([-\d.]+)\)/.exec(
+      el.getAttribute("transform") ?? "",
+    );
+    if (match) {
+      x += Number(match[1]);
+      y += Number(match[2]);
+    }
+    x += length(el.getAttribute("x"));
+    y += length(el.getAttribute("y"));
+  }
+  return { x, y };
+}
 
 // Plot offsets tick text by "0.71em"; the charts here use a 12px font.
+function length(value: string | null) {
+  if (!value) return 0;
+  return parseFloat(value) * (value.endsWith("em") ? 12 : 1);
+}
 
 const tickTexts = (svg: SVGSVGElement, axis: "x" | "y") => [
   ...svg.querySelectorAll(`[aria-label="${axis}-axis tick label"] text`),
@@ -472,6 +492,45 @@ it("titles each truncated tick with its own category when prefixes collide, even
   }
 });
 
+it("keeps marks tall when rotated labels meet a short chart with a legend", async () => {
+  const rows = Array.from({ length: 12 }, (_, i) => ({
+    category: `Long product name ${i}`,
+    value: 10 + i,
+    series: i % 2 ? "Direct" : "Partner",
+  }));
+  const svg = await renderChart(rows, "barY", {
+    height: 110,
+    title: "Q4 review",
+    encoding: { x: "category", y: "value", color: "series", xLabel: "Product" },
+  });
+  expect(Number(svg.getAttribute("height"))).toBe(74);
+  const [bottom, top] = svg.scale("y")!.range as [number, number];
+  expect(bottom - top).toBeGreaterThanOrEqual(24);
+  expect(bars(svg).some((bar) => bounds(bar).height > 0)).toBe(true);
+});
+
+it("thins horizontal categories to fit the space left by a scrolling legend", async () => {
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(220);
+  vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(220);
+  const rows = Array.from({ length: 16 }, (_, i) => ({
+    category: "Product " + i,
+    value: i + 1,
+    series: "Series " + i,
+  }));
+  const svg = await renderChart(rows, "barX", {
+    encoding: { x: "value", y: "category", color: "series" },
+  });
+  expect(svg.getAttribute("height")).toBe("160");
+  const ticks = tickTexts(svg, "y");
+  expect(ticks.length).toBeGreaterThan(1);
+  expect(
+    Math.abs(position(ticks[1]!).y - position(ticks[0]!).y),
+  ).toBeGreaterThanOrEqual(12);
+  const legend = svg.parentElement!.querySelector<HTMLElement>(".legend")!;
+  expect(legend.tabIndex).toBe(0);
+  expect(legend.getAttribute("aria-label")).toBe("Legend");
+});
+
 it("preserves the left margin when a non-barX chart has nominal y values", async () => {
   const svg = await renderChart(
     [
@@ -496,10 +555,34 @@ const markTexts = (svg: SVGSVGElement) =>
   );
 
 describe.each(["barY", "barX"] as const)("%s value labels", (type) => {
+  const axis = type === "barX" ? "x" : "y";
   const encoding =
     type === "barX"
       ? { x: "value", y: "category" }
       : { x: "category", y: "value" };
+
+  it("label the bar of a missing category", async () => {
+    const svg = await renderChart(
+      [
+        { category: "A", value: 1 },
+        { category: null, value: 2 },
+        { category: "C", value: 3 },
+      ],
+      type,
+      { encoding },
+    );
+    expect(markTexts(svg)).toEqual(["1", "2", "3"]);
+  });
+
+  it("count the places without a bar when checking for room", async () => {
+    const sparse = Array.from({ length: 40 }, (_, i) => ({
+      category: `Item ${i}`,
+      value: i < 6 ? 123_000 + i : null,
+    }));
+    const svg = await renderChart(sparse, type, { encoding });
+    expect(markTexts(svg)).toEqual([]);
+    expect(tickTexts(svg, axis).length).toBeGreaterThan(0);
+  });
 
   it("show a stack's total only when asked", async () => {
     const stacked = [
@@ -518,4 +601,34 @@ describe.each(["barY", "barX"] as const)("%s value labels", (type) => {
       ),
     ).toEqual(["30"]);
   });
+});
+
+it("keeps the left margin for dates beside labelled bars", async () => {
+  const rows = [
+    { category: new Date("2026-01-01"), value: 1 },
+    { category: new Date("2026-02-01"), value: 2 },
+  ];
+  const svg = await renderChart(rows, "barX", {
+    encoding: { x: "value", y: "category" },
+  });
+  expect(markTexts(svg)).toEqual(["1", "2"]);
+  expect(bounds(bars(svg)[0]!).x).toBeGreaterThan(50);
+});
+
+it("leaves room for the legend when thinning labels beside bars", async () => {
+  const rows = Array.from({ length: 12 }, (_, i) => ({
+    category: `Item ${i}`,
+    value: i + 1,
+    series: "Only",
+  }));
+  const svg = await renderChart(rows, "barX", {
+    height: 220,
+    encoding: {
+      x: "value",
+      y: "category",
+      color: "series",
+      valueLabels: "show",
+    },
+  });
+  expect(markTexts(svg)).toHaveLength(6);
 });

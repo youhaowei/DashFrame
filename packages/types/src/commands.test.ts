@@ -71,6 +71,23 @@ describe("buildMetricDiffCommands", () => {
 });
 
 describe("buildInsightUpdateCommands", () => {
+  it("decomposes multi-slice updates into one command list", () => {
+    const commands = buildInsightUpdateCommands(id, baseInsight, {
+      name: "Renamed",
+      selectedFields: [midA],
+      sorts: [{ field: "amount", direction: "desc" }],
+      runtimeControls: { limit: { min: 1, max: 100 } },
+      metrics: [metric(midA, "Sum")],
+    });
+    expect(commands.map((c) => c.path)).toEqual([
+      "renameNode",
+      "selectFields",
+      "addMetric",
+      "setInsightSort",
+      "setInsightRuntimeControls",
+    ]);
+  });
+
   it("adds metrics before reporting selects or ranks them, then applies sorts", () => {
     const addedMetric = metric(midA, "Sum");
     const commands = buildInsightUpdateCommands(id, baseInsight, {

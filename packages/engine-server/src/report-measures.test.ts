@@ -552,6 +552,21 @@ describe("Report measure correctness in DuckDB", () => {
     expect(rows[1]?.metric_pivot_revenue_previous).toBe(220);
   });
 
+  it("rejects a removed sort dimension rather than silently limiting unordered groups", () => {
+    expect(() =>
+      buildInsightSQL(
+        table,
+        new Map(),
+        { ...insight, selectedFields: ["date"] },
+        {
+          mode: "query",
+          effectiveSorts: [{ field: "field_country", direction: "asc" }],
+          effectiveLimit: 1,
+        },
+      ),
+    ).toThrow("Sort dimension is not selected");
+  });
+
   it("compares the same current Top N cohort and recomputes baseline ratios and totals", async () => {
     await query(insight);
     await engine!.queryArrow(

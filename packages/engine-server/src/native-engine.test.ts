@@ -451,6 +451,53 @@ describe("NativeDuckDBEngine — real native DuckDB", () => {
     expect(engine.hasTable("df_disposed")).toBe(false);
   });
 
+  it("a query resuming into a dispose() queued ahead of it never starts its statement", async () => {
+    engine = new NativeDuckDBEngine();
+    await engine.initialize();
+    const internals = engine as unknown as {
+      instance: { connect(): Promise<Record<string, unknown>> };
+    };
+    const rawInstance = internals.instance;
+    // Record every native call the operation's own connection makes, so the
+    // test can assert the statement never started.
+    const nativeCalls: string[] = [];
+    internals.instance = new Proxy(rawInstance, {
+      get(target, prop, receiver) {
+        if (prop !== "connect") return Reflect.get(target, prop, receiver);
+        return async () => {
+          const conn = await target.connect();
+          return new Proxy(conn, {
+            get(obj, name, self) {
+              const value = Reflect.get(obj, name, self) as unknown;
+              if (typeof value !== "function") return value;
+              return (...args: unknown[]) => {
+                nativeCalls.push(String(name));
+                return Reflect.apply(value, obj, args);
+              };
+            },
+          });
+        };
+      },
+    });
+
+    // Acquisition yields once before the callback runs. A dispose() landing
+    // in that microtask has already interrupted a statement that does not
+    // exist yet; the query must notice and stop, not run unstoppable through
+    // teardown.
+    let disposing!: Promise<void>;
+    queueMicrotask(() => {
+      disposing = engine!.dispose();
+    });
+    await expect(engine.queryArrow("SELECT 1")).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    await disposing;
+    internals.instance = rawInstance;
+
+    expect(nativeCalls).not.toContain("runAndReadAll");
+    expect(engine.isReady()).toBe(false);
+  });
+
   it("dispose() keeps the instance and retries when closeSync() fails", async () => {
     engine = new NativeDuckDBEngine();
     await engine.initialize();

@@ -26,6 +26,16 @@ describe("defaultFormatValue", () => {
     expect(defaultFormatValue("0001-01-01", "date")).toBe("Jan 1, 0001");
   });
 
+  it("validates date-only strings without consulting the host timezone", () => {
+    const previousTz = process.env.TZ;
+    process.env.TZ = "Pacific/Apia";
+    try {
+      expect(defaultFormatValue("2011-12-30", "date")).toBe("Dec 30, 2011");
+    } finally {
+      process.env.TZ = previousTz;
+    }
+  });
+
   it("parses expanded ISO years as UTC and validates their calendar dates", () => {
     expect(defaultFormatValue("+010000-01-01T23:30:00", "date")).toBe(
       "Jan 1, 10000",
@@ -56,6 +66,17 @@ describe("defaultFormatValue", () => {
     expect(defaultFormatValue("0001-01-01 00:00:00 GMT+0200", "date")).toBe(
       "Dec 31, 0000",
     );
+  });
+
+  it("rejects the negative-zero expanded year", () => {
+    expect(defaultFormatValue("-000000-01-01", "date")).toBe("-000000-01-01");
+    expect(defaultFormatValue("-000000-01-01T00:00:00Z", "date")).toBe(
+      "-000000-01-01T00:00:00Z",
+    );
+    expect(defaultFormatValue("-000000-01-01 00:00:00 UTC", "date")).toBe(
+      "-000000-01-01 00:00:00 UTC",
+    );
+    expect(defaultFormatValue("+000000-01-01", "date")).toBe("Jan 1, 0000");
   });
 
   it("honors explicit and hour-only offsets across UTC date boundaries", () => {

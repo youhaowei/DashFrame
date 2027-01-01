@@ -104,6 +104,19 @@ describe("WorkbenchTabs overflow", () => {
     );
     expect(finder()).not.toBeNull();
   });
+
+  it("does not let the finder keep itself visible", () => {
+    const tabs = tabsFor(["One", "Two", "Three"]);
+    setOverflow(410, 400);
+    const { rerender } = render(strip(tabs, "canvas:data"));
+    expect(finder()).not.toBeNull();
+
+    // Showing the 70px finder shrinks the viewport, but the 410px tab strip
+    // would fit again if that finder disappeared (340 + 70 + the 4px gap).
+    setOverflow(410, 340);
+    rerender(strip([...tabs], "canvas:data"));
+    expect(finder()).toBeNull();
+  });
 });
 
 describe("WorkbenchTabs active tab", () => {

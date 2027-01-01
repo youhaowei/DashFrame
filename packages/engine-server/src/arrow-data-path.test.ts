@@ -403,6 +403,56 @@ describe("Arrow data path — server frame registration and Mosaic queries", () 
     expect(engine.registrations).toEqual([]);
   });
 
+  it("does not consume a revoked stream while mosaic registration waits", async () => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    let available = true;
+    let pulls = 0;
+    let releaseRegistration!: () => void;
+    let signalRegistration!: () => void;
+    const registrationStarted = new Promise<void>((resolve) => {
+      signalRegistration = resolve;
+    });
+    const registrationReleased = new Promise<void>((resolve) => {
+      releaseRegistration = resolve;
+    });
+    const engine = stubEngine({
+      queryArrow: async () => new Uint8Array(),
+      async registerArrowStream(
+        _name: string,
+        stream: AsyncIterable<Uint8Array>,
+      ) {
+        signalRegistration();
+        await registrationReleased;
+        for await (const _bytes of stream) {
+          // A revoked frame must fail before its source reaches this loop body.
+        }
+      },
+    });
+    const app = createArrowDataPath({
+      engine,
+      isFrameAvailable: async () => available,
+      dataFrameStorage: frameStorage(id, {
+        async *stream() {
+          pulls += 1;
+          yield new Uint8Array([1, 2, 3]);
+        },
+      }),
+    });
+
+    const request = app.request(`/frames/${id}/mosaic`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "arrow", sql: `SELECT * FROM "${id}"` }),
+    });
+    await registrationStarted;
+    available = false;
+    releaseRegistration();
+
+    const response = await request;
+    expect(response.status).toBe(404);
+    expect(pulls).toBe(0);
+  });
+
   it("does not consume revoked batches while registration waits", async () => {
     const id = "11111111-1111-4111-8111-111111111111";
     let available = true;

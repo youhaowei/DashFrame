@@ -77,10 +77,39 @@ describe("GA4 connector", () => {
       resolver(bundle({ expiresAt: Date.now() + 3_600_000 })),
       { fetch: fetchImpl as typeof fetch },
     );
+    const { signal } = new AbortController();
     await expect(
-      connector.query("properties/123", "table", { maxResponseBytes: 4 }),
+      connector.query("properties/123", "table", {
+        maxResponseBytes: 4,
+        signal,
+      }),
     ).rejects.toThrow("SOURCE_RESULT_TOO_LARGE");
     expect(cancel).toHaveBeenCalledOnce();
+    // Without it a stalled report request outlives the hosted deadline.
+    expect(fetchImpl.mock.calls[0]?.[1]?.signal).toBe(signal);
+  });
+
+  it("passes cancellation through token refresh and skips already aborted queries", async () => {
+    const controller = new AbortController();
+    const fetchImpl = vi.fn(
+      async (_url: string | URL | Request, init?: RequestInit) => {
+        expect(init?.signal).toBe(controller.signal);
+        controller.abort();
+        init?.signal?.throwIfAborted();
+        return new Response();
+      },
+    );
+    const connector = makeGa4Connector(resolver(bundle({ expiresAt: 0 })), {
+      fetch: fetchImpl as typeof fetch,
+      oauthClient,
+    });
+    await expect(
+      connector.query("properties/123", "table", { signal: controller.signal }),
+    ).rejects.toThrow();
+    await expect(
+      connector.query("properties/123", "table", { signal: controller.signal }),
+    ).rejects.toThrow();
+    expect(fetchImpl).toHaveBeenCalledOnce();
   });
 
   it("dates each GA4 week from its first day, across a year boundary", () => {

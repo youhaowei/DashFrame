@@ -59,6 +59,16 @@ describe("duckdbColumnsToArrowIpc roundtrip", () => {
     expect(Number(ts?.get(0))).toBe(Date.UTC(2024, 0, 1, 7, 0, 0));
   });
 
+  it("rejects fractional decimal strings whose integer part exceeds Float64's exact range", () => {
+    // DECIMAL(38,2) can carry 9007199254740993.01 — Number() silently rounds
+    // the integer part. The fail-closed guard must cover fractional strings.
+    expect(() =>
+      duckdbColumnsToArrowIpc([
+        { name: "amount", typeId: DECIMAL, values: ["9007199254740993.01"] },
+      ]),
+    ).toThrow(/exceeds Float64's exact range/);
+  });
+
   it("passes small fractional decimal strings through as numbers", () => {
     const ipc = duckdbColumnsToArrowIpc([
       { name: "amount", typeId: DECIMAL, values: ["1.5", "-2.25", null] },

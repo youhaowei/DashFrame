@@ -35,6 +35,19 @@ describe("WorkspaceQueryEngine — registered-table projection", () => {
   describe.each(["registerArrowStream", "registerArrowBatches"] as const)(
     "%s source cancellation",
     (method) => {
+      it("rejects an already-aborted caller before pulling the source", async () => {
+        const engine = acknowledging();
+        const next = vi.fn(
+          () => new Promise<IteratorResult<Uint8Array>>(() => {}),
+        );
+        const source = { [Symbol.asyncIterator]: () => ({ next }) };
+        await expect(
+          engine[method]("cancelled", source, AbortSignal.abort()),
+        ).rejects.toThrow("SANDBOX_CANCELLED");
+        expect(next).not.toHaveBeenCalled();
+        await engine.dispose();
+      });
+
       it.each([
         ["caller", 1],
         ["dispose", 0],

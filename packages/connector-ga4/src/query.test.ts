@@ -185,6 +185,33 @@ describe("GA4 report queries", () => {
     debug.mockRestore();
   }, 15_000);
 
+  it("pages without rowCount until GA4 returns a short page", async () => {
+    const requests: Array<Record<string, unknown>> = [];
+    const fullPageRow = row("20260901", "1");
+    const result = await runReport(
+      "123",
+      SESSIONS_BY_DAY,
+      {
+        request: async (_url, init) => {
+          requests.push(
+            JSON.parse(String(init?.body)) as Record<string, unknown>,
+          );
+          return {
+            dimensionHeaders: [{ name: "date" }],
+            metricHeaders: [{ name: "sessions" }],
+            rows:
+              requests.length === 1
+                ? Array.from({ length: 250_000 }, () => fullPageRow)
+                : [],
+          };
+        },
+      },
+      { tableId: crypto.randomUUID(), now: NOW },
+    );
+    expect(requests.map((body) => body.offset)).toEqual(["0", "250000"]);
+    expect(result.rowCount).toBe(250_000);
+  }, 15_000);
+
   it("fails when a reported total does not match the collected rows", async () => {
     await expect(
       runReport(
