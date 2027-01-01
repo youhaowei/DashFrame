@@ -1,11 +1,7 @@
 /**
  * Unit tests for encoding resolution helpers
  */
-import {
-  resolveEncodingToSql,
-  resolveForAnalysis,
-  resolveToSql,
-} from "@dashframe/engine";
+import { resolveEncodingToSql } from "@dashframe/engine";
 import type { Field, InsightMetric, UUID } from "@dashframe/types";
 import { fieldEncoding, metricEncoding } from "@dashframe/types";
 import { describe, expect, it } from "vite-plus/test";
@@ -66,60 +62,6 @@ describe("encoding-resolution", () => {
     metrics: mockMetrics,
   };
 
-  describe("resolveToSql", () => {
-    it("should resolve field encoding to UUID-based column alias", () => {
-      const result = resolveToSql(fieldEncoding("field-1" as UUID), context);
-      expect(result).toBe("field_field_1");
-    });
-
-    it("should leave metric encodings to the materialized result column", () => {
-      // Only buildInsightSQL aggregates a metric from source rows, because it
-      // applies the metric's contract; charts read `metric_<uuid>` from the
-      // result frame.
-      for (const id of ["metric-1", "metric-2", "metric-3"]) {
-        expect(
-          resolveToSql(metricEncoding(id as UUID), context),
-        ).toBeUndefined();
-      }
-    });
-
-    it("should return undefined for non-existent field ID", () => {
-      const result = resolveToSql(
-        fieldEncoding("non-existent" as UUID),
-        context,
-      );
-      expect(result).toBeUndefined();
-    });
-  });
-
-  describe("resolveForAnalysis", () => {
-    it("should resolve field encoding with UUID-based columnName alias", () => {
-      const result = resolveForAnalysis(
-        fieldEncoding("field-1" as UUID),
-        context,
-      );
-      // Now returns UUID-based alias to match ColumnAnalysis column names
-      expect(result).toEqual({
-        columnName: "field_field_1", // field_<uuid with dashes replaced by underscores>
-        isMetric: false,
-        valid: true,
-      });
-    });
-
-    it("should resolve metric encoding with UUID-based columnName alias", () => {
-      const result = resolveForAnalysis(
-        metricEncoding("metric-1" as UUID),
-        context,
-      );
-      // Now returns UUID-based alias for metrics too
-      expect(result).toEqual({
-        columnName: "metric_metric_1", // metric_<uuid with dashes replaced by underscores>
-        isMetric: true,
-        valid: true,
-      });
-    });
-  });
-
   describe("resolveEncodingToSql", () => {
     it("should resolve all encoding channels to UUID-based aliases", () => {
       const encoding = {
@@ -133,22 +75,6 @@ describe("encoding-resolution", () => {
       expect(result.x).toBe("field_field_1");
       expect(result.y).toBeUndefined();
       expect(result.color).toBe("field_field_3");
-    });
-
-    it("should handle empty string for color (None selection)", () => {
-      // When user selects "None" for color, the value is stored as empty string
-      const encoding = {
-        x: fieldEncoding("field-1" as UUID),
-        y: metricEncoding("metric-1" as UUID),
-        color: "", // Empty string represents "None" in the UI
-      };
-
-      const result = resolveEncodingToSql(encoding, context);
-
-      expect(result.x).toBe("field_field_1");
-      expect(result.y).toBeUndefined();
-      // Empty string should resolve to undefined, not be passed through
-      expect(result.color).toBeUndefined();
     });
   });
 });

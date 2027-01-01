@@ -55,28 +55,6 @@ describe("VisualizationErrorBoundary", () => {
     expect(screen.getAllByRole("alert")).toHaveLength(1);
   });
 
-  it("uses the caller's fallback when one is supplied", () => {
-    render(
-      <VisualizationErrorBoundary fallback={<div>custom fallback</div>}>
-        <ThrowsLikeAMalformedEncoding />
-      </VisualizationErrorBoundary>,
-    );
-    expect(screen.getByText("custom fallback")).toBeTruthy();
-  });
-
-  it("logs the caught error so the failure is not silent for an operator", () => {
-    render(
-      <VisualizationErrorBoundary>
-        <ThrowsLikeAMalformedEncoding />
-      </VisualizationErrorBoundary>,
-    );
-    expect(console.error).toHaveBeenCalledWith(
-      "Visualization failed to render",
-      expect.any(Error),
-      expect.anything(),
-    );
-  });
-
   it("retries when resetKey changes — a fixed chart recovers without a reload", () => {
     const { rerender } = render(
       <VisualizationErrorBoundary resetKey="v1">

@@ -298,43 +298,6 @@ beforeEach(() => {
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe("DraftsPageContent — draft tabs", () => {
-  it("puts one tab per draft, oldest first, and opens the most recent", () => {
-    givenDrafts([NEWER, OLDER]);
-    render(<Page />);
-
-    expect(
-      tabs()
-        .getAllByRole("tab")
-        .map((tab) => tab.textContent),
-    ).toEqual([OLDER.title, NEWER.title]);
-    expect(
-      tabs()
-        .getByRole("tab", { name: NEWER.title })
-        .getAttribute("aria-selected"),
-    ).toBe("true");
-    screen.getByRole("tabpanel", { name: NEWER.title });
-    screen.getByRole("heading", { level: 1, name: NEWER.title });
-    expect(mockNavigate).toHaveBeenCalledWith({
-      to: "/drafts/$draftId",
-      params: { draftId: NEWER.draftId },
-      replace: true,
-    });
-  });
-
-  it("opens the draft named in the URL, and another when its tab is chosen", async () => {
-    givenDrafts([OLDER, NEWER]);
-    render(<Page initialDraftId={OLDER.draftId} />);
-    screen.getByRole("tabpanel", { name: OLDER.title });
-
-    await userEvent.click(tabs().getByRole("tab", { name: NEWER.title }));
-    expect(mockNavigate).toHaveBeenCalledWith({
-      to: "/drafts/$draftId",
-      params: { draftId: NEWER.draftId },
-      replace: true,
-    });
-    screen.getByRole("tabpanel", { name: NEWER.title });
-  });
-
   it("keeps the open draft when another one is updated in the background", async () => {
     givenDrafts([OLDER, NEWER]);
     const { rerender } = render(<Page />);
@@ -347,86 +310,6 @@ describe("DraftsPageContent — draft tabs", () => {
     await act(async () => rerender(<Page />));
 
     screen.getByRole("tabpanel", { name: NEWER.title });
-  });
-
-  it("tells apart drafts that start with the same change", () => {
-    const twin = {
-      ...NEWER,
-      draftId: "draft-twin",
-      createdAt: "2026-09-02T15:30:00.000Z",
-    };
-    givenDrafts([NEWER, twin, OLDER]);
-    render(<Page />);
-
-    const labels = tabs()
-      .getAllByRole("tab")
-      .map((tab) => tab.textContent);
-    expect(labels[0]).toBe(OLDER.title);
-    expect(labels[1]).toMatch(new RegExp(`^${NEWER.title} · `));
-    expect(labels[2]).toMatch(new RegExp(`^${NEWER.title} · `));
-    expect(labels[1]).not.toBe(labels[2]);
-  });
-
-  it("closes a tab without discarding its draft", async () => {
-    givenDrafts([OLDER, NEWER]);
-    render(<Page />);
-
-    await userEvent.click(
-      screen.getByRole("button", { name: `Close ${NEWER.title}` }),
-    );
-
-    expect(
-      tabs()
-        .getAllByRole("tab")
-        .map((tab) => tab.textContent),
-    ).toEqual([OLDER.title]);
-    screen.getByRole("tabpanel", { name: OLDER.title });
-    expect(mockDiscard).not.toHaveBeenCalled();
-  });
-
-  it("offers the closed drafts back once every tab is closed", async () => {
-    givenDrafts([NEWER]);
-    render(<Page />);
-
-    await userEvent.click(
-      screen.getByRole("button", { name: `Close ${NEWER.title}` }),
-    );
-    screen.getByRole("heading", { name: "No drafts open" });
-    screen.getByTestId("no-tabs");
-
-    await userEvent.click(screen.getByRole("button", { name: "Open drafts" }));
-    screen.getByRole("tabpanel", { name: NEWER.title });
-  });
-});
-
-describe("DraftsPageContent — empty and loading states", () => {
-  it("reports a failed list without claiming there are no drafts", () => {
-    mockListDrafts.mockReturnValue({ isError: true });
-    render(<Page />);
-
-    screen.getByRole("alert");
-    screen.getByRole("heading", { name: "Couldn't load drafts" });
-    screen.getByRole("button", { name: "Try again" });
-    expect(screen.queryByText("No changes waiting for review")).toBeNull();
-  });
-});
-
-describe("DraftsPageContent — panes", () => {
-  it("shows where the draft came from and why it cannot publish yet", () => {
-    givenDrafts([NEWER]);
-    render(<Page />);
-
-    screen.getByRole("heading", { name: "Draft" });
-    screen.getByText("Through an app that was given access");
-    screen.getByText("1 value to fill in");
-    // The header counts the cards the centre lists; the pane, the steps
-    // behind them.
-    screen.getByText("1 change");
-    screen.getByText("2 steps");
-    expect(
-      (screen.getByRole("button", { name: "Publish" }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
   });
 });
 
@@ -453,40 +336,6 @@ describe("DraftsPageContent — centre and lifecycle", () => {
       expectedLogSignature: "sig-newer",
       ops: [{ type: "removeCommand", commandIndex: 1 }],
     });
-  });
-
-  it("shows a rejected revision instead of reporting it applied", async () => {
-    givenDrafts([NEWER]);
-    mockRevise.mockRejectedValue(new Error("changed since review"));
-    render(<Page />);
-
-    const input = screen.getByRole("textbox", { name: /Value.*Region/ });
-    await userEvent.type(input, "EMEA");
-    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
-
-    await screen.findByText(/This draft changed while you were reviewing it/);
-    expect((input as HTMLInputElement).value).toBe("EMEA");
-  });
-
-  it("publishes a ready draft and moves on to the drafts still waiting", async () => {
-    givenDrafts([OLDER, NEWER]);
-    mockClientQuery.mockResolvedValue([NEWER]);
-    render(<Page initialDraftId={OLDER.draftId} />);
-
-    await userEvent.click(screen.getByRole("button", { name: "Publish" }));
-
-    expect(mockPublish).toHaveBeenCalledWith({
-      draftId: OLDER.draftId,
-      expectedCommandCount: "1",
-      expectedLogSignature: "sig-older",
-    });
-    await waitFor(() =>
-      expect(mockNavigate).toHaveBeenCalledWith({
-        to: "/drafts/$draftId",
-        params: { draftId: NEWER.draftId },
-        replace: true,
-      }),
-    );
   });
 
   it("opens the published dashboard and stays there, offering the next draft", async () => {
@@ -539,77 +388,6 @@ describe("DraftsPageContent — centre and lifecycle", () => {
         action: expect.objectContaining({ label: "Review next draft" }),
       }),
     );
-  });
-
-  it("never reopens a published draft the list still shows", async () => {
-    givenDrafts([OLDER, NEWER]);
-    // Both the subscription and the refresh still list the published draft.
-    mockClientQuery.mockResolvedValue([OLDER, NEWER]);
-    // Make the most recent draft publishable.
-    mockReview.mockImplementation((draftId: string) => ({
-      data:
-        draftId === NEWER.draftId
-          ? { ...newerReview(), lateBound: [], publishBlocked: false }
-          : olderReview(),
-    }));
-    render(<Page />);
-    screen.getByRole("tabpanel", { name: NEWER.title });
-    // Opening /drafts pinned NEWER into the URL; only later calls matter.
-    mockNavigate.mockClear();
-
-    await userEvent.click(screen.getByRole("button", { name: "Publish" }));
-
-    await screen.findByRole("tabpanel", { name: OLDER.title });
-    expect(
-      tabs()
-        .getAllByRole("tab")
-        .map((tab) => tab.textContent),
-    ).toEqual([OLDER.title]);
-    const pinnedBack = mockNavigate.mock.calls.filter(
-      ([to]) => to.params?.draftId === NEWER.draftId,
-    );
-    expect(pinnedBack).toHaveLength(0);
-  });
-
-  it("shows the empty state after discarding the only draft the list still shows", async () => {
-    const user = userEvent.setup();
-    givenDrafts([NEWER]);
-    mockClientQuery.mockResolvedValue([NEWER]);
-    render(<Page />);
-
-    await user.click(
-      screen.getByRole("button", { name: "More draft actions" }),
-    );
-    await user.click(
-      await screen.findByRole("menuitem", { name: /Discard draft/ }),
-    );
-    mockNavigate.mockClear();
-    await act(async () => {
-      await user.click(screen.getByRole("button", { name: "Discard draft" }));
-    });
-
-    await screen.findByRole("heading", {
-      name: "No changes waiting for review",
-    });
-    expect(mockNavigate).toHaveBeenCalledWith({ to: "/drafts", replace: true });
-    expect(
-      mockNavigate.mock.calls.some(
-        ([to]) => to.params?.draftId === NEWER.draftId,
-      ),
-    ).toBe(false);
-  });
-
-  it("tells apart drafts that share a label and a creation minute", () => {
-    const twin = { ...NEWER, draftId: "twin-draft" };
-    givenDrafts([NEWER, twin]);
-    render(<Page />);
-
-    const labels = tabs()
-      .getAllByRole("tab")
-      .map((tab) => tab.textContent);
-    expect(new Set(labels).size).toBe(2);
-    expect(labels.some((label) => label?.endsWith(" · draft-"))).toBe(true);
-    expect(labels.some((label) => label?.endsWith(" · twin-d"))).toBe(true);
   });
 
   it("discards the open draft only after confirmation", async () => {

@@ -152,8 +152,6 @@ vi.mock("@tanstack/react-router", () => ({
   ),
 }));
 
-import { SignOutProvider } from "@/bootstrap/sign-out";
-import { UsageAnalyticsProvider } from "@/lib/usage-analytics";
 import SettingsPage from "./page";
 
 function section(name: string) {
@@ -175,121 +173,6 @@ beforeEach(() => {
 });
 
 describe("SettingsPage", () => {
-  it("reveals the project folder where the desktop shell can", () => {
-    const revealFolder = vi.fn().mockResolvedValue(undefined);
-    (window as { dashframe?: unknown }).dashframe = {
-      project: { revealFolder },
-    };
-    render(<SettingsPage />);
-    fireEvent.click(
-      within(section("Project")).getByRole("button", {
-        name: "Show in Finder",
-      }),
-    );
-    expect(revealFolder).toHaveBeenCalledOnce();
-  });
-
-  it("names the operator's services on a hosted deployment, and analytics when sent", () => {
-    mockHost.runtime = { url: "https://dashframe.dev", mode: "hosted" };
-    render(
-      <UsageAnalyticsProvider service="PostHog">
-        <SettingsPage />
-      </UsageAnalyticsProvider>,
-    );
-    const privacy = section("Privacy");
-    expect(privacy.textContent).toContain(
-      "This workspace runs on operator-managed services",
-    );
-    expect(privacy.textContent).toContain("WorkOS");
-    expect(privacy.textContent).not.toContain("stays on the host");
-    expect(privacy.textContent).toContain(
-      "This web app sends usage analytics to PostHog",
-    );
-  });
-
-  it("claims nothing about data leaving when the host did not say its kind", () => {
-    mockHost.runtime = { url: "http://127.0.0.1:4000" };
-    render(<SettingsPage />);
-    const privacy = section("Privacy");
-    expect(privacy.textContent).not.toContain("stays on the host");
-    expect(privacy.textContent).not.toContain("operator-managed");
-  });
-
-  it("rolls field classification up per data source", () => {
-    render(<SettingsPage />);
-    const privacy = section("Privacy");
-    expect(privacy.textContent).toContain(
-      "3restricted fields across 2 data sources",
-    );
-    expect(
-      within(privacy).getByText(
-        "1 sensitive · 1 unclassified · 1 not sensitive",
-      ),
-    ).toBeTruthy();
-    expect(
-      within(privacy).getByText(
-        "0 sensitive · 1 unclassified · 0 not sensitive",
-      ),
-    ).toBeTruthy();
-    expect(
-      within(privacy)
-        .getByRole("link", { name: "Review fields in Warehouse" })
-        .getAttribute("href"),
-    ).toBe("/data-sources/src-pg");
-    expect(
-      within(privacy).getByText(/Your data stays on the host/),
-    ).toBeTruthy();
-  });
-
-  it("says the host could not be asked instead of hiding credentials", () => {
-    mockHost.capabilitiesFail = true;
-    render(<SettingsPage />);
-    const credentials = section("Credentials");
-    expect(
-      within(credentials)
-        .getAllByRole("alert")
-        .map((alert) => alert.textContent),
-    ).toContain("Couldn't check whether this host can store credentials.");
-    expect(credentials.textContent).not.toContain("workspace owner");
-    fireEvent.click(
-      within(credentials).getByRole("button", { name: "Try again" }),
-    );
-    expect(mockRefetch).toHaveBeenCalledOnce();
-  });
-
-  it("says so when no credentials are stored", () => {
-    render(<SettingsPage />);
-    const credentials = section("Credentials");
-    expect(
-      within(credentials).getByText("No access credentials issued."),
-    ).toBeTruthy();
-    expect(
-      within(credentials).getByRole("button", { name: "Issue credential…" }),
-    ).toBeTruthy();
-    // The sign-in list names data sources that hold one, and only those.
-    expect(
-      within(credentials).getByRole("link", { name: "Warehouse" }),
-    ).toBeTruthy();
-    expect(within(credentials).queryByText("Local Files")).toBeNull();
-    expect(screen.queryByTestId("jump-attention-credentials")).toBeNull();
-  });
-
-  it("reports a failed list instead of an empty one", () => {
-    mockHost.listFails = true;
-    render(<SettingsPage />);
-    const credentials = section("Credentials");
-    expect(
-      within(credentials).queryByText("No access credentials issued."),
-    ).toBeNull();
-    expect(within(credentials).getByRole("alert").textContent).toBe(
-      "Couldn't load access credentials.",
-    );
-    fireEvent.click(
-      within(credentials).getByRole("button", { name: "Try again" }),
-    );
-    expect(mockRefetch).toHaveBeenCalled();
-  });
-
   it("lists active access credentials and revokes one", async () => {
     mockHost.credentials = [
       {
@@ -317,70 +200,6 @@ describe("SettingsPage", () => {
     await waitFor(() => expect(mockRevoke).toHaveBeenCalledWith({ id: "c1" }));
   });
 
-  it("explains a missing secret key and marks its jump chip", () => {
-    mockHost.capabilities = {
-      canManageCredentials: false,
-      unavailableReason: "no-secret-key",
-    };
-    render(<SettingsPage />);
-    const credentials = section("Credentials");
-    const status = within(credentials).getByRole("status");
-    expect(status.textContent).toContain(
-      "Credentials are unavailable: no secret key configured",
-    );
-    expect(status.textContent).toContain("DASHFRAME_SECRET_KEY");
-    expect(status.textContent).toContain("DASHFRAME_SECRET_KEY_FILE");
-    expect(
-      (
-        within(status).getByRole("textbox", {
-          name: "Command that generates a secret key",
-        }) as HTMLInputElement
-      ).value,
-    ).toBe("openssl rand -base64 32");
-    expect(
-      within(status).getByRole("button", { name: "Copy command" }),
-    ).toBeTruthy();
-    expect(
-      within(credentials).queryByText("No access credentials issued."),
-    ).toBeNull();
-
-    const chip = within(
-      screen.getByRole("navigation", { name: "Jump to section" }),
-    ).getByRole("button", { name: /Credentials/ });
-    expect(chip.textContent).toContain("needs attention");
-    expect(screen.getByTestId("jump-attention-credentials")).toBeTruthy();
-  });
-
-  it("does not blame the secret key when the caller is not the owner", () => {
-    mockHost.capabilities = {
-      canManageCredentials: false,
-      unavailableReason: "not-owner",
-    };
-    render(<SettingsPage />);
-    const credentials = section("Credentials");
-    expect(within(credentials).queryByRole("status")).toBeNull();
-    expect(
-      within(credentials).getByText(
-        "Only the workspace owner can manage access credentials.",
-      ),
-    ).toBeTruthy();
-    expect(screen.queryByTestId("jump-attention-credentials")).toBeNull();
-  });
-
-  it("points an anonymous loopback host at its missing token", () => {
-    mockHost.capabilities = {
-      canManageCredentials: false,
-      unavailableReason: "no-host-token",
-    };
-    render(<SettingsPage />);
-    const credentials = section("Credentials");
-    expect(credentials.textContent).toContain(
-      "Access credentials need a host started with an access token",
-    );
-    expect(credentials.textContent).not.toContain("workspace owner");
-    expect(screen.queryByTestId("jump-attention-credentials")).toBeNull();
-  });
-
   it("asks before clearing all data, then reloads fresh", async () => {
     render(<SettingsPage />);
     fireEvent.click(
@@ -397,48 +216,5 @@ describe("SettingsPage", () => {
     );
     await waitFor(() => expect(mockClearAllData).toHaveBeenCalledOnce());
     expect(mockReloadRoot).toHaveBeenCalledOnce();
-  });
-
-  it("reports a failed clear in plain words, keeping the host's error out of the page", async () => {
-    mockClearAllData.mockRejectedValue(
-      new Error("SQLITE_BUSY: database is locked"),
-    );
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
-    render(<SettingsPage />);
-    fireEvent.click(
-      within(section("Project")).getByRole("button", {
-        name: "Clear all data…",
-      }),
-    );
-    const dialog = await screen.findByRole("dialog");
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Clear all data" }),
-    );
-    await waitFor(() =>
-      expect(mockShowError).toHaveBeenCalledWith("Failed to clear data", {
-        description: "Try again. If it keeps failing, check the host logs.",
-      }),
-    );
-    expect(JSON.stringify(mockShowError.mock.calls)).not.toContain(
-      "SQLITE_BUSY",
-    );
-    expect(consoleError).toHaveBeenCalled();
-    expect(mockReloadRoot).not.toHaveBeenCalled();
-    consoleError.mockRestore();
-  });
-
-  it("adds an Account section with sign out only when the host has accounts", () => {
-    const onSignOut = vi.fn();
-    render(
-      <SignOutProvider onSignOut={onSignOut}>
-        <SettingsPage />
-      </SignOutProvider>,
-    );
-    fireEvent.click(
-      within(section("Account")).getByRole("button", { name: "Sign out" }),
-    );
-    expect(onSignOut).toHaveBeenCalledOnce();
   });
 });

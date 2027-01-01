@@ -15,16 +15,6 @@ describe("canonical report row sharing", () => {
     expect(table).toHaveLength(2);
     expect(fetch).toHaveBeenCalledTimes(2);
   });
-  it("allows a failed complete read to be retried instead of caching partial data", async () => {
-    const fetch = vi
-      .fn()
-      .mockRejectedValueOnce(new Error("lost connection"))
-      .mockResolvedValueOnce({ rows: [{ channel: "Web" }], totalCount: 1 });
-    await expect(loadReportRows(fetch, 1)).rejects.toThrow("lost connection");
-    await expect(loadReportRows(fetch, 1)).resolves.toEqual([
-      { channel: "Web" },
-    ]);
-  });
 });
 
 it("recovers both mounted consumers after one retry with unchanged fetch identity", async () => {

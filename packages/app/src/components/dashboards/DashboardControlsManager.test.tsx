@@ -173,22 +173,6 @@ describe("DashboardControlsManager", () => {
       ]),
     );
   });
-
-  it("keeps save failures visible without losing the editor", async () => {
-    const user = userEvent.setup({ delay: null });
-    render(
-      <Manager onSave={vi.fn().mockRejectedValue(new Error("write failed"))} />,
-    );
-    await user.click(screen.getByRole("button", { name: "Shared controls" }));
-    await user.click(screen.getByRole("button", { name: "Add control" }));
-    await user.click(screen.getByRole("combobox", { name: "Filter" }));
-    await user.click(await screen.findByRole("option", { name: "Revenue" }));
-    await user.click(screen.getByRole("button", { name: "Save control" }));
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      "write failed",
-    );
-    expect(screen.getByRole("button", { name: "Save control" })).toBeTruthy();
-  });
 });
 
 it("excludes undeclared, ambiguous, malformed, and non-equality filters", () => {

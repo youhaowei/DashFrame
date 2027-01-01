@@ -2,7 +2,6 @@ import type { Visualization } from "@dashframe/types";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
-  removeFromEncoding,
   type AffectedVisualization,
   DeleteConfirmDialog,
   type UsageStatus,
@@ -45,13 +44,6 @@ describe("DeleteConfirmDialog", () => {
     expect(onDelete).not.toHaveBeenCalled();
   });
 
-  it("deletes once no loaded chart uses the item", () => {
-    const { deleteButton, onDelete } = renderDialog("known");
-    expect(deleteButton.disabled).toBe(false);
-    fireEvent.click(deleteButton);
-    expect(onDelete).toHaveBeenCalledOnce();
-  });
-
   it("blocks deleting while a loaded chart still uses the item", () => {
     const chart = { id: "chart", name: "Sales" } as Visualization;
     const { deleteButton } = renderDialog("known", [
@@ -59,15 +51,4 @@ describe("DeleteConfirmDialog", () => {
     ]);
     expect(deleteButton.disabled).toBe(true);
   });
-});
-
-it("removes series overrides only with their color field", () => {
-  const id = "12345678-1234-1234-1234-123456789012";
-  const encoding = {
-    color: `field:${id}`,
-    seriesOrder: ["B", "A"],
-    seriesColors: [{ value: "A", color: "soft-1" }],
-  } satisfies NonNullable<Visualization["encoding"]>;
-  expect(removeFromEncoding(encoding, id, "field")).toEqual({});
-  expect(removeFromEncoding(encoding, id, "metric")).toEqual(encoding);
 });

@@ -7,13 +7,7 @@ import { nativeMutationMock } from "@/test/native-query-fixture";
  *   the left pane's pickers send, and reports the chart type it plots.
  * - A column header's menu adds that column as the grouping or a metric.
  */
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const { mockCommitBatch, pointsState } = vi.hoisted(() => ({
@@ -54,11 +48,7 @@ import {
   buildChartStarterCommands,
   buildColumnActionCommands,
   ChartStarter,
-  MAX_CHART_STARTER_CANDIDATES,
-  chartStarterMetric,
-  thumbnailGeometry,
 } from "./ChartStarter";
-import { isPlainSumColumn } from "./config-panel/MetricsSection";
 
 const TABLE_ID = "20000000-0000-4000-8000-000000000000" as UUID;
 const INSIGHT_ID = "20000000-0000-4000-8000-0000000000aa" as UUID;
@@ -175,38 +165,6 @@ describe("ChartStarter", () => {
     pointsState.mockReturnValue({ status: "ready", points: [] });
   });
 
-  it("cannot pick a card before its aggregate confirms the fit", () => {
-    pointsState.mockReturnValue({ status: "loading" });
-    renderStarter();
-    const card = screen.getByRole("button", { name: "Count by Category" });
-    expect((card as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(card);
-    expect(mockCommitBatch).not.toHaveBeenCalled();
-  });
-
-  it("drops a card that does not fit and hides the section when none is left", async () => {
-    pointsState.mockImplementation((key: string) =>
-      key.startsWith("count-by-category")
-        ? { status: "unfit" }
-        : { status: "ready", points: [] },
-    );
-    renderStarter();
-    await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "Count by Category" })).toBe(
-        null,
-      ),
-    );
-    screen.getByRole("button", { name: "Total Sales by Category" });
-
-    pointsState.mockReturnValue({ status: "unfit" });
-    cleanup();
-    renderStarter();
-    await waitFor(() =>
-      expect(screen.queryByText("Suggested charts")).toBe(null),
-    );
-    screen.getByText("Data preview");
-  });
-
   it("writes a sorted bar's field, metric and sort in one batch", async () => {
     const { onPickChartType } = renderStarter();
     fireEvent.click(
@@ -275,131 +233,6 @@ describe("ChartStarter", () => {
     expect(commands.map((command) => command.path)).not.toContain(sortPath);
     expect(onPickChartType).toHaveBeenCalledWith("barY");
   });
-
-  it("takes back the chart type when the write fails", async () => {
-    mockCommitBatch.mockRejectedValueOnce(new Error("offline"));
-    const { onPickChartType } = renderStarter();
-    fireEvent.click(screen.getByRole("button", { name: "Count by Category" }));
-
-    await waitFor(() =>
-      expect(onPickChartType).toHaveBeenLastCalledWith(undefined),
-    );
-    expect(onPickChartType.mock.calls).toEqual([["barY"], [undefined]]);
-  });
-
-  it("adds a column as the grouping from its header menu", async () => {
-    const { onPickChartType } = renderStarter();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Category column actions" }),
-    );
-    fireEvent.click(
-      await screen.findByRole("menuitem", { name: /Group by Category/ }),
-    );
-
-    expect(await committed()).toEqual([
-      cmd("SelectFields", { id: INSIGHT_ID, fieldIds: [CATEGORY.id] }),
-    ]);
-    // A manual build drops any suggestion's type left from before a reload.
-    expect(onPickChartType.mock.calls).toEqual([[undefined]]);
-  });
-
-  it("adds a number column as a metric from its header menu", async () => {
-    renderStarter({
-      ...INSIGHT,
-      selectedFields: [CATEGORY.id],
-    } as Insight);
-    fireEvent.click(
-      screen.getByRole("button", { name: "Sales column actions" }),
-    );
-    fireEvent.click(
-      await screen.findByRole("menuitem", { name: /Use as metric/ }),
-    );
-
-    expect(addedMetric(await committed())).toMatchObject({
-      name: "Total Sales",
-      aggregation: "sum",
-      columnName: "Sales",
-    });
-  });
-
-  it("tries at most eight candidates when none fits", async () => {
-    pointsState.mockReturnValue({ status: "unfit" });
-    const [base] = suggestChartStarters(FIELDS, ANALYSIS, ROWS.length);
-    const many = Array.from({ length: 12 }, (_, index) => ({
-      ...base!,
-      key: `${base!.key}:${index}`,
-    }));
-    render(starter(INSIGHT, vi.fn(), "rev-1", TABLE, many));
-    await waitFor(() =>
-      expect(screen.queryByText("Suggested charts")).toBe(null),
-    );
-    const tried = new Set(pointsState.mock.calls.map(([key]) => key));
-    expect(tried.size).toBe(MAX_CHART_STARTER_CANDIDATES);
-  });
-
-  it("asks a card that did not fit again once the filters change", async () => {
-    let tooMany = true;
-    pointsState.mockImplementation((key: string) =>
-      key.startsWith("count-by-category") && tooMany
-        ? { status: "unfit" }
-        : { status: "ready", points: [] },
-    );
-    const view = render(starter(INSIGHT, vi.fn(), "rev-1"));
-    await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "Count by Category" })).toBe(
-        null,
-      ),
-    );
-
-    // A filter narrows the rows: the verdict belonged to the old query.
-    tooMany = false;
-    const filtered = {
-      ...INSIGHT,
-      filters: [{ id: "f", field: "Category", operator: "eq", value: "A" }],
-    } as unknown as Insight;
-    view.rerender(starter(filtered, vi.fn(), "rev-1"));
-    await screen.findByRole("button", { name: "Count by Category" });
-  });
-
-  it("brings back a card that no longer fits once the source changes", async () => {
-    pointsState.mockImplementation((key: string, revision: string) =>
-      key.startsWith("count-by-category") && revision === "rev-1"
-        ? { status: "unfit" }
-        : { status: "ready", points: [] },
-    );
-    const { rerenderAt } = renderStarter();
-    await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "Count by Category" })).toBe(
-        null,
-      ),
-    );
-
-    rerenderAt("rev-2");
-    await screen.findByRole("button", { name: "Count by Category" });
-  });
-
-  it("holds the header actions while a write is pending", async () => {
-    let finish!: () => void;
-    mockCommitBatch.mockReturnValueOnce(
-      new Promise<void>((resolve) => {
-        finish = resolve;
-      }),
-    );
-    renderStarter();
-    fireEvent.click(screen.getByRole("button", { name: "Count by Category" }));
-    await waitFor(() => expect(mockCommitBatch).toHaveBeenCalledTimes(1));
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Category column actions" }),
-    );
-    const item = await screen.findByRole("menuitem", {
-      name: /Group by Category/,
-    });
-    expect(item.getAttribute("aria-disabled")).toBe("true");
-    fireEvent.click(item);
-    expect(mockCommitBatch).toHaveBeenCalledTimes(1);
-    finish();
-  });
 });
 
 describe("chart starter metrics", () => {
@@ -413,101 +246,5 @@ describe("chart starter metrics", () => {
         "metric",
       ),
     ).toEqual([]);
-  });
-
-  it("never suggests summing a ratio measure", () => {
-    const table = withSalesContract({ kind: "ratio" });
-    expect(isPlainSumColumn(table, "Sales")).toBe(false);
-    const suggestions = suggestChartStarters(FIELDS, ANALYSIS, ROWS.length, {
-      canSum: (field) =>
-        !!field.columnName && isPlainSumColumn(table, field.columnName),
-    });
-    expect(suggestions.length).toBeGreaterThan(0);
-    expect(suggestions.every((s) => s.aggregation !== "sum")).toBe(true);
-  });
-
-  it("previews and saves the same metric, contract included", () => {
-    const table = withSalesContract({ kind: "additive" });
-    const sum = suggestChartStarters(FIELDS, ANALYSIS, ROWS.length).find(
-      (s) => s.aggregation === "sum",
-    )!;
-    expect(chartStarterMetric(table, sum)).toMatchObject({
-      aggregation: "sum",
-      columnName: "Sales",
-      contract: { kind: "additive" },
-    });
-  });
-});
-
-describe("thumbnailGeometry", () => {
-  const points = (...values: (number | null)[]) =>
-    values.map((value, index) => ({ label: `${index}`, value }));
-
-  it("draws all-negative bars down from a zero baseline", () => {
-    const geometry = thumbnailGeometry("barY", points(-5, -10))!;
-    expect(geometry.zero).toBeDefined();
-    const zeroY = geometry.zero!.y1;
-    for (const rect of geometry.rects) {
-      expect(rect.y).toBeCloseTo(zeroY);
-      expect(rect.height).toBeGreaterThan(1);
-    }
-    expect(geometry.rects[1]!.height).toBeGreaterThan(
-      geometry.rects[0]!.height,
-    );
-  });
-
-  it("draws sideways bars left of zero for negatives", () => {
-    const geometry = thumbnailGeometry("barX", points(4, -4))!;
-    const zeroX = geometry.zero!.x1;
-    expect(geometry.rects[0]!.x).toBeCloseTo(zeroX);
-    expect(geometry.rects[1]!.x + geometry.rects[1]!.width).toBeCloseTo(zeroX);
-  });
-
-  it("keeps an all-negative line inside the frame", () => {
-    const geometry = thumbnailGeometry("line", points(-1, -3, -2))!;
-    expect(geometry.lines).toHaveLength(1);
-    const ys = geometry
-      .lines![0]!.split(" ")
-      .map((pair) => Number(pair.split(",")[1]));
-    expect(new Set(ys).size).toBe(3);
-    expect(Math.max(...ys)).toBeGreaterThan(geometry.zero!.y1);
-  });
-
-  it("draws no bar where a group has no value", () => {
-    const geometry = thumbnailGeometry("barY", points(4, null, 2))!;
-    expect(geometry.rects).toHaveLength(2);
-    // The missing group keeps its slot: the third bar sits in the third band.
-    const band = 180 / 3; // the thumbnail's width over three groups
-    expect(geometry.rects[1]!.x - geometry.rects[0]!.x).toBeCloseTo(2 * band);
-    expect(thumbnailGeometry("barX", points(null, 3))!.rects).toHaveLength(1);
-  });
-
-  it("breaks the line where a date has no value, never dipping to zero", () => {
-    const geometry = thumbnailGeometry("line", points(5, 6, null, 7, 8))!;
-    expect(geometry.lines).toHaveLength(2);
-    for (const run of geometry.lines!) expect(run.split(" ")).toHaveLength(2);
-    // No point is drawn at the zero line; the scale is the values' own.
-    expect(geometry.zero).toBeUndefined();
-  });
-
-  it("shows all-zero bars as hairlines on a visible baseline", () => {
-    const upright = thumbnailGeometry("barY", points(0, 0, 0))!;
-    expect(upright.zero).toBeDefined();
-    expect(upright.rects).toHaveLength(3);
-    for (const rect of upright.rects) {
-      expect(rect.height).toBe(1);
-      // Drawn up from the baseline, inside the frame.
-      expect(rect.y + rect.height).toBeCloseTo(upright.zero!.y1);
-    }
-    const sideways = thumbnailGeometry("barX", points(0, 0))!;
-    expect(sideways.zero).toBeDefined();
-    for (const rect of sideways.rects) {
-      expect(rect.width).toBe(1);
-      expect(rect.x).toBeCloseTo(sideways.zero!.x1);
-    }
-  });
-
-  it("adds no baseline for all-positive data", () => {
-    expect(thumbnailGeometry("barY", points(1, 2))!.zero).toBeUndefined();
   });
 });

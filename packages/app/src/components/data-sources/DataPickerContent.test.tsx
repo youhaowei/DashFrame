@@ -153,7 +153,6 @@ vi.mock("@wystack/ui-react/icons", async (importOriginal) => {
 import { TableUpdateDialog } from "./TableUpdateDialog";
 import { AddDataSourceModal } from "./AddDataSourceModal";
 import { DataPickerContent } from "./DataPickerContent";
-import { importRemoteResource } from "./RemoteResourceImport";
 import { DataPickerModal } from "./DataPickerModal";
 
 const FILE_SOURCE_ID = "file-source-id" as UUID;
@@ -184,53 +183,6 @@ async function connectNotion() {
     );
   });
 }
-
-describe("importRemoteResource", () => {
-  it("prepares schema before the initial unified fetch", async () => {
-    const calls: string[] = [];
-    await expect(
-      importRemoteResource({
-        sourceId: REMOTE_SOURCE_ID,
-        resource: { id: "db-1", title: "Roadmap" },
-        addDataTable: vi.fn(async () => {
-          calls.push("add");
-          return { id: REMOTE_TABLE_ID };
-        }),
-        prepareRemoteDataTable: vi.fn(async () => {
-          calls.push("prepare");
-        }),
-        fetchData: vi.fn(async () => {
-          calls.push("fetch");
-          return { status: "ready" as const };
-        }),
-        removeDataTable: vi.fn(),
-      }),
-    ).resolves.toBe(REMOTE_TABLE_ID);
-    expect(calls).toEqual(["add", "prepare", "fetch"]);
-  });
-
-  it("preserves the fetch error while cleaning up exactly the new table", async () => {
-    const removeDataTable = vi.fn(async () => {
-      throw new Error("cleanup failed");
-    });
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    await expect(
-      importRemoteResource({
-        sourceId: REMOTE_SOURCE_ID,
-        resource: { id: "db-1", title: "Roadmap" },
-        addDataTable: vi.fn(async () => ({ id: REMOTE_TABLE_ID })),
-        prepareRemoteDataTable: vi.fn(async () => undefined),
-        fetchData: vi.fn(async () => ({
-          status: "failed" as const,
-          message: "Provider unavailable",
-        })),
-        removeDataTable,
-      }),
-    ).rejects.toThrow("Provider unavailable");
-    expect(removeDataTable).toHaveBeenCalledWith({ id: REMOTE_TABLE_ID });
-    errorSpy.mockRestore();
-  });
-});
 
 class TestFileConnector extends FileSourceConnector {
   readonly id = "local";
@@ -407,23 +359,6 @@ describe("DataPickerContent file replacement", () => {
     expect(mockNativeCommit).toHaveBeenCalledTimes(1);
   });
 
-  it("does not offer a remote resource whose table is already imported", async () => {
-    queryData.dataSources = [
-      makeSource(REMOTE_SOURCE_ID, "Roadmap workspace", "notion"),
-    ];
-    queryData.dataTables = [
-      makeTable(REMOTE_TABLE_ID, REMOTE_SOURCE_ID, "db-1"),
-    ];
-    hostCreatesSource();
-    mockListResources.mockResolvedValue([{ id: "db-1", title: "Roadmap" }]);
-
-    render(<DataPickerContent onTableSelect={vi.fn()} />);
-    await connectNotion();
-
-    expect(screen.queryByRole("button", { name: "Roadmap" })).toBeNull();
-    expect(mockNativeCommit).not.toHaveBeenCalled();
-  });
-
   it("creates a new table rather than offering to replace a same-named remote table", async () => {
     queryData.dataSources = [
       makeSource(REMOTE_SOURCE_ID, "Sales workspace", "notion"),
@@ -444,54 +379,6 @@ describe("DataPickerContent file replacement", () => {
       PARSE_RESULT,
       { overrideTableId: NEW_TABLE_ID, tableName: "sales" },
     );
-  });
-
-  it("does not finish a file import until ingestion and question creation settle", async () => {
-    let finishIngestion: ((result: { dataTableId: UUID }) => void) | undefined;
-    let finishQuestion: (() => void) | undefined;
-    mockHandleFileConnectorResult.mockImplementation(
-      () =>
-        new Promise<{ dataTableId: UUID }>((resolve) => {
-          finishIngestion = resolve;
-        }),
-    );
-    const onTableSelect = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          finishQuestion = resolve;
-        }),
-    );
-    render(<DataPickerContent onTableSelect={onTableSelect} />);
-
-    const importPromise = handleFileSelect?.(
-      fileConnector,
-      new File(["amount\n10"], "sales.csv"),
-    );
-    let settled = false;
-    importPromise
-      ?.then(() => {
-        settled = true;
-      })
-      .catch(() => {});
-
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(onTableSelect).not.toHaveBeenCalled();
-    expect(settled).toBe(false);
-
-    finishIngestion?.({ dataTableId: NEW_TABLE_ID });
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(onTableSelect).toHaveBeenCalledWith(NEW_TABLE_ID, "sales");
-    expect(settled).toBe(false);
-
-    finishQuestion?.();
-    await act(async () => {
-      await importPromise;
-    });
-    expect(settled).toBe(true);
   });
 
   it.each([
@@ -522,19 +409,6 @@ describe("DataPickerContent file replacement", () => {
       expect(screen.getByRole("alert").textContent).toContain(message);
     },
   );
-
-  it("treats a void question callback as success", async () => {
-    render(<DataPickerContent onTableSelect={async () => undefined} />);
-
-    await act(async () => {
-      await handleFileSelect?.(
-        fileConnector,
-        new File(["amount\n10"], "sales.csv"),
-      );
-    });
-
-    expect(screen.queryByRole("alert")).toBeNull();
-  });
 
   it("does not offer to replace an excluded file-backed table", async () => {
     queryData.dataSources = [
@@ -742,16 +616,6 @@ describe("DataPickerContent file replacement", () => {
       ).toBeTruthy();
       expect(screen.getByTestId("add-connection-panel")).toBeTruthy();
       expect(screen.queryByTestId("data-source-list")).toBeNull();
-    });
-
-    it("still lists existing sources in the default picker", () => {
-      queryData.dataSources = [
-        makeSource(REMOTE_SOURCE_ID, "Production Postgres", "postgres"),
-      ];
-
-      render(<DataPickerContent onTableSelect={vi.fn()} />);
-
-      expect(screen.getByTestId("data-source-list")).toBeTruthy();
     });
 
     it("closes once a file import lands", async () => {

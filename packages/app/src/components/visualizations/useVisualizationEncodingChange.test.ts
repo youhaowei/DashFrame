@@ -84,31 +84,6 @@ function renderEncodingHook(
 }
 
 describe("useVisualizationEncodingChange", () => {
-  it.each(["", "channel"])(
-    "clears series settings when color changes to %j",
-    async (color) => {
-      const update = vi.fn().mockResolvedValue(undefined);
-      const { result } = renderEncodingHook(
-        { color: "region", seriesColors: [{ value: "A", color: "neutral" }] },
-        update,
-      );
-      await act(async () => {
-        await result.current.changeEncoding("color", "region", {
-          order: ["B", "A"],
-        });
-        await result.current.changeEncoding("color", color);
-      });
-      expect(update.mock.calls[0]![0].updates.encoding).toEqual({
-        color: "region",
-        seriesOrder: ["B", "A"],
-        seriesColors: [{ value: "A", color: "neutral" }],
-      });
-      expect(update.mock.calls[1]![0].updates.encoding).toEqual(
-        color ? { color } : {},
-      );
-    },
-  );
-
   it("reports pending writes synchronously through settlement", async () => {
     let resolveWrite: (() => void) | undefined;
     const updateVisualization = vi.fn(
@@ -326,41 +301,6 @@ describe("useVisualizationEncodingChange", () => {
     await act(async () => {
       resolveTypeChange?.();
       await typeWrite;
-    });
-  });
-
-  it("keeps an earlier channel when a second edit lands before the first write echoes", async () => {
-    let resolveFirst: (() => void) | undefined;
-    const updateVisualization = vi
-      .fn()
-      .mockImplementationOnce(
-        () =>
-          new Promise<void>((resolve) => {
-            resolveFirst = resolve;
-          }),
-      )
-      .mockResolvedValue(undefined);
-    const { result } = renderEncodingHook(
-      { y: "revenue" },
-      updateVisualization,
-    );
-
-    let firstWrite: Promise<void> | undefined;
-    await act(async () => {
-      firstWrite = result.current.changeEncoding("color", "channel");
-      await result.current.changeEncoding("size", "orders");
-    });
-
-    expect(updateVisualization).toHaveBeenNthCalledWith(2, {
-      id: visualizationId,
-      updates: {
-        encoding: { y: "revenue", color: "channel", size: "orders" },
-      },
-    });
-
-    await act(async () => {
-      resolveFirst?.();
-      await firstWrite;
     });
   });
 

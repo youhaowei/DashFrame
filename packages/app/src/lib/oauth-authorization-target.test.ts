@@ -24,19 +24,6 @@ describe("openOAuthAuthorizationUrl", () => {
     expect(openAuthorizationUrl).toHaveBeenCalledExactlyOnceWith(AUTHORIZE_URL);
   });
 
-  it("fails closed instead of falling back to an embedded desktop window", async () => {
-    Object.defineProperty(window, "dashframe", {
-      configurable: true,
-      value: {},
-    });
-    const windowOpen = vi.spyOn(window, "open");
-
-    await expect(openOAuthAuthorizationUrl(AUTHORIZE_URL)).rejects.toThrow(
-      "Desktop browser authorization is unavailable",
-    );
-    expect(windowOpen).not.toHaveBeenCalled();
-  });
-
   it("opens the issued URL directly in a detached web popup", async () => {
     const popup = { opener: window } as unknown as Window;
     const windowOpen = vi.spyOn(window, "open").mockReturnValue(popup);

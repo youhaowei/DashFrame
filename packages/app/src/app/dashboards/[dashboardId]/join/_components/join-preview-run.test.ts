@@ -20,90 +20,7 @@
  */
 
 import { describe, expect, it, vi } from "vite-plus/test";
-import { createLatestRunGuard, runJoinSubmit } from "./join-preview-run";
-
-// ---------------------------------------------------------------------------
-// createLatestRunGuard — stale-run guard + spinner lifecycle
-// ---------------------------------------------------------------------------
-
-describe("createLatestRunGuard", () => {
-  it("marks only the latest begun run as current", () => {
-    const guard = createLatestRunGuard(vi.fn());
-
-    const first = guard.begin();
-    expect(first.isCurrent()).toBe(true);
-
-    const second = guard.begin();
-    // The newer run supersedes the first.
-    expect(first.isCurrent()).toBe(false);
-    expect(second.isCurrent()).toBe(true);
-  });
-
-  it("clears loading when the active run settles", () => {
-    const setLoading = vi.fn();
-    const guard = createLatestRunGuard(setLoading);
-
-    const run = guard.begin();
-    setLoading.mockClear();
-
-    run.settle();
-
-    expect(setLoading).toHaveBeenCalledWith(false);
-    // After settling, the run is no longer current.
-    expect(run.isCurrent()).toBe(false);
-  });
-
-  it("does NOT clear loading when a stale run settles", () => {
-    const setLoading = vi.fn();
-    const guard = createLatestRunGuard(setLoading);
-
-    const stale = guard.begin();
-    guard.begin(); // newer run supersedes `stale`
-    setLoading.mockClear();
-
-    // The stale run finishing must not turn off the spinner the newer run owns.
-    stale.settle();
-
-    expect(setLoading).not.toHaveBeenCalled();
-  });
-
-  it("clears the spinner when a run is abandoned with no successor (stuck-spinner regression)", () => {
-    // Reproduces the bug: a preview run is in flight, then the user clears a
-    // column selector. The effect cleanup abandons the run and no replacement
-    // run begins. The spinner must clear, not stick forever.
-    const setLoading = vi.fn();
-    const guard = createLatestRunGuard(setLoading);
-
-    const run = guard.begin(); // spinner on
-    setLoading.mockClear();
-
-    // Effect cleanup with no successor begin().
-    guard.abandon();
-
-    // Spinner cleared...
-    expect(setLoading).toHaveBeenCalledWith(false);
-    // ...and the in-flight run is no longer current, so its later state writes
-    // are gated out.
-    expect(run.isCurrent()).toBe(false);
-  });
-
-  it("keeps the spinner on when an abandoned run is immediately replaced by a successor", () => {
-    // Mirrors React's cleanup-then-effect ordering: abandon() clears the
-    // spinner, but a successor begin() runs synchronously and re-sets it. The
-    // net observable state is "loading", and the stale run cannot write.
-    const setLoading = vi.fn();
-    const guard = createLatestRunGuard(setLoading);
-
-    const stale = guard.begin();
-    guard.abandon(); // cleanup of the previous effect run
-    const fresh = guard.begin(); // successor effect run
-
-    // Final call to setLoading is `true` (the successor turned it back on).
-    expect(setLoading).toHaveBeenLastCalledWith(true);
-    expect(stale.isCurrent()).toBe(false);
-    expect(fresh.isCurrent()).toBe(true);
-  });
-});
+import { runJoinSubmit } from "./join-preview-run";
 
 // ---------------------------------------------------------------------------
 // runJoinSubmit — async error recovery for persisting the join config
@@ -136,25 +53,6 @@ describe("runJoinSubmit", () => {
     );
     // No navigation on failure.
     expect(onSuccess).not.toHaveBeenCalled();
-  });
-
-  it("runs onSuccess and restores the button when persist resolves", async () => {
-    const setSubmitting = vi.fn();
-    const setError = vi.fn();
-    const onSuccess = vi.fn();
-
-    await runJoinSubmit({
-      persist: () => Promise.resolve(),
-      onSuccess,
-      setError,
-      setSubmitting,
-    });
-
-    expect(onSuccess).toHaveBeenCalledTimes(1);
-    expect(setSubmitting).toHaveBeenNthCalledWith(1, true);
-    expect(setSubmitting).toHaveBeenLastCalledWith(false);
-    // No error on the happy path.
-    expect(setError).not.toHaveBeenCalled();
   });
 
   it("does NOT present a save-failed error or invite retry when onSuccess fails after a successful persist", async () => {

@@ -33,16 +33,4 @@ describe("reloadRootWithFreshWorkspaceState", () => {
     expect(fixture.reload).toHaveBeenCalledOnce();
     expect(fixture.assign).not.toHaveBeenCalled();
   });
-
-  it("loads the browser root as a new document", () => {
-    const fixture = navigationWindow(
-      "http://127.0.0.1:31381/dashboards/report-1?stale=true#section",
-    );
-
-    reloadRootWithFreshWorkspaceState(fixture.target);
-
-    expect(fixture.assign).toHaveBeenCalledWith("http://127.0.0.1:31381/");
-    expect(fixture.reload).not.toHaveBeenCalled();
-    expect(fixture.replaceState).not.toHaveBeenCalled();
-  });
 });

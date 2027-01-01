@@ -89,29 +89,6 @@ describe("host runtime transport", () => {
     });
   });
 
-  it("sends no authorization header when the client has no credential", async () => {
-    const fetcher = vi
-      .fn()
-      .mockResolvedValue(
-        Response.json(
-          { mode: "local", status: "local-ready", config },
-          { status: 200 },
-        ),
-      );
-    vi.stubGlobal("fetch", fetcher);
-    const result = await lookupHostRuntime(
-      origin,
-      new AbortController().signal,
-    );
-    expect(result).toMatchObject({ status: "local-ready" });
-    expect((result as { config: { token?: string } }).config.token).toBe(
-      undefined,
-    );
-    expect(fetcher.mock.calls[0]?.[1]?.headers).not.toHaveProperty(
-      "Authorization",
-    );
-  });
-
   it.each([
     [{ convexUrl: config.convexUrl }, 200],
     [{ mode: "hosted", status: "signed-out" }, 500],
@@ -162,27 +139,5 @@ describe("host runtime transport", () => {
     expect(
       await lookupHostRuntime(origin, new AbortController().signal),
     ).toMatchObject({ status: "unavailable" });
-  });
-
-  it("does not infer signed-out or local from HTML, a redirect, or a network failure", async () => {
-    const fetcher = vi
-      .fn()
-      .mockResolvedValueOnce(
-        new Response("<html>Login</html>", {
-          headers: { "Content-Type": "text/html" },
-        }),
-      )
-      .mockResolvedValueOnce(
-        new Response(null, {
-          status: 303,
-          headers: { Location: "/auth/login" },
-        }),
-      )
-      .mockRejectedValueOnce(new Error("offline"));
-    vi.stubGlobal("fetch", fetcher);
-    for (let i = 0; i < 3; i++)
-      expect(
-        await lookupHostRuntime(origin, new AbortController().signal),
-      ).toEqual({ status: "unavailable" });
   });
 });

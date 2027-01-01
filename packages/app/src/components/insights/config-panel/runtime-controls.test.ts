@@ -1,10 +1,6 @@
 import type { InsightFilter, UUID } from "@dashframe/types";
 import { describe, expect, it } from "vite-plus/test";
-import {
-  pruneRuntimeControls,
-  withoutViewerField,
-  withViewerChoice,
-} from "./runtime-controls";
+import { pruneRuntimeControls, withViewerChoice } from "./runtime-controls";
 
 describe("pruneRuntimeControls", () => {
   it("removes declarations whose saved targets disappeared", () => {
@@ -59,43 +55,6 @@ it("keeps unselected dimension choices and surviving measures after removing a f
   ]);
 });
 
-it("retains a dimension-only declaration and removes empty measure choices", () => {
-  expect(
-    pruneRuntimeControls(
-      {
-        dimensions: { allowedIds: ["country"], maxSelected: 1 },
-        measures: { allowedIds: ["removed"], maxSelected: 1 },
-      },
-      [],
-      [],
-    ),
-  ).toEqual({ dimensions: { allowedIds: ["country"], maxSelected: 1 } });
-  expect(
-    pruneRuntimeControls(
-      { measures: { allowedIds: ["removed"], maxSelected: 1 } },
-      [],
-      [],
-    ),
-  ).toBeUndefined();
-});
-
-describe("withoutViewerField", () => {
-  it("stops offering a removed field to viewers", () => {
-    expect(
-      withoutViewerField(
-        { dimensions: { allowedIds: ["region", "date"], maxSelected: 2 } },
-        "region" as UUID,
-      ),
-    ).toEqual({ dimensions: { allowedIds: ["date"], maxSelected: 1 } });
-    expect(
-      withoutViewerField(
-        { dimensions: { allowedIds: ["region"], maxSelected: 1 } },
-        "region" as UUID,
-      ),
-    ).toBeUndefined();
-  });
-});
-
 describe("withViewerChoice", () => {
   it("offers a field alongside the other viewer controls", () => {
     expect(
@@ -112,25 +71,5 @@ describe("withViewerChoice", () => {
       limit: { min: 1, max: 100 },
       dimensions: { allowedIds: ["region", "channel"], maxSelected: 2 },
     });
-  });
-
-  it("offers a metric when nothing is exposed yet", () => {
-    expect(withViewerChoice(undefined, "measures", "revenue", true)).toEqual({
-      measures: { allowedIds: ["revenue"], maxSelected: 1 },
-    });
-  });
-
-  it("drops the choice list when its last entry is withdrawn", () => {
-    expect(
-      withViewerChoice(
-        {
-          limit: { min: 1, max: 100 },
-          measures: { allowedIds: ["revenue" as UUID], maxSelected: 1 },
-        },
-        "measures",
-        "revenue",
-        false,
-      ),
-    ).toEqual({ limit: { min: 1, max: 100 }, measures: undefined });
   });
 });

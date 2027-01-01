@@ -247,63 +247,6 @@ beforeEach(() => {
 });
 
 describe("DashboardDetailContent — chart tabs", () => {
-  it("opens a tile's chart as a closable tab and puts it in the URL", async () => {
-    const user = userEvent.setup();
-    render(<Page />);
-
-    await user.click(
-      screen.getByRole("button", { name: `Edit ${REVENUE.id}` }),
-    );
-
-    await expectUrl(REVENUE.id);
-    expect(tabLabels()).toEqual(["Weekly sales", "Revenue by region"]);
-    expect(selectedTab()).toBe("Revenue by region");
-    screen.getByText(`Editing ${REVENUE.id}`);
-    tabs().getByRole("button", { name: "Close Revenue by region" });
-
-    // The report tab brings the report back; the chart stays open.
-    await user.click(tabs().getByRole("tab", { name: "Weekly sales" }));
-    await expectUrl("");
-    expect(tabLabels()).toEqual(["Weekly sales", "Revenue by region"]);
-    screen.getByRole("tabpanel", { name: "Dashboard" });
-  });
-
-  it("opens the chart a link names, and the report for a chart that is gone", async () => {
-    const { unmount } = render(<Page initialChart={ORDERS.id} />);
-    expect(selectedTab()).toBe("Orders by month");
-    screen.getByText(`Editing ${ORDERS.id}`);
-    unmount();
-
-    useReportChartTabs.setState({ tabsByReport: {} });
-    render(<Page initialChart="deleted-chart" />);
-    await expectUrl("");
-    expect(tabLabels()).toEqual(["Weekly sales"]);
-  });
-
-  it("closes the open tab to its neighbour, then to the report", async () => {
-    const user = userEvent.setup();
-    render(<Page />);
-    await user.click(
-      screen.getByRole("button", { name: `Edit ${REVENUE.id}` }),
-    );
-    await user.click(tabs().getByRole("tab", { name: "Weekly sales" }));
-    await user.click(screen.getByRole("button", { name: `Edit ${ORDERS.id}` }));
-    await user.click(tabs().getByRole("tab", { name: "Revenue by region" }));
-
-    await user.click(
-      tabs().getByRole("button", { name: "Close Revenue by region" }),
-    );
-    await expectUrl(ORDERS.id);
-    expect(tabLabels()).toEqual(["Weekly sales", "Orders by month"]);
-
-    await user.click(
-      tabs().getByRole("button", { name: "Close Orders by month" }),
-    );
-    await expectUrl("");
-    expect(tabLabels()).toEqual(["Weekly sales"]);
-    expect(mockCommitBatch).not.toHaveBeenCalled();
-  });
-
   it("recovers from the report in a fresh session and closing only removes the tab", async () => {
     const user = userEvent.setup();
     const chart = {

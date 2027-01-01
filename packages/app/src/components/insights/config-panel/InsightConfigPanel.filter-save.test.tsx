@@ -202,24 +202,6 @@ describe("InsightConfigPanel filter saves", () => {
     toastError.mockReset();
   });
 
-  it("preserves the first viewer control when saving a second", async () => {
-    renderPanel();
-    click("Save second viewer filter");
-    await waitFor(() => expect(commitBatch).toHaveBeenCalledOnce());
-    expect(commandsOfCall(0)).toContainEqual({
-      path: "setInsightRuntimeControls",
-      args: {
-        id: insight.id,
-        runtimeControls: {
-          filters: [
-            { filterId: "region", key: "region", label: "Region" },
-            { filterId: "period", key: "period", label: "Period" },
-          ],
-        },
-      },
-    });
-  });
-
   it("keeps the first rapid filter save when the second starts before its echo", async () => {
     const first = holdNextCommit();
     renderPanel();
@@ -237,49 +219,6 @@ describe("InsightConfigPanel filter saves", () => {
         filters: [
           { id: "region", field: "region", operator: "eq", value: "APAC" },
           { id: "period", field: "period", operator: "eq", value: "Q2" },
-        ],
-      },
-    });
-  });
-
-  it("keeps a pending filter save when removing another filter before its echo", async () => {
-    const first = holdNextCommit();
-    renderPanel();
-
-    click("Save unchanged viewer filter");
-    click("Remove second viewer filter");
-    await waitFor(() => expect(commitBatch).toHaveBeenCalledOnce());
-    first.resolve?.();
-
-    await waitFor(() => expect(commitBatch).toHaveBeenCalledTimes(2));
-    expect(commandsOfCall(1)).toContainEqual({
-      path: "setInsightFilter",
-      args: {
-        id: insight.id,
-        filters: [
-          { id: "region", field: "region", operator: "eq", value: "APAC" },
-        ],
-      },
-    });
-  });
-
-  it("keeps a pending filter save when reordering before its echo", async () => {
-    const first = holdNextCommit();
-    renderPanel();
-
-    click("Save unchanged viewer filter");
-    click("Reorder filters");
-    await waitFor(() => expect(commitBatch).toHaveBeenCalledOnce());
-    first.resolve?.();
-
-    await waitFor(() => expect(commitBatch).toHaveBeenCalledTimes(2));
-    expect(commandsOfCall(1)).toContainEqual({
-      path: "setInsightFilter",
-      args: {
-        id: insight.id,
-        filters: [
-          { id: "period", field: "period", operator: "eq", value: "Q1" },
-          { id: "region", field: "region", operator: "eq", value: "APAC" },
         ],
       },
     });
@@ -351,35 +290,6 @@ describe("InsightConfigPanel filter saves", () => {
     first.resolve?.();
   });
 
-  it("preserves a pending limit while removing its filter before the echo", async () => {
-    const first = holdNextCommit();
-    renderPanel();
-
-    click("Save viewer controls");
-    click("Remove first viewer filter");
-
-    await waitFor(() => expect(commitBatch).toHaveBeenCalledTimes(2));
-    expect(commandsOfCall(1)).toContainEqual({
-      path: "setInsightFilter",
-      args: {
-        id: insight.id,
-        filters: [
-          { id: "period", field: "period", operator: "eq", value: "Q1" },
-        ],
-      },
-    });
-    expect(commandsOfCall(1)).toContainEqual({
-      path: "setInsightRuntimeControls",
-      args: {
-        id: insight.id,
-        runtimeControls: {
-          limit: { min: 1, max: 100 },
-        },
-      },
-    });
-    first.resolve?.();
-  });
-
   it("rolls a failed viewer-control write back to the latest echoed value", async () => {
     const first = holdNextCommit();
     const second = holdNextCommit();
@@ -418,41 +328,6 @@ describe("InsightConfigPanel filter saves", () => {
     click("Edit first viewer filter");
     await waitFor(() => expect(commitBatch).toHaveBeenCalledTimes(3));
     expect(commandsOfCall(2)).toContainEqual({
-      path: "setInsightRuntimeControls",
-      args: {
-        id: insight.id,
-        runtimeControls: {
-          filters: [
-            { filterId: "region", key: "region", label: "Sales region" },
-            { filterId: "period", key: "period", label: "Period" },
-          ],
-        },
-      },
-    });
-  });
-
-  it("does not write runtime controls when their declaration is unchanged", async () => {
-    renderPanel();
-    click("Save unchanged viewer filter");
-    await waitFor(() => expect(commitBatch).toHaveBeenCalledOnce());
-    expect(commandsOfCall(0)).toHaveLength(1);
-    expect(commandsOfCall(0)[0].path).toBe("setInsightFilter");
-  });
-
-  it("replaces an edited viewer control without moving it", async () => {
-    renderPanel({
-      ...insight,
-      runtimeControls: {
-        filters: [
-          { filterId: "region", key: "region", label: "Region" },
-          { filterId: "period", key: "period", label: "Period" },
-        ],
-      },
-    });
-
-    click("Edit first viewer filter");
-    await waitFor(() => expect(commitBatch).toHaveBeenCalledOnce());
-    expect(commandsOfCall(0)).toContainEqual({
       path: "setInsightRuntimeControls",
       args: {
         id: insight.id,

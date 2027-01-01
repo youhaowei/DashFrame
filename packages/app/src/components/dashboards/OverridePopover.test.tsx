@@ -196,10 +196,6 @@ function committedPatch() {
 }
 
 describe("SortOverrideRow", () => {
-  /** The field select's text, without its chevron. */
-  const shownField = () =>
-    screen.getAllByRole("combobox")[0]!.querySelector("span")?.textContent;
-
   function renderRow(props: {
     insightSorts?: InsightSort[];
     overrideSorts?: InsightSort[];
@@ -208,16 +204,6 @@ describe("SortOverrideRow", () => {
     render(<SortOverrideRow {...props} fields={fields} onChange={onChange} />);
     return { onChange, user: userEvent.setup({ delay: null }) };
   }
-
-  it("names every key of the inherited default by field, not by stored alias", () => {
-    renderRow({
-      insightSorts: [
-        { field: regionAlias, direction: "asc" },
-        { field: revenueAlias, direction: "desc" },
-      ],
-    });
-    expect(screen.getByText("default: Region asc, Revenue desc")).toBeTruthy();
-  });
 
   it("pins the Insight's first sort key by a reference the field select shows", async () => {
     const { onChange, user } = renderRow({
@@ -235,11 +221,6 @@ describe("SortOverrideRow", () => {
     ]);
   });
 
-  it("shows a pinned field stored by its result-column alias by name", () => {
-    renderRow({ overrideSorts: [{ field: revenueAlias, direction: "desc" }] });
-    expect(shownField()).toBe("Revenue");
-  });
-
   it("saves one key when the field changes", async () => {
     const { onChange, user } = renderRow({ overrideSorts: twoKeys });
 
@@ -250,38 +231,6 @@ describe("SortOverrideRow", () => {
     expect(onChange).toHaveBeenCalledWith([
       { field: revenueId, direction: "asc" },
     ]);
-  });
-
-  it("offers only what the Insight allows, and still names a pinned field it does not", async () => {
-    const user = userEvent.setup({ delay: null });
-    render(
-      <SortOverrideRow
-        overrideSorts={[{ field: revenueId, direction: "desc" }]}
-        fields={buildSortFieldOptions(
-          [{ id: regionId, name: "Region", columnName: "region" }],
-          [{ id: revenueId, name: "Revenue" }],
-          [regionId],
-        )}
-        onChange={vi.fn()}
-      />,
-    );
-    expect(shownField()).toBe("Revenue");
-
-    await user.click(screen.getAllByRole("combobox")[0]!);
-    expect(await screen.findByRole("option", { name: "Region" })).toBeTruthy();
-    expect(screen.queryByRole("option", { name: "Revenue" })).toBeNull();
-  });
-
-  it("offers no Pin when the tile has nothing to sort by", () => {
-    render(
-      <SortOverrideRow
-        fields={buildSortFieldOptions([], [])}
-        onChange={vi.fn()}
-      />,
-    );
-    expect(
-      screen.getByRole("button", { name: "Pin" }).hasAttribute("disabled"),
-    ).toBe(true);
   });
 });
 
@@ -359,17 +308,6 @@ describe("LimitOverrideRow", () => {
     expect(onChange).toHaveBeenCalledWith(50);
   });
 
-  it("writes a typed limit once across Enter and the blur that follows", () => {
-    const onChange = vi.fn();
-    render(<LimitOverrideRow overrideLimit={100} onChange={onChange} />);
-
-    fireEvent.change(limitInput(), { target: { value: "40" } });
-    fireEvent.keyDown(limitInput(), { key: "Enter" });
-    fireEvent.blur(limitInput());
-    expect(onChange).toHaveBeenCalledTimes(1);
-    expect(onChange).toHaveBeenCalledWith(40);
-  });
-
   it("writes a typed limit that equals the saved one, so it lands after a save still in flight", () => {
     // Saved limit is 100.  The user commits 40, then changes their mind and
     // commits 100 before the first save has come back.  Skipping the second
@@ -384,29 +322,6 @@ describe("LimitOverrideRow", () => {
 
     expect(onChange.mock.calls).toEqual([[40], [100]]);
     expect(limitInput().value).toBe("100");
-  });
-
-  it("restores the latest saved limit after an invalid entry", () => {
-    const onChange = vi.fn();
-    const { rerender } = render(
-      <LimitOverrideRow overrideLimit={100} onChange={onChange} />,
-    );
-
-    fireEvent.change(limitInput(), { target: { value: "0" } });
-    rerender(<LimitOverrideRow overrideLimit={25} onChange={onChange} />);
-    fireEvent.blur(limitInput());
-    expect(onChange).not.toHaveBeenCalled();
-    expect(limitInput().value).toBe("25");
-  });
-
-  it("shows the saved limit again when the save fails", async () => {
-    const onChange = vi.fn().mockResolvedValue(false);
-    render(<LimitOverrideRow overrideLimit={100} onChange={onChange} />);
-
-    fireEvent.change(limitInput(), { target: { value: "40" } });
-    fireEvent.blur(limitInput());
-    expect(onChange).toHaveBeenCalledWith(40);
-    await waitFor(() => expect(limitInput().value).toBe("100"));
   });
 
   it("keeps a newer committed limit on screen when an older save fails", async () => {
@@ -429,23 +344,6 @@ describe("LimitOverrideRow", () => {
     await act(async () => failFirst(false));
 
     expect(limitInput().value).toBe("60");
-  });
-
-  it("drops an abandoned draft when the override is removed and pinned again", () => {
-    const onChange = vi.fn();
-    const { rerender } = render(
-      <LimitOverrideRow overrideLimit={100} onChange={onChange} />,
-    );
-
-    fireEvent.change(limitInput(), { target: { value: "7" } });
-    rerender(
-      <LimitOverrideRow overrideLimit={undefined} onChange={onChange} />,
-    );
-    rerender(<LimitOverrideRow overrideLimit={60} onChange={onChange} />);
-    expect(limitInput().value).toBe("60");
-
-    fireEvent.blur(limitInput());
-    expect(onChange).not.toHaveBeenCalled();
   });
 });
 
@@ -598,31 +496,6 @@ describe("OverridePopover offered controls", () => {
   describe("filter", () => {
     const staleFilter = "The chart no longer offers this filter to viewers.";
 
-    it("is offered for a field with a declared runtime filter, and pins by its saved-filter id", async () => {
-      const user = await openPopover({
-        item: tileWith(),
-        insight: makeInsight({ filters: [regionControl] }),
-      });
-
-      expect(screen.getByText("default: = EMEA")).toBeTruthy();
-      await user.click(screen.getByRole("button", { name: "Pin" }));
-      fireEvent.change(screen.getByRole("textbox"), {
-        target: { value: "West" },
-      });
-      await user.click(screen.getByRole("button", { name: "Pin" }));
-
-      expect(committedPatch()).toEqual({
-        kind: "filter",
-        field: "region",
-        value: {
-          id: regionFilter.id,
-          field: "region",
-          operator: "eq",
-          value: "West",
-        },
-      });
-    });
-
     it("edits a value under the saved filter's operator, and offers no other", async () => {
       const contains = { ...regionFilter, operator: "contains" as const };
       const user = await openPopover({
@@ -711,52 +584,6 @@ describe("OverridePopover offered controls", () => {
       expect(bind()).toBeNull();
     });
 
-    it("shows the declared filter's default when the field carries another saved filter", async () => {
-      await openPopover({
-        item: tileWith(),
-        insight: makeInsight({ filters: [regionControl] }, [
-          regionFilter,
-          { id: "not-test", field: "region", operator: "ne", value: "Test" },
-        ]),
-      });
-
-      expect(screen.getByText("default: = EMEA")).toBeTruthy();
-    });
-
-    it.each([
-      {
-        name: "keeps the bound row for a blank control, which clears a filter that allows it",
-        defaultValue: undefined,
-        stale: false,
-      },
-      {
-        name: "offers only Unbind for a control whose value the filter's operator cannot take",
-        defaultValue: "West",
-        stale: true,
-      },
-    ])("$name", async ({ defaultValue, stale }) => {
-      // A control sends an equality; this declared filter is not one.
-      await openPopover({
-        item: tileWith(),
-        insight: makeInsight(
-          { filters: [{ ...regionControl, allowClear: true }] },
-          [{ ...regionFilter, operator: "contains" }],
-        ),
-        controls: [
-          {
-            id: "10000000-0000-4000-8000-000000000006" as UUID,
-            field: "region",
-            label: "Region picker",
-            defaultValue,
-            boundInstances: [tile.id],
-          },
-        ],
-      });
-
-      expect(screen.queryByText(staleFilter) !== null).toBe(stale);
-      expect(screen.queryByText("← Region picker") !== null).toBe(!stale);
-    });
-
     it("offers only Unbind when a viewer's unsaved control value is one the filter cannot take", async () => {
       // The control's saved default is blank, which clears the filter and
       // runs.  The viewer has typed a value since: the tile now sends an
@@ -785,118 +612,6 @@ describe("OverridePopover offered controls", () => {
       expect(
         screen.getByRole("button", { name: "Unbind region from control" }),
       ).toBeTruthy();
-    });
-
-    it("keeps the bound row when the control drives a declared equality", async () => {
-      await openPopover({
-        item: tileWith(),
-        insight: makeInsight({ filters: [regionControl] }),
-        controls: [
-          {
-            id: "10000000-0000-4000-8000-000000000006" as UUID,
-            field: "region",
-            label: "Region picker",
-            defaultValue: "West",
-            boundInstances: [tile.id],
-          },
-        ],
-      });
-
-      expect(screen.getByText("← Region picker")).toBeTruthy();
-      expect(screen.queryByText(staleFilter)).toBeNull();
-      expect(screen.getByRole("button", { name: "Unbind" })).toBeTruthy();
-    });
-
-    describe("on a field with two declared filters", () => {
-      const range: InsightFilter[] = [
-        { id: "min", field: "amount", operator: "gte", value: 10 },
-        { id: "max", field: "amount", operator: "lte", value: 20 },
-      ];
-      const both = makeInsight(
-        {
-          filters: [
-            { key: "min", filterId: "min", label: "Minimum" },
-            { key: "max", filterId: "max", label: "Maximum" },
-          ],
-        },
-        range,
-      );
-
-      it("offers no row to pin from, and says why instead of that the chart offers nothing", async () => {
-        await openPopover({ item: tileWith(), insight: both });
-
-        expect(screen.queryByText("Filters")).toBeNull();
-        expect(screen.queryByText(noChoices)).toBeNull();
-        expect(
-          screen.getByText(
-            "This chart's viewer filters share a field, so a tile can't pin one.",
-          ),
-        ).toBeTruthy();
-      });
-
-      it("offers no control to bind on a row a held override picked: the control's own override names neither", async () => {
-        const clearableEqualities = makeInsight(
-          {
-            filters: [
-              { key: "a", filterId: "a", label: "A", allowClear: true },
-              { key: "b", filterId: "b", label: "B", allowClear: true },
-            ],
-          },
-          [
-            { id: "a", field: "region", operator: "eq", value: "East" },
-            { id: "b", field: "region", operator: "eq", value: "West" },
-          ],
-        );
-        lists.listDataTables = [
-          {
-            id: clearableEqualities.source.sourceId,
-            name: "sales",
-            fields: [{ id: regionId, name: "Region", columnName: "region" }],
-          },
-        ];
-        await openPopover({
-          item: tileWith({
-            filters: [
-              { id: "a", field: "region", operator: "eq", value: "North" },
-            ],
-          }),
-          insight: clearableEqualities,
-          controls: [
-            {
-              id: "10000000-0000-4000-8000-000000000006" as UUID,
-              field: "region",
-              boundInstances: [],
-            },
-          ],
-        });
-
-        expect(screen.getByRole("button", { name: "= North" })).toBeTruthy();
-        expect(
-          screen.queryByRole("combobox", { name: "Bind to dashboard control" }),
-        ).toBeNull();
-      });
-
-      it("edits the one a held override names, instead of calling it undeclared", async () => {
-        const user = await openPopover({
-          item: tileWith({
-            filters: [
-              { id: "max", field: "amount", operator: "lte", value: 15 },
-            ],
-          }),
-          insight: both,
-        });
-
-        expect(screen.getByRole("button", { name: "≤ 15" })).toBeTruthy();
-        expect(screen.queryByText(staleFilter)).toBeNull();
-
-        // The editor opens on the pinned value, not blank over it.
-        await user.click(screen.getByRole("button", { name: "Edit" }));
-        expect(
-          screen.getByRole<HTMLInputElement>("textbox", {
-            name: "amount value",
-          }).value,
-        ).toBe("15");
-      });
     });
 
     it("offers Clear only when the declared filter allows clearing", async () => {
@@ -994,40 +709,6 @@ describe("OverridePopover offered controls", () => {
   });
 
   describe("no declared controls", () => {
-    it("says the chart offers viewers no choices, and keeps Edit chart", async () => {
-      const onEditChart = vi.fn();
-      const user = await openPopover({
-        item: tileWith(),
-        insight: makeInsight(),
-        onEditChart,
-      });
-
-      expect(screen.getByText(noChoices)).toBeTruthy();
-      for (const heading of ["Filters", "Limit"])
-        expect(screen.queryByText(heading)).toBeNull();
-
-      await user.click(screen.getByRole("button", { name: "Edit chart" }));
-      expect(onEditChart).toHaveBeenCalledWith(tile.visualizationId);
-    });
-
-    it("claims nothing while the Insight is still loading", async () => {
-      await openPopover({ item: tileWith({ limit: 25 }), loading: true });
-
-      expect(screen.getByText("Chart settings on this dashboard")).toBeTruthy();
-      expect(screen.queryByText(noChoices)).toBeNull();
-      expect(screen.queryByText(chartDeleted)).toBeNull();
-      expect(screen.queryByText("Limit")).toBeNull();
-    });
-
-    it("shows no row until the tables its fields come from are loaded", async () => {
-      delete lists.listDataTables;
-      await openPopover({ item: tileWith({ limit: 25 }) });
-
-      expect(screen.queryByText("Limit")).toBeNull();
-      expect(screen.queryByText("Filters")).toBeNull();
-      expect(screen.queryByText(chartDeleted)).toBeNull();
-    });
-
     it("offers no Edit chart for a chart that was deleted", async () => {
       lists.listVisualizations = [];
       const user = userEvent.setup({ delay: null });

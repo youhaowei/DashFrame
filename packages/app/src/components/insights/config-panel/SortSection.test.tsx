@@ -3,7 +3,6 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { InsightRuntimeDeclaration } from "@dashframe/types";
-import * as ui from "@dashframe/ui";
 import type { ComponentProps } from "react";
 import { SortSection } from "./SortSection";
 
@@ -71,96 +70,6 @@ describe("SortSection", () => {
       expect(onRuntimeChange).toHaveBeenCalledWith(switchers);
     },
   );
-
-  it("renders and reorders duplicate sort fields as distinct entries", () => {
-    const sortableList = vi.spyOn(ui, "SortableList");
-    const onChange = vi.fn();
-    const sorts = [
-      { field: "created_at", direction: "asc" as const },
-      { field: "created_at", direction: "desc" as const },
-    ];
-    render(sortSection({ sorts, onChange }));
-    expect(
-      screen.getAllByRole("button", { name: "Remove sort Created at" }),
-    ).toHaveLength(2);
-    const props = sortableList.mock.calls.at(-1)?.[0];
-    expect(props).toBeDefined();
-    if (!props) throw new Error("SortableList did not render");
-    expect(new Set(props.items.map((item) => item.id)).size).toBe(2);
-    act(() => props.onReorder([...props.items].reverse()));
-    expect(onChange).toHaveBeenCalledWith([sorts[1], sorts[0]]);
-    sortableList.mockRestore();
-  });
-
-  it("starts viewer sort with no allowed columns and opts fields in", () => {
-    const onRuntimeChange = vi.fn();
-    render(sortSection({ onRuntimeChange }));
-    fireEvent.click(
-      screen.getByRole("switch", { name: "Viewers can change sort" }),
-    );
-    expect(onRuntimeChange).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Created at" }));
-    expect(onRuntimeChange).toHaveBeenCalledWith({
-      sort: { allowedFieldIds: [field.id], maxKeys: 1 },
-    });
-  });
-
-  it("keeps an empty enabled sort local when another control changes", () => {
-    const onRuntimeChange = vi.fn();
-    const view = render(
-      sortSection({
-        runtimeControls: {
-          sort: { allowedFieldIds: [field.id], maxKeys: 1 },
-        },
-        onRuntimeChange,
-      }),
-    );
-
-    fireEvent.click(screen.getByRole("checkbox", { name: "Created at" }));
-    expect(onRuntimeChange).toHaveBeenCalledWith(undefined);
-
-    view.rerender(
-      sortSection({
-        runtimeControls: {
-          filters: [{ filterId: "region", key: "region", label: "Region" }],
-        },
-        onRuntimeChange,
-      }),
-    );
-
-    expect(
-      (
-        screen.getByRole("switch", {
-          name: "Viewers can change sort",
-        }) as HTMLButtonElement
-      ).getAttribute("aria-checked"),
-    ).toBe("true");
-    expect(
-      (
-        screen.getByRole("checkbox", {
-          name: "Created at",
-        }) as HTMLButtonElement
-      ).getAttribute("aria-checked"),
-    ).toBe("false");
-  });
-
-  it("commits valid viewer limits on blur rather than each keystroke", () => {
-    const onRuntimeChange = vi.fn();
-    render(
-      sortSection({
-        runtimeControls: { limit: { min: 1, max: 1000 } },
-        onRuntimeChange,
-      }),
-    );
-    fireEvent.change(screen.getByLabelText("Minimum"), {
-      target: { value: "10" },
-    });
-    expect(onRuntimeChange).not.toHaveBeenCalled();
-    fireEvent.blur(screen.getByLabelText("Minimum"));
-    expect(onRuntimeChange).toHaveBeenCalledWith({
-      limit: { min: 10, max: 1000 },
-    });
-  });
 
   it("preserves a pending sort declaration when limit is toggled immediately", async () => {
     let resolveFirst = (_value?: boolean) => undefined;

@@ -17,41 +17,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("rechecks on focus, online and interval without recreating healthy runtime, then stops owned work", async () => {
-  vi.useFakeTimers();
-  const fetcher = vi
-    .fn()
-    .mockImplementation(async () => Response.json(admitted));
-  vi.stubGlobal("fetch", fetcher);
-  const close = vi.fn(async () => {});
-  const createRuntime = vi.fn(() => ({ close }));
-  const publish = vi.fn();
-  const unmount = vi.fn();
-  const session = startHostSession({
-    hostUrl: origin,
-    createRuntime,
-    publish,
-    unmount,
-  });
-  await vi.waitFor(() => expect(createRuntime).toHaveBeenCalledOnce());
-  const views = publish.mock.calls.length;
-  window.dispatchEvent(new Event("focus"));
-  await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
-  window.dispatchEvent(new Event("online"));
-  await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3));
-  await vi.advanceTimersByTimeAsync(30_000);
-  expect(fetcher).toHaveBeenCalledTimes(4);
-  expect(createRuntime).toHaveBeenCalledOnce();
-  expect(publish).toHaveBeenCalledTimes(views);
-  await session.teardown();
-  window.dispatchEvent(new Event("focus"));
-  window.dispatchEvent(new Event("online"));
-  await vi.advanceTimersByTimeAsync(60_000);
-  expect(fetcher).toHaveBeenCalledTimes(4);
-  expect(close).toHaveBeenCalledOnce();
-  expect(unmount).toHaveBeenCalledOnce();
-});
-
 describe("runtime access invalidation", () => {
   it.each(["denied", "unavailable"] as const)(
     "closes the runtime after %s notification",

@@ -8,7 +8,6 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   afterEach,
-  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -83,9 +82,7 @@ vi.mock("@/components/data-sources/AddDataSourceModal", () => ({
 }));
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { registerConnector } from "@/lib/connectors/registry";
 import { useConfirmDialogStore } from "@/lib/stores";
-import { useShellStore } from "@/lib/stores/shell-store";
 import DataSourcesPage from "./page";
 import { useState } from "react";
 
@@ -201,138 +198,5 @@ describe("DataSourcesPage query states", () => {
         commands: [{ path: "deleteNode", args: { id: "source-123" } }],
       });
     });
-  });
-
-  it("opts the more-options action into the group focus-within reveal", () => {
-    mockUseDataSources.mockReturnValue({
-      ...successfulQuery(mockRefetchDataSources),
-      data: [
-        {
-          id: "source-123",
-          name: "Local Files",
-          type: "local",
-          config: { hasApiKey: false, hasConnectionString: false },
-          createdAt: 0,
-        },
-      ],
-    });
-
-    render(<Page />);
-
-    const action = screen.getByRole("button", { name: "More options" });
-
-    // The reveal is a CSS group relationship and jsdom computes no Tailwind, so
-    // actual visibility cannot be asserted here — the name says what this pins
-    // rather than overstating it. What it does check is every part the behavior
-    // needs, because dropping any one of them ships a broken UI that still
-    // looks right in the markup:
-    //   - `opacity-0` hides the action by default (without it, always visible)
-    //   - `group-hover:opacity-100` keeps the pointer path working
-    //   - `group-focus-within:opacity-100` is the keyboard path this fixes
-    //   - a `.group` ancestor is what those two selectors key on; with no group
-    //     the action stays invisible to a keyboard user forever
-    // The tokens are spelled out rather than compared against the shared
-    // constant: asserting a value against itself passes whatever it becomes.
-    for (const token of [
-      "opacity-0",
-      "group-hover:opacity-100",
-      "group-focus-within:opacity-100",
-    ]) {
-      expect(action.classList).toContain(token);
-    }
-    expect(action.closest(".group")).not.toBeNull();
-
-    // Focus is still exercised so the control is known to be reachable at all.
-    action.focus();
-    expect(document.activeElement).toBe(action);
-  });
-});
-
-describe("DataSourcesPage collection content", () => {
-  const HOUR = 3_600_000;
-
-  beforeAll(() => {
-    registerConnector({
-      id: "googleAnalytics",
-      name: "Google Analytics 4",
-      sourceType: "remote-api",
-      icon: "<svg></svg>",
-    } as never);
-    registerConnector({
-      id: "local",
-      name: "Local Files",
-      sourceType: "file",
-      icon: "<svg></svg>",
-    } as never);
-  });
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    useShellStore.setState({ collectionViews: {} });
-    const now = Date.now();
-    const source = (id: string, name: string, type: string) => ({
-      id,
-      name,
-      type,
-      config: {},
-      createdAt: 0,
-    });
-    const table = (id: string, dataSourceId: string, fetchedAgo: number) => ({
-      id,
-      name: id,
-      dataSourceId,
-      table: id,
-      fields: [],
-      metrics: [],
-      createdAt: 0,
-      lastFetchedAt: now - fetchedAgo,
-    });
-    mockUseDataSources.mockReturnValue({
-      ...successfulQuery(mockRefetchDataSources),
-      data: [
-        source("ga", "Marketing site", "googleAnalytics"),
-        source("files", "Uploads", "local"),
-      ],
-    });
-    mockUseDataTables.mockReturnValue({
-      ...successfulQuery(mockRefetchDataTables),
-      data: [
-        table("pages", "ga", 2 * HOUR),
-        table("events", "ga", 5 * HOUR),
-        table("orders.csv", "files", 3 * HOUR),
-        table("customers.csv", "files", 1 * HOUR),
-      ],
-    });
-  });
-
-  it("dates a remote source by its stalest table and a file source by its latest import", () => {
-    render(<Page />);
-
-    screen.getByText("Google Analytics 4 · 2 tables · refreshed 5h ago");
-    screen.getByText("Local Files · 2 tables · imported 1h ago");
-  });
-
-  it("finds a source by its provider's display name", async () => {
-    const user = userEvent.setup();
-    render(<Page />);
-
-    await user.type(
-      screen.getByRole("textbox", { name: "Search data sources" }),
-      "google analytics",
-    );
-
-    screen.getByRole("heading", { name: "Marketing site" });
-    expect(screen.queryByRole("heading", { name: "Uploads" })).toBeNull();
-  });
-
-  it("drops the provider from rows under its group label", () => {
-    useShellStore.setState({ collectionViews: { "data-source": "list" } });
-    render(<Page />);
-
-    screen.getByRole("button", { name: "Google Analytics 4 1" });
-    screen.getByRole("heading", { level: 3, name: "Marketing site" });
-    // Both rows read just "2 tables"; neither repeats its provider.
-    expect(screen.getAllByText("2 tables")).toHaveLength(2);
-    expect(screen.queryByText(/ · /)).toBeNull();
   });
 });

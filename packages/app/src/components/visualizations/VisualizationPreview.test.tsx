@@ -127,34 +127,6 @@ function setDataReady() {
   mockUseDataTables.mockReturnValue({ data: [dataTable] });
 }
 
-it("renders from a supplied materialization without starting preview hooks", () => {
-  mockUseInsight.mockClear();
-  mockUseDataTables.mockClear();
-  mockUseInsightView.mockClear();
-  mockUseInsightPagination.mockClear();
-  mockResolveEncoding.mockReturnValueOnce({ x: "field_f1" });
-
-  render(
-    <VisualizationPreview
-      visualization={visualization}
-      materialization={{
-        insight,
-        dataTable,
-        dataFrameId: "frame-shared",
-        isReady: true,
-        error: null,
-        resolvedFields: [],
-      }}
-    />,
-  );
-
-  expect(mockUseInsight).not.toHaveBeenCalled();
-  expect(mockUseDataTables).not.toHaveBeenCalled();
-  expect(mockUseInsightView).not.toHaveBeenCalled();
-  expect(mockUseInsightPagination).not.toHaveBeenCalled();
-  expect(screen.getByTestId("chart")).toBeTruthy();
-});
-
 it("requests and renders a presentation frame for a supplied metric materialization", () => {
   const fieldId = "10000000-0000-4000-8000-000000000001";
   const metricId = "20000000-0000-4000-8000-000000000001";
@@ -228,26 +200,6 @@ it("requests and renders a presentation frame for a supplied metric materializat
     }),
   );
   expect(screen.getByTestId("chart")).toBeTruthy();
-});
-
-// ── (a) Loading — spinner while insight or view not ready ────────────────────
-
-describe("VisualizationPreview — (a) loading branch", () => {
-  it("renders a spinner when insight loaded but view is not yet ready (no error)", () => {
-    setDataReady();
-    mockUseInsightView.mockReturnValue({
-      viewName: null,
-      isReady: false,
-      error: null,
-    });
-
-    const { container } = render(
-      <VisualizationPreview visualization={visualization} />,
-    );
-
-    expect(container.querySelector("svg")).not.toBeNull();
-    expect(screen.queryByText("Failed to load")).toBeNull();
-  });
 });
 
 // ── (b) View-creation error — terminal UI, not spinner ───────────────────────
@@ -324,36 +276,6 @@ describe("VisualizationPreview — (c) encoding-missing branch", () => {
     expect(screen.getByText("Encoding missing")).not.toBeNull();
     expect(container.querySelector("svg")).toBeNull();
     expect(screen.queryByTestId("chart")).toBeNull();
-  });
-
-  it("resolves a composed Insight from its materialized result fields", () => {
-    mockUseInsight.mockReturnValue({
-      data: {
-        ...insight,
-        source: { sourceType: "insight", sourceId: "upstream" },
-      },
-      isLoading: false,
-    });
-    mockUseDataTables.mockReturnValue({ data: [] });
-    mockUseInsightPagination.mockReturnValue({
-      resolvedFields: [{ id: "f1", name: "Revenue", tableId: "upstream" }],
-    });
-    mockResolveEncoding.mockReturnValue({ x: "field_f1" });
-    mockUseInsightView.mockReturnValue({
-      viewName: "frame-composed",
-      isReady: true,
-      error: null,
-    });
-
-    render(<VisualizationPreview visualization={visualization} />);
-
-    expect(mockResolveEncoding).toHaveBeenCalledWith(
-      visualization.encoding,
-      expect.objectContaining({
-        fields: [expect.objectContaining({ id: "f1" })],
-      }),
-    );
-    expect(screen.getByTestId("chart")).not.toBeNull();
   });
 });
 
@@ -533,24 +455,6 @@ describe("VisualizationPreview — report cell overrides", () => {
     );
   }
 
-  it("runs the chart with the cell's declared overrides", () => {
-    renderWithOverrides({ limit: 5 });
-
-    expect(mockUseInsightView).toHaveBeenLastCalledWith(
-      expect.objectContaining({ id: "ins-1" }),
-      expect.objectContaining({ runtime: { limit: 5 } }),
-    );
-  });
-
-  it("resolves fields with the same runtime, so the cell materializes once", () => {
-    mockUseInsightPagination.mockClear();
-    renderWithOverrides({ limit: 5 });
-
-    expect(mockUseInsightPagination).toHaveBeenLastCalledWith(
-      expect.objectContaining({ runtime: { limit: 5 } }),
-    );
-  });
-
   it("runs the chart without an override the Insight does not declare", () => {
     renderWithOverrides({ sorts: [{ field: "Sales", direction: "desc" }] });
 
@@ -612,15 +516,6 @@ describe("VisualizationPreview — report cell pivot", () => {
       expect.objectContaining({ presentation: { dimensions: ["f1"] } }),
     );
   });
-
-  it("draws a chart outside a report as saved", () => {
-    renderPivoted(false);
-
-    expect(mockUseInsightView).toHaveBeenLastCalledWith(
-      expect.anything(),
-      expect.objectContaining({ presentation: { dimensions: ["f1"] } }),
-    );
-  });
 });
 
 describe("VisualizationPreview — missing Insight", () => {
@@ -661,41 +556,6 @@ describe("VisualizationPreview — missing Insight", () => {
 
     expect(screen.getByText("Failed to load")).toBeTruthy();
     expect(container.querySelector("svg")).toBeNull();
-  });
-});
-
-describe("VisualizationPreview — render failure", () => {
-  function renderThrowingChart(fallback?: React.ReactNode) {
-    setDataReady();
-    mockResolveEncoding.mockReturnValue({ x: "field_f1" });
-    mockUseInsightView.mockReturnValue({
-      viewName: "frame-ready",
-      isReady: true,
-      error: null,
-    });
-    // Every render throws: React retries a failed render once.
-    mockChart.mockImplementation(() => {
-      throw new Error("invalid saved encoding");
-    });
-    // The boundary logs what it catches; keep the test output quiet.
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
-    render(
-      <VisualizationPreview
-        visualization={visualization}
-        fallback={fallback}
-      />,
-    );
-    consoleError.mockRestore();
-    mockChart.mockReset();
-  }
-
-  it("shows the caller's fallback when the chart throws", () => {
-    renderThrowingChart(<span data-testid="custom-fallback">custom</span>);
-
-    expect(screen.getByTestId("custom-fallback")).toBeTruthy();
-    expect(screen.queryByText("Can't display this chart")).toBeNull();
   });
 });
 

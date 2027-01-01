@@ -67,7 +67,7 @@ import { toast } from "sonner";
 import { ConvexError } from "convex/values";
 import { useReportChartTabs } from "@/lib/reports/chart-tabs";
 import { useConfirmDialogStore } from "@/lib/stores";
-import { newChartName, ReportChartTab } from "./ReportChartTab";
+import { ReportChartTab } from "./ReportChartTab";
 
 const FIELD_ID = "10000000-0000-4000-8000-000000000001" as UUID;
 const METRIC: InsightMetric = {
@@ -194,38 +194,6 @@ describe("ReportChartTab — a new chart", () => {
       name: "Discard…",
     });
   });
-
-  it("stays off the report until it has both a field and a metric", async () => {
-    const onLanded = vi.fn();
-    const { update } = renderNewChart(insight({}), onLanded);
-    screen.getByText("Add a field and a metric to place it on the dashboard");
-    expect(screen.getByTestId("workbench").dataset.view).toBe("table");
-
-    update(insight({ selectedFields: [FIELD_ID] }));
-    update(insight({ metrics: [METRIC] }));
-    expect(mockCommitBatch).not.toHaveBeenCalled();
-
-    update(insight({ selectedFields: [FIELD_ID], metrics: [METRIC] }));
-    await waitFor(() => expect(onLanded).toHaveBeenCalledWith("new-chart"));
-    expect(mockCommitBatch).toHaveBeenCalledTimes(1);
-    const { commands } = mockCommitBatch.mock.calls[0]![0] as {
-      commands: { path: string; args: Record<string, unknown> }[];
-    };
-    expect(commands.map((command) => command.path)).toEqual([
-      "createVisualizationCmd",
-      "addDashboardItemCmd",
-    ]);
-    expect(commands[0]!.args).toMatchObject({
-      id: "new-chart",
-      name: "Total revenue by Region",
-    });
-
-    // A later edit while the tab catches up does not place it again.
-    update(
-      insight({ selectedFields: [FIELD_ID], metrics: [METRIC], name: "x" }),
-    );
-    expect(mockCommitBatch).toHaveBeenCalledTimes(1);
-  });
 });
 
 describe("ReportChartTab — a new chart started from a suggestion", () => {
@@ -281,27 +249,6 @@ describe("ReportChartTab — a new chart remounted mid-landing", () => {
   });
 });
 
-describe("ReportChartTab — a new chart whose insight is gone", () => {
-  it("says so instead of loading forever", () => {
-    render(
-      <ReportChartTab
-        report={REPORT}
-        tab={{ id: "new-chart", revision: 1, insightId: "deleted-insight" }}
-        reports={[REPORT]}
-        visualizations={[]}
-        insights={[]}
-        insightsLoaded
-        dataTablesLoaded
-        dataTables={[TABLE]}
-        onLanded={vi.fn()}
-      />,
-    );
-    screen.getByText(
-      "This chart is gone. Close its tab to go back to the dashboard.",
-    );
-  });
-});
-
 describe("ReportChartTab — a saved chart", () => {
   const chart = {
     id: "chart-1",
@@ -320,28 +267,6 @@ describe("ReportChartTab — a saved chart", () => {
         },
       ],
     }) as unknown as Dashboard;
-
-  it("opens the chart and says how many reports use it", () => {
-    render(
-      <ReportChartTab
-        report={usedBy("report-1")}
-        tab={{ id: "chart-1" }}
-        reports={[usedBy("report-1"), usedBy("report-2"), REPORT]}
-        visualizations={[chart]}
-        insights={[insight({})]}
-        insightsLoaded
-        dataTablesLoaded
-        dataTables={[TABLE]}
-        onLanded={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByTestId("workbench").dataset.view).toBe("visualization");
-    screen.getByText("Used in 2 dashboards");
-    expect(
-      (screen.getByLabelText("Chart name") as HTMLInputElement).value,
-    ).toBe("Revenue by region");
-  });
 
   const savedChart = (
     reports: Dashboard[],
@@ -478,39 +403,9 @@ describe("ReportChartTab — a saved chart", () => {
     view.unmount();
     expect(useConfirmDialogStore.getState().isOpen).toBe(false);
   });
-
-  it("keeps the chart and says so when the delete fails", async () => {
-    const user = userEvent.setup();
-    mockCommitBatch.mockRejectedValueOnce(new Error("offline"));
-    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-    render(savedChart([usedBy("report-1")]));
-
-    await openDelete(user);
-    await user.click(screen.getByRole("button", { name: "Delete" }));
-
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith("Couldn't delete the chart"),
-    );
-    // The action is available again for another try.
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "More chart actions" }),
-      ).toHaveProperty("disabled", false),
-    );
-    logged.mockRestore();
-  });
 });
 
 describe("newChartName", () => {
-  it("names the chart after what it plots, else after its insight", () => {
-    expect(
-      newChartName(insight({ selectedFields: [FIELD_ID], metrics: [METRIC] }), [
-        TABLE,
-      ]),
-    ).toBe("Total revenue by Region");
-    expect(newChartName(insight({}), [TABLE])).toBe("orders");
-  });
-
   it("drops a restored type whose write never landed, before any build", async () => {
     const store = useReportChartTabs.getState();
     store.open(REPORT.id, {

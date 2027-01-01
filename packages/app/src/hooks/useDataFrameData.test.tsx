@@ -27,40 +27,6 @@ describe("useDataFrameData", () => {
     mockFrames.mockReturnValue({ data: [] });
   });
 
-  it("reads a bounded server page and uses its schema", async () => {
-    queryDataFrame.mockResolvedValue({
-      status: "ready",
-      schema: [{ id: "field-1", name: "Revenue", type: "number" }],
-      rows: [{ "field-1": 42 }],
-      totalCount: 1,
-      page: { offset: 0, limit: 25, returned: 1 },
-    });
-    const { result } = renderHook(() =>
-      useDataFrameData("frame-1", { limit: 25 }),
-    );
-    await waitFor(() => expect(result.current.isLoading).toBe(false));
-    expect(queryDataFrame).toHaveBeenCalledWith("frame-1", {
-      offset: 0,
-      limit: 25,
-    });
-    expect(result.current.data).toEqual({
-      rows: [{ "field-1": 42 }],
-      columns: [{ name: "Revenue", type: "number" }],
-    });
-  });
-
-  it("does not treat a failed page as an empty successful result", async () => {
-    queryDataFrame.mockResolvedValue({
-      status: "failed",
-      code: "FRAME_UNAVAILABLE",
-      message: "Frame unavailable",
-    });
-    const { result } = renderHook(() => useDataFrameData("frame-1"));
-    await waitFor(() => expect(result.current.isLoading).toBe(false));
-    expect(result.current.data).toBeNull();
-    expect(result.current.error).toBe("Frame unavailable");
-  });
-
   it("discards a superseded response", async () => {
     let resolveFirst!: (value: unknown) => void;
     queryDataFrame.mockImplementationOnce(

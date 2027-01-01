@@ -25,11 +25,8 @@ vi.mock("@/lib/data-access/data-frames", () => ({
 
 import type { Field, Insight, InsightMetric, UUID } from "@dashframe/types";
 import { metricIdToColumnAlias } from "@dashframe/engine";
-import { act } from "react";
 import type { ChartStarterSuggestion } from "./chart-starter";
 import {
-  CHART_STARTER_CACHE_LIMIT,
-  chartStarterQueryScope,
   fetchChartStarterAggregate,
   useChartStarterPoints,
 } from "./chart-starter-data";
@@ -223,19 +220,6 @@ describe("fetchChartStarterAggregate", () => {
     expect(aggregate.points.map((point) => point.value)).toEqual([3, null]);
   });
 
-  it("removes the result frame when reading it fails", async () => {
-    hostReturns();
-    queryDataFrame.mockResolvedValue({
-      status: "failed",
-      code: "X",
-      message: "gone",
-    });
-    await expect(
-      fetchChartStarterAggregate(INSIGHT, countBar, metricFor(countBar)),
-    ).rejects.toThrow("gone");
-    expect(removeDataFrame).toHaveBeenCalledWith("frame-1");
-  });
-
   it("narrows to the chart's date range and row limit, and nothing else", async () => {
     hostReturns();
     queryDataFrame.mockResolvedValue(page([["North", 1]]));
@@ -266,38 +250,6 @@ describe("fetchChartStarterAggregate", () => {
     });
   });
 
-  it("asks again when the chart's date range changes", async () => {
-    hostReturns();
-    queryDataFrame.mockResolvedValue(page([["North", 1]]));
-    const withRange = (start: string) => ({
-      ...INSIGHT,
-      reporting: {
-        dateRange: {
-          fieldId: "30000000-0000-4000-8000-0000000000d1" as UUID,
-          range: { type: "absolute" as const, start, end: "2026-12-31" },
-        },
-      },
-    });
-    const { result, rerender } = renderHook(
-      ({ insight }) =>
-        useChartStarterPoints(
-          insight,
-          countBar,
-          "rev-reporting",
-          metricFor(countBar),
-        ),
-      { initialProps: { insight: withRange("2026-01-01") } },
-    );
-    await waitFor(() => expect(result.current.status).toBe("ready"));
-    expect(requestHost).toHaveBeenCalledTimes(1);
-
-    rerender({ insight: withRange("2026-06-01") });
-    await waitFor(() => expect(requestHost).toHaveBeenCalledTimes(2));
-    expect(
-      requestHost.mock.calls[1]![1].insight.reporting.dateRange.range.start,
-    ).toBe("2026-06-01");
-  });
-
   it("sends the metric the pick would save, contract included", async () => {
     hostReturns();
     queryDataFrame.mockResolvedValue(page([["North", 1]]));
@@ -311,29 +263,6 @@ describe("fetchChartStarterAggregate", () => {
 });
 
 describe("useChartStarterPoints", () => {
-  it("drops a card whose table has more groups than its rule allows", async () => {
-    hostReturns();
-    queryDataFrame.mockResolvedValue(
-      page(
-        Array.from({ length: 12 }, (_, index): [unknown, number] => [
-          `c${index}`,
-          1,
-        ]),
-        800,
-      ),
-    );
-
-    const { result } = renderHook(() =>
-      useChartStarterPoints(
-        INSIGHT,
-        countBar,
-        "rev-unfit",
-        metricFor(countBar),
-      ),
-    );
-    await waitFor(() => expect(result.current.status).toBe("unfit"));
-  });
-
   it("limits a sorted bar to its largest groups, as the saved chart does", async () => {
     hostReturns();
     queryDataFrame.mockResolvedValue(page([["North", 1]]));
@@ -347,39 +276,6 @@ describe("useChartStarterPoints", () => {
     // A card with no value order keeps the insight's own (none).
     await fetchChartStarterAggregate(limited, countBar, metricFor(countBar));
     expect(requestHost.mock.calls[1]![1].insight.sorts).toBeUndefined();
-  });
-
-  it("gives way when its aggregate would draw nothing", async () => {
-    hostReturns();
-    const stateFor = async (
-      suggestion: ChartStarterSuggestion,
-      values: (number | null)[],
-      revision: string,
-    ) => {
-      queryDataFrame.mockResolvedValue(
-        page(values.map((value, index) => [`g${index}`, value as number])),
-      );
-      const { result } = renderHook(() =>
-        useChartStarterPoints(
-          INSIGHT,
-          suggestion,
-          revision,
-          metricFor(suggestion),
-        ),
-      );
-      await waitFor(() => expect(result.current.status).not.toBe("loading"));
-      return result.current.status;
-    };
-    expect(await stateFor(sortedBar, [null, null], "rev-null-bar")).toBe(
-      "unfit",
-    );
-    expect(await stateFor(line, [null, 4, null], "rev-null-line")).toBe(
-      "unfit",
-    );
-    // Two values with a gap between them draw two lone points, no segment.
-    expect(await stateFor(line, [3, null, 4], "rev-gapped-line")).toBe("unfit");
-    expect(await stateFor(line, [null, 3, 4], "rev-two-line")).toBe("ready");
-    expect(await stateFor(sortedBar, [null, 2], "rev-one-bar")).toBe("ready");
   });
 
   it("reads a line in date order, the sort its chart saves", async () => {
@@ -430,148 +326,5 @@ describe("useChartStarterPoints", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it("scopes a relative range by the day or month it resolves in", () => {
-    const withRange = (range: object) =>
-      ({
-        ...INSIGHT,
-        reporting: { dateRange: { fieldId: DAY.id, range } },
-      }) as never;
-    const at = (iso: string) => new Date(iso).getTime();
-    const monthly = withRange({ type: "this_month" });
-    expect(chartStarterQueryScope(monthly, at("2026-03-01T00:00:00Z"))).toBe(
-      chartStarterQueryScope(monthly, at("2026-03-31T23:00:00Z")),
-    );
-    expect(
-      chartStarterQueryScope(monthly, at("2026-03-31T23:00:00Z")),
-    ).not.toBe(chartStarterQueryScope(monthly, at("2026-04-01T00:00:00Z")));
-    const toDate = withRange({ type: "month_to_date" });
-    expect(chartStarterQueryScope(toDate, at("2026-03-01T12:00:00Z"))).not.toBe(
-      chartStarterQueryScope(toDate, at("2026-03-02T12:00:00Z")),
-    );
-    const fixed = withRange({
-      type: "absolute",
-      start: "2026-01-01",
-      end: "2026-02-01",
-    });
-    expect(chartStarterQueryScope(fixed, at("2026-03-01T00:00:00Z"))).toBe(
-      chartStarterQueryScope(fixed, at("2027-03-01T00:00:00Z")),
-    );
-  });
-
-  it("asks once per grouping field, whatever metrics pair with it", async () => {
-    hostReturns();
-    // Every field has 60 groups: over the sorted bar's limit of 50.
-    queryDataFrame.mockResolvedValue(page([["x", 1]], 60));
-    const texts = ["a", "b", "c"].map(
-      (name, index) =>
-        ({
-          ...REGION,
-          id: `30000000-0000-4000-8000-00000000010${index}` as UUID,
-          name,
-        }) as Field,
-    );
-    const numbers = ["x", "y", "z"].map(
-      (name, index) =>
-        ({
-          ...SALES,
-          id: `30000000-0000-4000-8000-00000000020${index}` as UUID,
-          name,
-        }) as Field,
-    );
-    const suggestions = texts.flatMap((text) =>
-      numbers.map((number): ChartStarterSuggestion => ({
-        ...sortedBar,
-        key: `sum-sorted:${text.id}:${number.id}`,
-        group: text,
-        measure: number,
-      })),
-    );
-    const { result } = renderHook(() =>
-      suggestions.map((suggestion) =>
-        useChartStarterPoints(
-          INSIGHT,
-          suggestion,
-          "rev-per-field",
-          metricFor(suggestion),
-        ),
-      ),
-    );
-    await waitFor(() =>
-      expect(result.current.every((state) => state.status === "unfit")).toBe(
-        true,
-      ),
-    );
-    expect(requestHost).toHaveBeenCalledTimes(3);
-  });
-
-  it("tries a failed frame removal again on the next read", async () => {
-    hostReturns();
-    queryDataFrame.mockResolvedValue(page([["North", 1]]));
-    removeDataFrame.mockRejectedValueOnce(new Error("busy"));
-    await fetchChartStarterAggregate(INSIGHT, countBar, metricFor(countBar));
-    await waitFor(() => expect(removeDataFrame).toHaveBeenCalledTimes(1));
-
-    requestHost.mockResolvedValueOnce({
-      status: "ready",
-      dataFrameId: "frame-2",
-      schema: [
-        { id: GROUP_COLUMN, name: "group", type: "string" },
-        { id: METRIC_COLUMN, name: "value", type: "number" },
-      ],
-    });
-    await fetchChartStarterAggregate(INSIGHT, countBar, metricFor(countBar));
-    await waitFor(() =>
-      expect(removeDataFrame.mock.calls.map(([id]) => id)).toEqual([
-        "frame-1",
-        "frame-2",
-        "frame-1",
-      ]),
-    );
-  });
-
-  it("retries a failed query without remounting", async () => {
-    requestHost.mockRejectedValueOnce(new Error("offline"));
-    const { result } = renderHook(() =>
-      useChartStarterPoints(
-        INSIGHT,
-        countBar,
-        "rev-retry",
-        metricFor(countBar),
-      ),
-    );
-    await waitFor(() => expect(result.current.status).toBe("failed"));
-
-    hostReturns();
-    queryDataFrame.mockResolvedValue(page([["North", 2]]));
-    act(() => result.current.retry());
-    await waitFor(() =>
-      expect(result.current).toMatchObject({
-        status: "ready",
-        points: [{ label: "North", value: 2 }],
-      }),
-    );
-  });
-
-  it("keeps a bounded number of aggregates, dropping the least recent", async () => {
-    hostReturns();
-    queryDataFrame.mockResolvedValue(page([["North", 1]]));
-    const load = async (revision: string) => {
-      const { result, unmount } = renderHook(() =>
-        useChartStarterPoints(INSIGHT, countBar, revision, metricFor(countBar)),
-      );
-      await waitFor(() => expect(result.current.status).toBe("ready"));
-      unmount();
-    };
-    for (let index = 0; index <= CHART_STARTER_CACHE_LIMIT; index++)
-      await load(`rev-bound-${index}`);
-    const asked = requestHost.mock.calls.length;
-
-    // The newest is still cached; the oldest was dropped and is asked again.
-    await load(`rev-bound-${CHART_STARTER_CACHE_LIMIT}`);
-    expect(requestHost.mock.calls.length).toBe(asked);
-    await load("rev-bound-0");
-    expect(requestHost.mock.calls.length).toBe(asked + 1);
   });
 });

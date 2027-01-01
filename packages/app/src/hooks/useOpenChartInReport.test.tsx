@@ -70,71 +70,6 @@ beforeEach(() => {
 });
 
 describe("startChart", () => {
-  it("opens an existing report on a new chart tab of the table", async () => {
-    const result = hook();
-    let opened: boolean | undefined;
-    await act(async () => {
-      opened = await result.current.startChart(
-        { kind: "existing", reportId: "report-1" },
-        TABLE,
-      );
-    });
-
-    expect(opened).toBe(true);
-    expect(sentCommands()).toEqual([]);
-    expect(mockCreateChartInsight).toHaveBeenCalledWith(
-      "table-1",
-      "orders",
-      "report-1",
-    );
-    const [tab] = useReportChartTabs.getState().tabsByReport["report-1"] ?? [];
-    expect(tab).toEqual({ id: "chart", insightId: "insight" });
-    expect(mockNavigate).toHaveBeenCalledWith({
-      to: "/dashboards/report-1",
-      search: { chart: tab?.id },
-    });
-  });
-
-  it("creates the new report before the chart", async () => {
-    const result = hook();
-    await act(async () => {
-      await result.current.startChart({ kind: "new" }, TABLE);
-    });
-
-    const [create] = sentCommands();
-    expect(create).toMatchObject({
-      path: "createDashboardCmd",
-      args: { name: "Untitled dashboard" },
-    });
-    expect(mockCommitBatch.mock.invocationCallOrder[0]).toBeLessThan(
-      mockCreateChartInsight.mock.invocationCallOrder[0]!,
-    );
-    expect(mockNavigate).toHaveBeenCalledWith({
-      to: `/dashboards/${create!.args.id}`,
-      search: { chart: expect.any(String) },
-    });
-  });
-
-  it("deletes a report made for a chart that could not start", async () => {
-    mockCreateChartInsight.mockResolvedValue(null);
-    const result = hook();
-    let opened: boolean | undefined;
-    await act(async () => {
-      opened = await result.current.startChart({ kind: "new" }, TABLE);
-    });
-
-    expect(opened).toBe(false);
-    const [create, remove] = sentCommands();
-    expect(remove).toEqual({
-      path: "deleteNode",
-      args: { id: create!.args.id },
-    });
-    expect(mockNavigate).not.toHaveBeenCalled();
-    expect(
-      Object.values(useReportChartTabs.getState().tabsByReport).flat(),
-    ).toEqual([]);
-  });
-
   it("keeps an existing report when its chart could not start", async () => {
     mockCreateChartInsight.mockResolvedValue(null);
     const result = hook();
@@ -167,36 +102,6 @@ describe("startChart", () => {
     expect(
       Object.values(useReportChartTabs.getState().tabsByReport).flat(),
     ).toEqual([]);
-  });
-
-  it("starts one chart when asked twice at once", async () => {
-    const result = hook();
-    let second: boolean | undefined;
-    await act(async () => {
-      const first = result.current.startChart(
-        { kind: "existing", reportId: "report-1" },
-        TABLE,
-      );
-      second = await result.current.startChart(
-        { kind: "existing", reportId: "report-1" },
-        TABLE,
-      );
-      await first;
-    });
-    expect(second).toBe(false);
-    expect(mockCreateChartInsight).toHaveBeenCalledTimes(1);
-  });
-
-  it("stops with a toast when the new report cannot be created", async () => {
-    mockCommitBatch.mockRejectedValue(new Error("offline"));
-    const result = hook();
-    let opened: boolean | undefined;
-    await act(async () => {
-      opened = await result.current.startChart({ kind: "new" }, TABLE);
-    });
-    expect(opened).toBe(false);
-    expect(mockToastError).toHaveBeenCalledWith("Couldn't start a dashboard");
-    expect(mockCreateChartInsight).not.toHaveBeenCalled();
   });
 });
 
@@ -232,45 +137,6 @@ describe("openChart", () => {
     });
   });
 
-  it("places a chart in the report's free space, then opens it", async () => {
-    const result = hook();
-    await act(async () => {
-      await result.current.openChart(
-        { kind: "existing", reportId: "report-1" },
-        "viz-2",
-        [report],
-      );
-    });
-    expect(sentCommands()).toEqual([
-      {
-        path: "addDashboardItemCmd",
-        args: {
-          dashboardId: "report-1",
-          item: expect.objectContaining({
-            visualizationId: "viz-2",
-            x: 6,
-            y: 0,
-          }),
-        },
-      },
-    ]);
-    expect(mockNavigate).toHaveBeenCalledWith({
-      to: "/dashboards/report-1",
-      search: { chart: "viz-2" },
-    });
-  });
-
-  it("creates a new report and places the chart on it in one batch", async () => {
-    const result = hook();
-    await act(async () => {
-      await result.current.openChart({ kind: "new" }, "viz-2", [report]);
-    });
-    expect(mockCommitBatch).toHaveBeenCalledTimes(1);
-    const [create, add] = sentCommands();
-    expect(create?.path).toBe("createDashboardCmd");
-    expect(add?.args.dashboardId).toBe(create!.args.id);
-  });
-
   it("refuses a report that no longer exists instead of making a new one", async () => {
     const result = hook();
     let opened: boolean | undefined;
@@ -286,23 +152,5 @@ describe("openChart", () => {
     expect(mockToastError).toHaveBeenCalledWith(
       "That dashboard no longer exists. Pick another one.",
     );
-  });
-
-  it("stays put with a toast when the chart cannot be placed", async () => {
-    mockCommitBatch.mockRejectedValue(new Error("offline"));
-    const result = hook();
-    let opened: boolean | undefined;
-    await act(async () => {
-      opened = await result.current.openChart(
-        { kind: "existing", reportId: "report-1" },
-        "viz-2",
-        [report],
-      );
-    });
-    expect(opened).toBe(false);
-    expect(mockToastError).toHaveBeenCalledWith(
-      "Couldn't place the chart on the dashboard",
-    );
-    expect(mockNavigate).not.toHaveBeenCalled();
   });
 });

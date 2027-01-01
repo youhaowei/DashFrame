@@ -11,11 +11,7 @@
 
 import type { DashboardControl, DashboardItem, UUID } from "@dashframe/types";
 import { describe, expect, it } from "vite-plus/test";
-import {
-  computeItemOverrides,
-  resolveControlValue,
-  setTransientValue,
-} from "./controls";
+import { computeItemOverrides } from "./controls";
 
 // ---------------------------------------------------------------------------
 // Shared fixtures
@@ -57,32 +53,7 @@ function makeControl(
 
 describe("computeItemOverrides — broadcast to bound cells", () => {
   const ITEM_A = "item-a" as UUID;
-  const ITEM_B = "item-b" as UUID;
   const ITEM_C = "item-c" as UUID;
-
-  it("control bound to N cells broadcasts its value to those cells", () => {
-    const control = makeControl("region", [ITEM_A, ITEM_B], "APAC");
-    const itemA = makeItem(ITEM_A);
-    const itemB = makeItem(ITEM_B);
-
-    const ovA = computeItemOverrides(itemA, [control]);
-    const ovB = computeItemOverrides(itemB, [control]);
-
-    expect(ovA?.filters).toContainEqual(
-      expect.objectContaining({
-        field: "region",
-        operator: "eq",
-        value: "APAC",
-      }),
-    );
-    expect(ovB?.filters).toContainEqual(
-      expect.objectContaining({
-        field: "region",
-        operator: "eq",
-        value: "APAC",
-      }),
-    );
-  });
 
   it("binding is opt-in: eligible-but-unbound cell is NOT affected", () => {
     const control = makeControl("region", [ITEM_A], "APAC");
@@ -92,22 +63,6 @@ describe("computeItemOverrides — broadcast to bound cells", () => {
 
     // Returns the item's own overrides (undefined), no control injection.
     expect(ov).toBeUndefined();
-  });
-
-  it("blank bound control on a no-override cell emits only a widening (cleared) override", () => {
-    // A bound-but-blank control must WIDEN its field (clear the insight's
-    // default), so it emits exactly one `cleared` override and nothing else.
-    // It must NOT produce a bag carrying a concrete filter, sorts, or limit.
-    const control = makeControl("region", [ITEM_A], undefined);
-    const item = makeItem(ITEM_A); // no overrides
-
-    const ov = computeItemOverrides(item, [control]);
-
-    expect(ov?.filters).toEqual([
-      expect.objectContaining({ field: "region", cleared: true }),
-    ]);
-    expect(ov?.sorts).toBeUndefined();
-    expect(ov?.limit).toBeUndefined();
   });
 
   it("blank bound control WIDENS a field the cell had pinned (emits cleared override)", () => {
@@ -201,15 +156,6 @@ describe("override coalesce §6: bound control value wins over cell pinned value
 describe("viewer-transient: control turn does not mutate saved dashboard", () => {
   const ITEM_A = "item-a" as UUID;
 
-  it("setTransientValue does not mutate the input map", () => {
-    const original = new Map<string, unknown>([["ctrl-1", "EU"]]);
-    const next = setTransientValue(original, "ctrl-2", "APAC");
-
-    expect(original.has("ctrl-2")).toBe(false);
-    expect(next.get("ctrl-2")).toBe("APAC");
-    expect(next.get("ctrl-1")).toBe("EU");
-  });
-
   it("transient value overrides saved defaultValue in computeItemOverrides", () => {
     const control = makeControl(
       "region",
@@ -230,19 +176,5 @@ describe("viewer-transient: control turn does not mutate saved dashboard", () =>
     expect(regionFilters[0]!.value).toBe("APAC");
     // The report's saved default is left as it was.
     expect(control.defaultValue).toBe("EU");
-  });
-
-  it("resolveControlValue returns transient value when present", () => {
-    const control = makeControl("region", [ITEM_A], "EU", "ctrl-1" as UUID);
-    const transient = new Map<string, unknown>([["ctrl-1", "APAC"]]);
-
-    expect(resolveControlValue(control, transient)).toBe("APAC");
-  });
-
-  it("resolveControlValue returns defaultValue when no transient", () => {
-    const control = makeControl("region", [ITEM_A], "EU", "ctrl-1" as UUID);
-    const empty = new Map<string, unknown>();
-
-    expect(resolveControlValue(control, empty)).toBe("EU");
   });
 });

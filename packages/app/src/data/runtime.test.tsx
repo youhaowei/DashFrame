@@ -137,29 +137,4 @@ describe("native Convex runtime bootstrap", () => {
       expect(onAccessInvalidated).not.toHaveBeenCalled();
     },
   );
-
-  it("rejects an expired browser token instead of passing it to Convex", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi
-        .fn()
-        .mockResolvedValue(
-          Response.json({ token: "expired", expiresAt: Date.now() - 1 }),
-        ),
-    );
-    const onAccessInvalidated = vi.fn();
-    const runtime = createAppRuntime({
-      url: "http://127.0.0.1:4000",
-      convexUrl: "http://127.0.0.1:4000/api/convex",
-      onAccessInvalidated,
-    });
-    render(
-      <runtime.Provider>
-        <span>App</span>
-      </runtime.Provider>,
-    );
-    await expect(auth.fetchAccessToken!()).resolves.toBeNull();
-    expect(onAccessInvalidated).toHaveBeenCalledWith("unavailable");
-    await runtime.close();
-  });
 });

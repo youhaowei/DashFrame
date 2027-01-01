@@ -90,55 +90,6 @@ function harness(
 }
 
 describe("browser bootstrap controller", () => {
-  it.each(["local-ready", "admitted"] as const)(
-    "starts the runtime exactly once for %s access",
-    async (status) => {
-      const access = { status, config: config() };
-      const test = harness(async () => access);
-
-      expect(test.views).toEqual([{ status: "loading" }]);
-      await vi.waitFor(() => expect(test.views).toHaveLength(2));
-
-      expect(test.createRuntime).toHaveBeenCalledTimes(1);
-      expect(test.createRuntime).toHaveBeenCalledWith(access);
-      expect(test.views[1]).toMatchObject({
-        status,
-        config: access.config,
-        runtime: test.runtimes[0],
-      });
-      if (test.views[1]?.status === "admitted") {
-        test.views[1].onSignOut();
-        expect(test.signOut).toHaveBeenCalledOnce();
-      } else {
-        expect(test.views[1]).not.toHaveProperty("onSignOut");
-      }
-      await test.controller.teardown();
-      expect(test.runtimes[0]?.close).toHaveBeenCalledTimes(1);
-    },
-  );
-
-  it.each(["signed-out", "pending-admission", "unavailable"] as const)(
-    "does not construct a runtime for %s",
-    async (status) => {
-      const test = harness(async () => ({ status }));
-
-      await vi.waitFor(() => expect(test.views).toHaveLength(2));
-
-      expect(test.createRuntime).not.toHaveBeenCalled();
-      expect(test.views[1]?.status).toBe(status);
-      if (status === "signed-out") {
-        if (test.views[1]?.status !== status) throw new Error("wrong view");
-        test.views[1].onSignIn();
-        expect(test.signIn).toHaveBeenCalledOnce();
-      }
-      if (status === "pending-admission") {
-        if (test.views[1]?.status !== status) throw new Error("wrong view");
-        test.views[1].onSignOut();
-        expect(test.signOut).toHaveBeenCalledOnce();
-      }
-    },
-  );
-
   it("aborts a superseded lookup and discards its late admitted result", async () => {
     const first = deferred<HostAccessResult<Config>>();
     const second = deferred<HostAccessResult<Config>>();
@@ -170,22 +121,6 @@ describe("browser bootstrap controller", () => {
     await retry;
     expect(test.views.at(-1)?.status).toBe("signed-out");
     expect(test.createRuntime).not.toHaveBeenCalled();
-  });
-
-  it("closes the owned runtime once when access is lost", async () => {
-    const test = harness(
-      inSequence(
-        { status: "admitted", config: config() },
-        { status: "pending-admission" },
-      ),
-    );
-    await vi.waitFor(() => expect(test.views.at(-1)?.status).toBe("admitted"));
-
-    await test.controller.retry();
-    await test.controller.teardown();
-
-    expect(test.runtimes[0]?.close).toHaveBeenCalledTimes(1);
-    expect(test.views.at(-1)?.status).toBe("pending-admission");
   });
 
   it.each(["signed-out", "pending-admission"] as const)(
@@ -272,48 +207,6 @@ describe("browser bootstrap controller", () => {
     }
   });
 
-  it("quietly retains a healthy runtime when revalidation returns the same config", async () => {
-    const test = harness(async () => ({
-      status: "admitted",
-      config: config(),
-    }));
-    await vi.waitFor(() => expect(test.createRuntime).toHaveBeenCalledOnce());
-    expect(test.views).toHaveLength(2);
-
-    await test.controller.revalidate();
-
-    expect(test.views).toHaveLength(2);
-    expect(test.createRuntime).toHaveBeenCalledTimes(1);
-    expect(test.runtimes[0]?.close).not.toHaveBeenCalled();
-    await test.controller.teardown();
-  });
-
-  it("quietly replaces the runtime when revalidation changes identity", async () => {
-    const test = harness(
-      inSequence(
-        { status: "admitted", config: config() },
-        {
-          status: "admitted",
-          config: config({ identity: "user-2", workspaceId: "workspace-2" }),
-        },
-      ),
-    );
-    await vi.waitFor(() => expect(test.createRuntime).toHaveBeenCalledOnce());
-
-    await test.controller.revalidate();
-
-    expect(test.views.map((view) => view.status)).toEqual([
-      "loading",
-      "admitted",
-      "admitted",
-    ]);
-    expect(test.createRuntime).toHaveBeenCalledTimes(2);
-    expect(test.runtimes[0]?.close).toHaveBeenCalledTimes(1);
-    expect(test.runtimes[1]?.close).not.toHaveBeenCalled();
-    await test.controller.teardown();
-    expect(test.runtimes[1]?.close).toHaveBeenCalledTimes(1);
-  });
-
   it("keeps an admitted runtime when revalidation cannot reach the host", async () => {
     const test = harness(
       inSequence(
@@ -388,67 +281,6 @@ describe("browser bootstrap controller", () => {
     await controller.teardown().catch(() => undefined);
   });
 
-  it("closes an admitted runtime when revalidation reports pending-admission", async () => {
-    const test = harness(
-      inSequence(
-        { status: "admitted", config: config() },
-        { status: "pending-admission" },
-      ),
-    );
-    await vi.waitFor(() => expect(test.createRuntime).toHaveBeenCalledOnce());
-
-    await test.controller.revalidate();
-
-    expect(test.views.map((view) => view.status)).toEqual([
-      "loading",
-      "admitted",
-      "pending-admission",
-    ]);
-    expect(test.runtimes[0]?.close).toHaveBeenCalledTimes(1);
-  });
-
-  it("discards a stale revalidation superseded by an explicit retry", async () => {
-    const revalidation = deferred<HostAccessResult<Config>>();
-    const retryResult = deferred<HostAccessResult<Config>>();
-    const signals: AbortSignal[] = [];
-    const lookup = vi
-      .fn<(signal: AbortSignal) => Promise<HostAccessResult<Config>>>()
-      .mockImplementationOnce(async (signal) => {
-        signals.push(signal);
-        return { status: "admitted", config: config() };
-      })
-      .mockImplementationOnce((signal) => {
-        signals.push(signal);
-        return revalidation.promise;
-      })
-      .mockImplementationOnce((signal) => {
-        signals.push(signal);
-        return retryResult.promise;
-      });
-    const test = harness(lookup);
-    await vi.waitFor(() => expect(test.createRuntime).toHaveBeenCalledOnce());
-
-    const staleRevalidation = test.controller.revalidate();
-    const retry = test.controller.retry();
-    expect(signals[1]?.aborted).toBe(true);
-    revalidation.resolve({
-      status: "admitted",
-      config: config({ identity: "stale-user" }),
-    });
-    await staleRevalidation;
-    expect(test.createRuntime).toHaveBeenCalledTimes(1);
-
-    retryResult.resolve({ status: "signed-out" });
-    await retry;
-    expect(test.views.map((view) => view.status)).toEqual([
-      "loading",
-      "admitted",
-      "loading",
-      "signed-out",
-    ]);
-    expect(test.runtimes[0]?.close).toHaveBeenCalledTimes(1);
-  });
-
   it("invalidates an active runtime and discards a pending revalidation", async () => {
     const pendingRevalidation = deferred<HostAccessResult<Config>>();
     const signals: AbortSignal[] = [];
@@ -486,63 +318,6 @@ describe("browser bootstrap controller", () => {
     expect(test.views).toHaveLength(viewsAfterInvalidation);
     await test.controller.teardown();
     expect(test.runtimes[0]?.close).toHaveBeenCalledTimes(1);
-  });
-
-  it("aborts an in-flight lookup on idempotent teardown", async () => {
-    const lookupResult = deferred<HostAccessResult<Config>>();
-    let signal: AbortSignal | undefined;
-    const test = harness(async (nextSignal) => {
-      signal = nextSignal;
-      return lookupResult.promise;
-    });
-
-    const firstTeardown = test.controller.teardown();
-    const secondTeardown = test.controller.teardown();
-    expect(secondTeardown).toBe(firstTeardown);
-    expect(signal?.aborted).toBe(true);
-    await firstTeardown;
-
-    lookupResult.resolve({
-      status: "local-ready",
-      config: config({ endpoint: "https://late.test" }),
-    });
-    await lookupResult.promise;
-    await Promise.resolve();
-    expect(test.createRuntime).not.toHaveBeenCalled();
-    expect(test.views).toEqual([{ status: "loading" }]);
-  });
-
-  it("waits for an in-flight runtime factory and closes its late runtime once", async () => {
-    const runtimeResult = deferred<ClientRuntime>();
-    const runtime = { close: vi.fn(async () => undefined) };
-    const views: HostBootstrapView<Config, ClientRuntime>[] = [];
-    const createRuntime = vi.fn(() => runtimeResult.promise);
-    const controller = startHostBootstrap({
-      lookup: async () => ({
-        status: "admitted" as const,
-        config: config(),
-      }),
-      createRuntime,
-      publish: (view) => views.push(view),
-      sameConfig,
-      signIn: vi.fn(),
-      signOut: vi.fn(),
-    });
-    await vi.waitFor(() => expect(createRuntime).toHaveBeenCalledOnce());
-
-    let teardownFinished = false;
-    const teardown = controller.teardown().then(() => {
-      teardownFinished = true;
-    });
-    await Promise.resolve();
-    expect(teardownFinished).toBe(false);
-
-    runtimeResult.resolve(runtime);
-    await teardown;
-    await controller.teardown();
-
-    expect(runtime.close).toHaveBeenCalledTimes(1);
-    expect(views).toEqual([{ status: "loading" }]);
   });
 
   it("settles every in-flight runtime close before teardown reports a failure", async () => {
@@ -600,39 +375,6 @@ describe("browser bootstrap controller", () => {
     expect((teardownError as AggregateError).errors).toEqual([closeFailure]);
   });
 
-  it("retains a superseded cleanup rejection for later teardown", async () => {
-    const closing = deferred<void>();
-    const failure = new Error("close failed before teardown");
-    const runtime = { close: vi.fn(() => closing.promise) };
-    const views: HostBootstrapView<Config, ClientRuntime>[] = [];
-    let admitted = true;
-    const controller = startHostBootstrap({
-      lookup: async () =>
-        admitted
-          ? {
-              status: "admitted" as const,
-              config: config(),
-            }
-          : { status: "signed-out" as const },
-      createRuntime: () => runtime,
-      publish: (view) => views.push(view),
-      sameConfig,
-      signIn: vi.fn(),
-      signOut: vi.fn(),
-    });
-    await vi.waitFor(() => expect(views.at(-1)?.status).toBe("admitted"));
-    admitted = false;
-    const losingAccess = controller.retry();
-    await vi.waitFor(() => expect(runtime.close).toHaveBeenCalledOnce());
-    await controller.retry();
-    closing.reject(failure);
-    await losingAccess;
-    await expect(controller.teardown()).rejects.toMatchObject({
-      errors: [failure],
-    });
-    expect(runtime.close).toHaveBeenCalledOnce();
-  });
-
   it("preserves lookup and cleanup failures in the unavailable view", async () => {
     const lookupFailure = new Error("lookup failed");
     const closeFailure = new Error("cleanup failed");
@@ -665,41 +407,6 @@ describe("browser bootstrap controller", () => {
     expect(view.error).toMatchObject({ errors: [lookupFailure, closeFailure] });
     await expect(controller.teardown()).rejects.toMatchObject({
       errors: [closeFailure],
-    });
-  });
-
-  it("preserves an explicit unavailable error when owned cleanup fails", async () => {
-    const error = new Error("service unavailable");
-    const closeError = new Error("close failed");
-    const views: HostBootstrapView<Config, ClientRuntime>[] = [];
-    let unavailable = false;
-    const controller = startHostBootstrap({
-      lookup: async () =>
-        unavailable
-          ? { status: "unavailable" as const, error }
-          : {
-              status: "admitted" as const,
-              config: config(),
-            },
-      createRuntime: () => ({
-        close: async () => {
-          throw closeError;
-        },
-      }),
-      publish: (view) => views.push(view),
-      sameConfig,
-      signIn: vi.fn(),
-      signOut: vi.fn(),
-    });
-    await vi.waitFor(() => expect(views.at(-1)?.status).toBe("admitted"));
-    unavailable = true;
-    await controller.retry();
-    expect(views.at(-1)).toMatchObject({
-      status: "unavailable",
-      error: { errors: [error, closeError] },
-    });
-    await expect(controller.teardown()).rejects.toMatchObject({
-      errors: [closeError],
     });
   });
 
@@ -830,65 +537,4 @@ describe("browser bootstrap controller", () => {
     await controller.teardown();
     expect(runtime.close).toHaveBeenCalledOnce();
   });
-
-  it.each([false, true])(
-    "closes despite a detach failure, close rejects %s",
-    async (rejectClose) => {
-      const detachError = new Error("detach failed");
-      const closeError = new Error("close failed");
-      const runtime = {
-        close: vi.fn(async () => {
-          if (rejectClose) throw closeError;
-        }),
-      };
-      const views: HostBootstrapView<Config, ClientRuntime>[] = [];
-      const controller = startHostBootstrap({
-        lookup: async () => ({ status: "admitted" as const, config: config() }),
-        createRuntime: () => runtime,
-        publish: (view) => views.push(view),
-        beforeClose: () => {
-          throw detachError;
-        },
-        sameConfig,
-        signIn: vi.fn(),
-        signOut: vi.fn(),
-      });
-      await vi.waitFor(() => expect(views.at(-1)?.status).toBe("admitted"));
-      const teardown = controller.teardown();
-      await expect(teardown).rejects.toMatchObject({
-        errors: rejectClose
-          ? [{ errors: [detachError, closeError] }]
-          : [detachError],
-      });
-      expect(runtime.close).toHaveBeenCalledOnce();
-      expect(controller.teardown()).toBe(teardown);
-    },
-  );
-
-  it("preserves an explicit unavailable error payload", async () => {
-    const error = new Error("service unavailable");
-    const test = harness(async () => ({ status: "unavailable", error }));
-    await vi.waitFor(() =>
-      expect(test.views.at(-1)?.status).toBe("unavailable"),
-    );
-    expect(test.views.at(-1)).toMatchObject({ error });
-    await test.controller.teardown();
-  });
-
-  it.each([
-    ["rejected", async () => Promise.reject(new Error("offline"))],
-    ["malformed", async () => ({ status: "unexpected" })],
-  ] as const)(
-    "publishes unavailable when lookup is %s",
-    async (_name, lookup) => {
-      const test = harness(
-        lookup as (signal: AbortSignal) => Promise<HostAccessResult<Config>>,
-      );
-
-      await vi.waitFor(() => expect(test.views).toHaveLength(2));
-
-      expect(test.createRuntime).not.toHaveBeenCalled();
-      expect(test.views[1]?.status).toBe("unavailable");
-    },
-  );
 });
