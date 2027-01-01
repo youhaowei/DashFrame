@@ -253,6 +253,38 @@ describe("fetchChartStarterAggregate", () => {
     });
   });
 
+  it("asks again when the chart's date range changes", async () => {
+    hostReturns();
+    queryDataFrame.mockResolvedValue(page([["North", 1]]));
+    const withRange = (start: string) => ({
+      ...INSIGHT,
+      reporting: {
+        dateRange: {
+          fieldId: "30000000-0000-4000-8000-0000000000d1" as UUID,
+          range: { type: "absolute" as const, start, end: "2026-12-31" },
+        },
+      },
+    });
+    const { result, rerender } = renderHook(
+      ({ insight }) =>
+        useChartStarterPoints(
+          insight,
+          countBar,
+          "rev-reporting",
+          metricFor(countBar),
+        ),
+      { initialProps: { insight: withRange("2026-01-01") } },
+    );
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    expect(requestHost).toHaveBeenCalledTimes(1);
+
+    rerender({ insight: withRange("2026-06-01") });
+    await waitFor(() => expect(requestHost).toHaveBeenCalledTimes(2));
+    expect(
+      requestHost.mock.calls[1]![1].insight.reporting.dateRange.range.start,
+    ).toBe("2026-06-01");
+  });
+
   it("sends the metric the pick would save, contract included", async () => {
     hostReturns();
     queryDataFrame.mockResolvedValue(page([["North", 1]]));
