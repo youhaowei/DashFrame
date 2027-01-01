@@ -25,6 +25,7 @@ const CHECKS = [
   "check:ticket-refs",
   "check:wystack-domain-nouns",
   "check:apply-commands-boundary",
+  "check:dev-scripts",
   "check:disable-directive-policy",
   "check:docs",
   "check:code-patterns",
