@@ -20,6 +20,50 @@ describe("GA4 table definitions", () => {
     ).toEqual({ startDate: "2025-02-01", endDate: "yesterday" });
   });
 
+  it("rejects operators that contradict selected field kinds", () => {
+    const definition = {
+      dimensions: ["date", "eventName"],
+      metrics: ["eventCount"],
+      grain: "day" as const,
+      dateRange: { kind: "relative" as const, months: 13 },
+    };
+    expect(
+      validateDefinition({
+        ...definition,
+        filters: [
+          {
+            kind: "metric",
+            field: "eventName",
+            operator: "greaterThan",
+            value: 0,
+          },
+          {
+            kind: "dimension",
+            field: "eventCount",
+            operator: "exact",
+            values: ["1"],
+          },
+        ],
+      }).errors,
+    ).toEqual([
+      "Dimension eventName cannot use a metric filter",
+      "Metric eventCount cannot use a dimension filter",
+    ]);
+    expect(
+      validateDefinition({
+        ...definition,
+        filters: [
+          {
+            kind: "metric",
+            field: "eventCount",
+            operator: "greaterThan",
+            value: Infinity,
+          },
+        ],
+      }).errors,
+    ).toEqual(["greaterThan filter eventCount must have a finite value"]);
+  });
+
   it("requires ratio dependencies and blocks event revenue by item", () => {
     expect(
       validateDefinition({

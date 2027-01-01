@@ -26,6 +26,8 @@ import type {
 import { describe, expect, it } from "vite-plus/test";
 
 import { applyFloor } from "./floor.js";
+import { neighbors, search } from "./graph.js";
+import { assembleDataRead } from "./perception.js";
 import type {
   DashboardRead,
   DataFrameRead,
@@ -228,7 +230,71 @@ function makeReader(): GraphReader {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Neighborhood = invocation point + 1 hop (NOT the whole graph)
+// ---------------------------------------------------------------------------
+
+describe("readNeighborhood — ambient = invocation + 1 hop", () => {
+  it("returns only direct neighbors of the insight, both directions", async () => {
+    const reader = makeReader();
+    const hood = await neighbors(reader, { kind: "insight", id: "insRevenue" });
+    expect(hood).not.toBeNull();
+    expect(hood!.center.name).toBe("Revenue by email");
+
+    // downstream: base table + result dataframe (1 hop down).
+    const down = hood!.downstream.map((n) => n.ref.id).sort();
+    expect(down).toEqual(["df1", "tblOrders"]);
+    // upstream (1 hop up): the viz that renders it + the insight composed ON it
+    // (insComposed's base is insRevenue — the reverse insight-on-insight edge).
+    expect(hood!.upstream.map((n) => n.ref.id).sort()).toEqual([
+      "insComposed",
+      "vizBar",
+    ]);
+
+    // NOT the whole graph: the dashboard (2 hops up) is absent from neighbors.
+    const allIds = [...down, ...hood!.upstream.map((n) => n.ref.id)];
+    expect(allIds).not.toContain("dashMain");
+    expect(allIds).not.toContain("src1");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// readGraph / find navigate BEYOND one hop
+// ---------------------------------------------------------------------------
+
+describe("readGraph / find — global reach beyond one hop", () => {
+  it("find by name substring matches across kinds", async () => {
+    const reader = makeReader();
+    const hits = await search(reader, { name: "revenue" });
+    const ids = hits.map((h) => h.ref.id).sort();
+    // "Revenue by email" (insight), "Composed over revenue" (insight),
+    // "Revenue result" (dataFrame — now searchable), "Revenue bar" (viz).
+    expect(ids).toEqual(["df1", "insComposed", "insRevenue", "vizBar"]);
+  });
+});
+
 describe("readData — tiered data, floor-gated", () => {
+  it("degrades to profiles-only when readDataSample fails", async () => {
+    const reader: GraphReader = {
+      ...makeReader(),
+      readDataSample: async () => {
+        throw new Error("query timeout");
+      },
+    };
+    const { readData } = createReadTools(reader);
+    const res = await readData.execute("c", {
+      kind: "dataTable",
+      id: "tblPublic",
+    });
+    const data = res.details as DataReadResult;
+    expect(data.masked).toBe(false);
+    expect(data.columns.map((c) => c.name)).toEqual(["region"]);
+    expect(data.sample).toBeUndefined();
+    expect((res.content[0] as { text?: string } | undefined)?.text).toContain(
+      "No raw rows (profiles-only floor)",
+    );
+  });
+
   it("keeps cleared sample columns raw while obfuscating restricted columns", async () => {
     const reader: GraphReader = {
       ...makeReader(),
@@ -247,6 +313,38 @@ describe("readData — tiered data, floor-gated", () => {
       rowCount: 1,
       truncated: false,
     });
+  });
+
+  it("reports an empty sample when the sampler returns no rows and no profile sample exists", async () => {
+    const reader: GraphReader = {
+      ...makeReader(),
+      readDataSample: async () => [],
+    };
+    const { readData } = createReadTools(reader);
+    const res = await readData.execute("c", {
+      kind: "dataTable",
+      id: "tblPublic",
+    });
+    expect((res.details as DataReadResult).sample).toEqual({
+      tier: "raw",
+      rows: [],
+      rowCount: 0,
+      truncated: false,
+    });
+  });
+
+  it("does not throw when budgeting samples with bigint values", () => {
+    const data = assembleDataRead(
+      { kind: "dataTable", id: "tblCounts" },
+      false,
+      [{ name: "count", type: "bigint", sensitivity: "cleared" }],
+      {
+        sampleRows: [{ count: 42n }, { count: 99n }],
+        maxRows: 2,
+      },
+    );
+    expect(data.sample?.tier).toBe("raw");
+    expect(data.sample?.rows).toEqual([{ count: 42n }, { count: 99n }]);
   });
 
   it("fully obfuscates samples when lineage resolution is unresolved", async () => {

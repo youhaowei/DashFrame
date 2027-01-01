@@ -63,6 +63,20 @@ describe("suggestSensitivityFromAnalysis", () => {
     expect(reasons.join(" ")).toContain("phone numbers");
   });
 
+  it("should not flag date-shaped strings as phone numbers", () => {
+    const reasons = suggestSensitivityFromAnalysis({
+      ...baseString,
+      sampleValues: [
+        "2023-01-15",
+        "2022-12-31",
+        "15.01.2023",
+        "1/15/2023",
+        "20230115",
+      ],
+    });
+    expect(reasons).toEqual([]);
+  });
+
   it("should tell free text from long codes by the values alone", () => {
     const notes = [
       "Asked for a refund after two weeks",

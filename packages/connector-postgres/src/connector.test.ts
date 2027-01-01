@@ -17,6 +17,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { PgClientLike, PgFieldDef, PgQueryConfig } from "./connector.js";
 import {
   PostgresConnector,
+  listTablesInSchema,
   pgOidToColumnType,
   unmappedOidsAsText,
 } from "./connector.js";
@@ -212,6 +213,41 @@ describe("AC3 — credential never plaintext in config", () => {
 // ---------------------------------------------------------------------------
 
 describe("AC4 — identifier quoting", () => {
+  it("quotes a schema name containing a double-quote in SET search_path", async () => {
+    const evilSchema = 'public"injection';
+    const spyClient = makeSpyClient([]);
+
+    // Call listTablesInSchema directly to isolate the quoting path.
+    await listTablesInSchema(spyClient, evilSchema);
+
+    const calls = spyClient.spy.mock.calls as Array<[string, ...unknown[]]>;
+
+    // First call is SET search_path — the schema must be double-quoted with
+    // the embedded " doubled: "public""injection"
+    const setCall = calls.find((c) => String(c[0]).includes("search_path"));
+    expect(setCall).toBeDefined();
+    const setQuery = String(setCall?.[0] ?? "");
+    expect(setQuery).toContain('"public""injection"');
+    // Must NOT contain the raw unescaped name.
+    expect(setQuery).not.toContain(`'${evilSchema}'`);
+
+    // Second call is the information_schema SELECT — schema passed as $1 value.
+    const selectCall = calls.find((c) =>
+      String(c[0]).toLowerCase().includes("information_schema"),
+    );
+    expect(selectCall).toBeDefined();
+    // The schema value must appear as the $1 parameter array entry, not
+    // interpolated into the SQL text.
+    const paramValues = selectCall?.[1] as unknown[];
+    expect(paramValues).toBeDefined();
+    expect(paramValues?.[0]).toBe(evilSchema);
+
+    // The SQL text itself must NOT contain the unquoted evil schema.
+    const selectQuery = String(selectCall?.[0] ?? "");
+    expect(selectQuery).toContain("$1");
+    expect(selectQuery).not.toContain(evilSchema);
+  });
+
   it("quotes table name with double-quote when fetching by table ref", async () => {
     const spyClient = makeSpyClient([{ id: 1, name: "Alice" }]);
     const connector = makeTestConnector(noopDsnResolver, baseConfig, spyClient);
@@ -750,6 +786,34 @@ describe("reserved column names (Arrow safety)", () => {
 // ---------------------------------------------------------------------------
 
 describe("NUMERIC/BIGINT coercion: field-type and Arrow value-type must agree", () => {
+  it("NUMERIC column: field type is 'string' and Arrow value is a string (no precision loss)", async () => {
+    // node-postgres returns NUMERIC (OID 1700) as a string.
+    const numericValue = "123456789.987654321";
+    const pgFields: PgFieldDef[] = [
+      { name: "amount", dataTypeID: 1700 }, // NUMERIC
+    ];
+    const spyClient = makeSpyClient([{ amount: numericValue }], pgFields);
+    const connector = makeTestConnector(noopDsnResolver, baseConfig, spyClient);
+
+    const result = await connector.query(
+      "SELECT amount FROM ledger",
+      crypto.randomUUID(),
+    );
+
+    // Field type must be "string".
+    const field = result.fields.find((f) => f.name === "amount");
+    expect(field?.type).toBe("string");
+
+    // Arrow round-trip: exact decimal string must be preserved as a true string
+    // (not numeric — String("123456789.987654321") works for number too, so we
+    // check typeof to enforce the Utf8 column type contract).
+    const bytes = Uint8Array.from(Buffer.from(result.arrowBuffer, "base64"));
+    const table = tableFromIPC(bytes);
+    const arrowValue = table.getChildAt(0)?.get(0);
+    expect(typeof arrowValue).toBe("string");
+    expect(arrowValue).toBe(numericValue);
+  });
+
   it("deduplicates duplicate column names from pgFields (e.g. JOIN with shared column names)", async () => {
     // A JOIN query can produce pgFields with the same column name twice.
     // The connector must not emit more Fields than Arrow has columns — that

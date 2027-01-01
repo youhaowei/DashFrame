@@ -28,6 +28,31 @@ const run = (name: string, port: Partial<SharedToolPort>, input: object) =>
   );
 
 describe("shared tools", () => {
+  it("names a column a person restricts while the rows are being read", async () => {
+    let table = orders;
+    const result = await run(
+      "query_data",
+      {
+        list: async () => [table] as never[],
+        queryRows: async () => {
+          table = { ...orders, fields: [{ ...day, sensitivity: "sensitive" }] };
+          return {
+            status: "ready",
+            schema: [{ id: "day", restricted: true }],
+            rows: [{}],
+            totalCount: 1,
+            page: { offset: 0, limit: 50, returned: 1 },
+          };
+        },
+      },
+      { tableId: "orders" },
+    );
+    expect(result).toMatchObject({
+      withheldColumns: [{ id: "day", sensitivity: "sensitive" }],
+    });
+    expect(JSON.stringify(result.rows)).not.toContain("null");
+  });
+
   it("refuses to average the latest date of an upstream insight", async () => {
     const latest = {
       id: "latest",

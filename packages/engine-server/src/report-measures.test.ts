@@ -620,6 +620,25 @@ describe("Report measure correctness in DuckDB", () => {
     expect(rows[0]?.[`${metricIdToColumnAlias("rate")}_change`]).toBe(0.4);
   });
 
+  it("aligns a leap-day comparison with the clamped previous-year day", async () => {
+    await query(insight);
+    await engine!.queryArrow(
+      "INSERT INTO df_sales VALUES ('US', 10, true, DATE '2024-02-29'), ('US', 5, false, DATE '2023-02-28')",
+    );
+    const rows = await query({
+      ...insight,
+      selectedFields: ["date"],
+      reporting: {
+        comparison: "previous_year",
+        dateGrains: { date: "day" },
+        dateRange: absoluteRange("date", "2024-02-29", "2024-03-01"),
+      },
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.[`${metricIdToColumnAlias("rate")}_previous`]).toBe(0);
+    expect(rows[0]?.[`${metricIdToColumnAlias("rate")}_change`]).toBe(1);
+  });
+
   it("aligns previous-year dates before weekly aggregation", async () => {
     await query(insight);
     await engine!.queryArrow(
@@ -642,6 +661,48 @@ describe("Report measure correctness in DuckDB", () => {
     ).toEqual([0, 1]);
     for (const row of rows)
       expect(row[`${metricIdToColumnAlias("rate")}_change`]).toBe(0);
+  });
+
+  it("aligns monthly comparison buckets and keeps missing baselines null", async () => {
+    const rows = await query({
+      ...insight,
+      selectedFields: ["date"],
+      reporting: {
+        dateGrains: { date: "month" },
+        totals: true,
+        comparison: "previous_period",
+        dateRange: absoluteRange("date", "2026-02-01", "2026-03-01"),
+      },
+    });
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row[metricIdToColumnAlias("rate")]).toBe(0.4);
+      expect(row[`${metricIdToColumnAlias("rate")}_previous`]).toBe(0.5);
+    }
+    const missing = await query({
+      ...insight,
+      reporting: {
+        comparison: "previous_year",
+        dateRange: absoluteRange("date", "2026-02-01", "2026-03-01"),
+      },
+    });
+    expect(
+      missing[0]?.[`${metricIdToColumnAlias("rate")}_previous`],
+    ).toBeNull();
+  });
+
+  it("projects a selected calculated measure while retaining its hidden dependencies for detail and totals", async () => {
+    const rows = await query({
+      ...insight,
+      reporting: { totals: true, measureIds: ["rate"] },
+    });
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      expect(row).not.toHaveProperty(metricIdToColumnAlias("orders"));
+      expect(row).not.toHaveProperty(metricIdToColumnAlias("visits"));
+    }
+    const total = rows.find((row) => Number(row.__report_grouping) === 1);
+    expect(total?.[metricIdToColumnAlias("rate")]).toBeCloseTo(3 / 7);
   });
 
   it("resolves saved relative periods before aggregation and totals at a fixed execution clock", async () => {

@@ -12,6 +12,19 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("releases the caller while DNS is still pending", async () => {
+  const timeout = new AbortController();
+  vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(timeout.signal);
+  vi.mocked(lookup).mockImplementationOnce(() => new Promise<never>(() => {}));
+  const result = fetchStandaloneTable(
+    "https://example.org",
+    randomUUID(),
+    new Set(),
+  );
+  timeout.abort(new Error("deadline"));
+  await expect(result).rejects.toThrow("deadline");
+});
+
 it("permits only an operator-selected private socket and validates each redirect and DNS result", async () => {
   const server = createServer((req, res) => {
     if (req.url === "/redirect")

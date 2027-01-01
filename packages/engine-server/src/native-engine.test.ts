@@ -383,6 +383,100 @@ describe("NativeDuckDBEngine — real native DuckDB", () => {
     },
   );
 
+  it("dispose() during an in-flight initialize() leaves the engine dead, not live", async () => {
+    engine = new NativeDuckDBEngine();
+    // dispose() races initialize(): without awaiting the init latch, the init
+    // closure would assign a live connection AFTER teardown ran — an engine
+    // alive past disposal (e.g. Electron before-quit during DuckDB startup).
+    const init = engine.initialize();
+    await engine.dispose();
+    await init;
+
+    expect(engine.isReady()).toBe(false);
+    await expect(engine.queryArrow("SELECT 1")).rejects.toThrow(
+      "NativeDuckDBEngine not initialized",
+    );
+  });
+
+  it("dispose() closes a streaming query paused at a yielded batch", async () => {
+    engine = new NativeDuckDBEngine();
+    const disconnect = vi.spyOn(DuckDBConnection.prototype, "disconnectSync");
+    const iterator = engine
+      .queryArrowBatches("SELECT range FROM range(5000)")
+      [Symbol.asyncIterator]();
+    expect((await iterator.next()).done).toBe(false);
+    const disconnectsBeforeDispose = disconnect.mock.calls.length;
+
+    const disposed = engine.dispose().then(() => "disposed" as const);
+    const outcome = await Promise.race([
+      disposed,
+      new Promise<"blocked">((resolve) => {
+        setTimeout(() => resolve("blocked"), 500);
+      }),
+    ]);
+
+    expect(outcome).toBe("disposed");
+    // Disposal interrupts the paused operation, whose lease closes its own
+    // connection before the native instance closes.
+    expect(disconnect.mock.calls.length).toBe(disconnectsBeforeDispose + 1);
+    expect(engine.isReady()).toBe(false);
+    await expect(iterator.next()).resolves.toMatchObject({ done: true });
+  });
+
+  it("registration awaiting initialize rejects the lifecycle abort after disposal", async () => {
+    engine = new NativeDuckDBEngine();
+    await engine.initialize();
+    let resumeInitialize!: () => void;
+    let signalInitialize!: () => void;
+    const initializeStarted = new Promise<void>((resolve) => {
+      signalInitialize = resolve;
+    });
+    const initializeResumed = new Promise<void>((resolve) => {
+      resumeInitialize = resolve;
+    });
+    vi.spyOn(engine, "initialize").mockImplementationOnce(async () => {
+      signalInitialize();
+      await initializeResumed;
+    });
+    const source = (async function* () {
+      yield new Uint8Array();
+    })();
+    const registration = engine.registerArrowStream("df_disposed", source);
+    await initializeStarted;
+
+    await engine.dispose();
+    resumeInitialize();
+
+    await expect(registration).rejects.toMatchObject({ name: "AbortError" });
+    expect(engine.hasTable("df_disposed")).toBe(false);
+  });
+
+  it("dispose() keeps the instance and retries when closeSync() fails", async () => {
+    engine = new NativeDuckDBEngine();
+    await engine.initialize();
+    const internals = engine as unknown as {
+      instance: { closeSync(): void } | null;
+    };
+    const closeSync = vi
+      .spyOn(internals.instance!, "closeSync")
+      .mockImplementationOnce(() => {
+        throw new Error("close failed");
+      });
+
+    // A close that fails leaves native threads and any file lock live;
+    // swallowing it and dropping the handle would make that leak permanent.
+    await expect(engine.dispose()).rejects.toThrow("close failed");
+    expect(internals.instance).not.toBeNull();
+    expect(engine.isReady()).toBe(false);
+
+    await expect(engine.dispose()).resolves.toBeUndefined();
+    expect(closeSync).toHaveBeenCalledTimes(2);
+    expect(internals.instance).toBeNull();
+    await expect(engine.initialize()).rejects.toMatchObject({
+      name: "AbortError",
+    });
+  });
+
   it("serializes registrations whose names differ only in case", async () => {
     // DuckDB identifiers are case-insensitive even when quoted, so "Sales" and
     // "sales" are ONE catalog entry: letting them run concurrently reproduces
@@ -511,6 +605,54 @@ describe("NativeDuckDBEngine — real native DuckDB", () => {
     expect(writes.mock.calls.length).toBeLessThan(400_000 / 2_048 / 2);
     writes.mockRestore();
     expect(engine.hasTable("df_timed_out")).toBe(false);
+  });
+
+  it("tracks registered tables the way DuckDB identifies them, not by spelling", async () => {
+    // One catalog table must be one registry entry. If the registry keyed on
+    // the raw spelling, registering "df_CaseName" and then "df_casename" would
+    // list two tables for DuckDB's one, and dropping either would leave the
+    // other claiming a table that no longer exists.
+    engine = new NativeDuckDBEngine();
+    const arrow = tableToIPC(
+      new Table({ v: vectorFromArray([1, 2, 3], new Int32()) }),
+    );
+    await engine.registerArrowTable("df_CaseName", arrow);
+    expect(engine.hasTable("df_casename")).toBe(true);
+
+    await engine.registerArrowTable("df_casename", arrow);
+    expect(engine.getTableNames()).toEqual(["df_casename"]);
+
+    await engine.unregisterTable("DF_CASENAME");
+    expect(engine.hasTable("df_CaseName")).toBe(false);
+    expect(engine.getTableNames()).toEqual([]);
+    // The registry and the catalog agree: the table is really gone.
+    await expect(
+      engine.queryArrow('SELECT * FROM "df_CaseName"'),
+    ).rejects.toThrow();
+  });
+
+  it("keeps names DuckDB keeps apart apart, folding only ASCII case", async () => {
+    // DuckDB's identifier folding is ASCII-only: "A"/"a" are one table, but
+    // "Ä"/"ä" are two (probed on @duckdb/node-api 1.5.3-r.3). A full Unicode
+    // fold would merge them in the registry while the catalog kept both, so
+    // dropping one would strand the other until teardown.
+    engine = new NativeDuckDBEngine();
+    const arrow = tableToIPC(
+      new Table({ v: vectorFromArray([1, 2, 3], new Int32()) }),
+    );
+    await engine.registerArrowTable("Ä", arrow);
+    await engine.registerArrowTable("ä", arrow);
+    expect(engine.getTableNames().sort()).toEqual(["ä", "Ä"].sort());
+
+    await engine.unregisterTable("Ä");
+    expect(engine.hasTable("ä")).toBe(true);
+    expect(engine.hasTable("Ä")).toBe(false);
+    // The survivor is still in the catalog, and unregistering it still works.
+    expect(
+      (await queryRows(engine, 'SELECT COUNT(*) AS cnt FROM "ä"'))[0]?.cnt,
+    ).toBe(3);
+    await engine.unregisterTable("ä");
+    expect(engine.getTableNames()).toEqual([]);
   });
 
   it("stays fully usable after a failed appender, with no connection to recover", async () => {
@@ -775,6 +917,34 @@ describe("NativeDuckDBEngine — real native DuckDB", () => {
       expect(await queryRows(engine, "SELECT 1 AS alive")).toEqual([
         { alive: 1 },
       ]);
+    });
+
+    it("dispose does not wait indefinitely for a paused batch producer", async () => {
+      engine = new NativeDuckDBEngine();
+      let markWaiting!: () => void;
+      const waiting = new Promise<void>((resolve) => {
+        markWaiting = resolve;
+      });
+      const never = new Promise<void>(() => {});
+      async function* pausedProducer() {
+        yield batch([1]);
+        markWaiting();
+        await never;
+      }
+
+      const registration = engine.registerArrowBatches(
+        "df_paused_producer",
+        pausedProducer(),
+      );
+      const outcome = registration.then(
+        () => null,
+        (error: unknown) => error,
+      );
+      await waiting;
+      await engine.dispose();
+
+      expect(await outcome).toMatchObject({ name: "AbortError" });
+      expect(engine.isReady()).toBe(false);
     });
   });
 });

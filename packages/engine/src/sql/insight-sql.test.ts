@@ -533,6 +533,24 @@ describe("buildInsightSQL — operators", () => {
     expect(sql).toContain("WHERE");
   });
 
+  it("maps each scalar operator to the right SQL comparison operator", () => {
+    const cases: Array<[InsightFilter["operator"], string]> = [
+      ["eq", "="],
+      ["ne", "<>"],
+      ["gt", ">"],
+      ["gte", ">="],
+      ["lt", "<"],
+      ["lte", "<="],
+    ];
+
+    for (const [operator, sqlOp] of cases) {
+      const sql = build(
+        groupedInsight([{ field: "region", operator, value: "EMEA" }]),
+      );
+      expect(sql).toContain(`"${regionAlias}" ${sqlOp} 'EMEA'`);
+    }
+  });
+
   it("escapes LIKE wildcards and the quote in a contains value", () => {
     // Two independent escapes run over the same value: `quoteLiteral` doubles
     // the single quote, and the LIKE step escapes a backslash, `%` and `_` so
@@ -549,6 +567,19 @@ describe("buildInsightSQL — operators", () => {
     expect(sql).toContain(
       String.raw`"${regionAlias}" LIKE '%a''b\%c\_d\\e%' ESCAPE '\'`,
     );
+  });
+});
+
+describe("buildInsightSQL — regression: filters are no longer silently dropped", () => {
+  it("resolves a canonical editor alias against the raw base-table column", () => {
+    const insight: Insight = {
+      ...groupedInsight(),
+      selectedFields: [],
+      metrics: [],
+      filters: [{ field: regionAlias, operator: "eq", value: "EMEA" }],
+    };
+
+    expect(build(insight)).toContain(`WHERE "region" = 'EMEA'`);
   });
 });
 
@@ -602,6 +633,38 @@ describe("buildInsightSQL — null handling and edge cases", () => {
     const sql = build(insight);
     expect(sql).toContain(`WHERE "${amountAlias}" > 10`);
     expect(sql).not.toContain("HAVING");
+  });
+
+  it("emits a no-op predicate (not a throw) for a malformed between value", () => {
+    // A persisted/garbled between value missing its bounds must not throw or
+    // silently drop every row — it emits an always-true guard instead.
+    const sql = build(
+      groupedInsight([
+        { field: "order_date", operator: "between", value: null },
+      ]),
+    );
+    expect(sql).toContain("1=1");
+    expect(sql).not.toContain("BETWEEN");
+  });
+});
+
+describe("buildInsightSQL — model-mode previews are unfiltered", () => {
+  it("does NOT emit a filter clause in model mode even when the insight has saved filters", () => {
+    // A preview shows raw source rows so the user can see what they're working
+    // with before filtering. Applying result-filters would defeat that, and the
+    // joined model path doesn't filter either — both paths stay consistent.
+    const insight = groupedInsight([
+      { field: "region", operator: "eq", value: "EMEA" },
+    ]);
+
+    const modelSQL = build(insight, { mode: "model" });
+    expect(modelSQL).not.toContain("WHERE");
+    expect(modelSQL).not.toContain("HAVING");
+
+    // Same insight in query mode DOES filter — proves the gate is mode-based,
+    // not a blanket drop.
+    const querySQL = build(insight, { mode: "query" });
+    expect(querySQL).toContain(`WHERE "${regionAlias}" = 'EMEA'`);
   });
 });
 

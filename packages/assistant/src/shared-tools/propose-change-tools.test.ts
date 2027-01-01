@@ -154,6 +154,58 @@ describe("propose_insight_change", () => {
       ),
     ).rejects.toThrow("joined more than once");
   });
+
+  it("clears the old sort before removing the field it uses", async () => {
+    const { run, staged } = setup({
+      selectedFields: [REGION, REVENUE],
+      sorts: [{ field: "revenue", direction: "asc" }],
+    });
+    await run("propose_insight_change", {
+      insightId: "insight-1",
+      selectedFieldIds: [REGION],
+      sort: [{ field: "region", direction: "asc" }],
+    });
+    expect(staged().map(({ path }) => path)).toEqual([
+      "setInsightSort",
+      "selectFields",
+      "setInsightSort",
+    ]);
+    expect(staged()[0]!.args).toMatchObject({ sorts: [] });
+  });
+
+  it("filters on a metric the Insight keeps, not on one it drops", async () => {
+    const filters = [
+      {
+        field: `metric_${TOTAL.replaceAll("-", "_")}`,
+        operator: "gt",
+        value: 10,
+      },
+    ];
+    const { run, staged } = setup();
+    await run("propose_insight_change", {
+      insightId: "insight-1",
+      // By id, as an agent reads it, or by the alias the query uses.
+      filters: [
+        { field: TOTAL, operator: "gt", value: 10 },
+        { field: REGION, operator: "eq", value: "US" },
+        ...filters,
+      ],
+    });
+    expect(staged()[0]!.args).toMatchObject({
+      filters: [
+        ...filters,
+        { id: "f1", field: "region", operator: "eq", value: "US" },
+        ...filters,
+      ],
+    });
+    await expect(
+      run("propose_insight_change", {
+        insightId: "insight-1",
+        metrics: [],
+        filters,
+      }),
+    ).rejects.toThrow("outside this source");
+  });
 });
 
 describe("propose_chart_change", () => {

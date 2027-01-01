@@ -7,6 +7,7 @@ import { duckdbColumnsToArrowIpc } from "./arrow-encode";
 const INTEGER = 4;
 const BIGINT = 5;
 const TIMESTAMP = 12;
+const VARCHAR = 17;
 const DECIMAL = 19;
 
 describe("duckdbColumnsToArrowIpc roundtrip", () => {
@@ -19,6 +20,18 @@ describe("duckdbColumnsToArrowIpc roundtrip", () => {
         { name: "v", typeId: INTEGER, values: [2] },
       ]),
     ).toThrow(/duplicate column name 'v'/);
+  });
+
+  it("accepts a column aliased to an inherited Object.prototype name (no false duplicate)", () => {
+    // `SELECT 1 AS "toString"` is legal SQL; an `in`/prototype-chain duplicate
+    // check would reject it on the very first column.
+    const ipc = duckdbColumnsToArrowIpc([
+      { name: "toString", typeId: INTEGER, values: [1] },
+      { name: "constructor", typeId: VARCHAR, values: ["x"] },
+    ]);
+    const table = tableFromIPC(ipc);
+    expect(table.getChild("toString")?.get(0)).toBe(1);
+    expect(table.getChild("constructor")?.get(0)).toBe("x");
   });
 
   it("pins zone-less timestamps to UTC regardless of the host timezone", () => {

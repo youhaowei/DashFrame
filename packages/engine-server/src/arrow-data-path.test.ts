@@ -215,6 +215,17 @@ describe("Arrow data path — auth + IPC roundtrip", () => {
     expect(engine.calls).toHaveLength(0);
   });
 
+  it("threads params to the engine so parameterized queries are not silently dropped", async () => {
+    const engine = fakeEngine();
+    const app = mosaicPath(engine, { authToken: TOKEN });
+    await mosaicRequest(app, {
+      headers: AUTHED_HEADERS,
+      body: { sql: "SELECT ? AS v", params: [42] },
+    });
+    expect(engine.calls).toHaveLength(1);
+    expect(engine.calls[0]?.params).toEqual([42]);
+  });
+
   it("returns an opaque 500 when the engine throws (no DuckDB internals leaked)", async () => {
     const leakyMessage =
       "Binder Error: Referenced column 'secret' not found in FROM clause! Candidate bindings: internal_table.ssn";
@@ -235,6 +246,19 @@ describe("Arrow data path — auth + IPC roundtrip", () => {
     expect(text).not.toContain("internal_table");
     expect(text).not.toContain("Binder Error");
     expect(JSON.parse(text)).toEqual({ error: "Query execution failed" });
+  });
+
+  it("rejects a non-array params with 400 (no silent coercion to [])", async () => {
+    // params: 42 silently becoming [] would surface later as an opaque 500
+    // binding mismatch — fail clearly at the request boundary instead.
+    const engine = fakeEngine();
+    const app = mosaicPath(engine, { authToken: TOKEN });
+    const res = await mosaicRequest(app, {
+      headers: AUTHED_HEADERS,
+      body: { sql: "SELECT ? AS v", params: 42 },
+    });
+    expect(res.status).toBe(400);
+    expect(engine.calls).toHaveLength(0);
   });
 });
 
@@ -379,6 +403,56 @@ describe("Arrow data path — server frame registration and Mosaic queries", () 
     expect(engine.registrations).toEqual([]);
   });
 
+  it("does not consume revoked batches while registration waits", async () => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    let available = true;
+    let pulls = 0;
+    let releaseRegistration!: () => void;
+    let signalRegistration!: () => void;
+    const registrationStarted = new Promise<void>((resolve) => {
+      signalRegistration = resolve;
+    });
+    const registrationReleased = new Promise<void>((resolve) => {
+      releaseRegistration = resolve;
+    });
+    const engine = stubEngine({
+      queryArrow: async () => new Uint8Array(),
+      async registerArrowBatches(_name, batches) {
+        signalRegistration();
+        await registrationReleased;
+        for await (const _bytes of batches) {
+          // A revoked frame must fail before its source reaches this loop body.
+        }
+      },
+    });
+    const app = createArrowDataPath({
+      engine,
+      isFrameAvailable: async () => available,
+      dataFrameStorage: frameStorage(id, {
+        async *loadBatches() {
+          pulls += 1;
+          yield new Uint8Array([1, 2, 3]);
+        },
+      }),
+    });
+
+    const request = app.request(`/frames/${id}/tables/${frameTableName(id)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        type: "arrow",
+        sql: `SELECT * FROM "${frameTableName(id)}"`,
+      }),
+    });
+    await registrationStarted;
+    available = false;
+    releaseRegistration();
+
+    const response = await request;
+    expect(response.status).toBe(404);
+    expect(pulls).toBe(0);
+  });
+
   it("loads a frame once for concurrent and later queries, and again after eviction", async () => {
     const engine = fakeRegistrar();
     const id = "11111111-1111-4111-8111-111111111111";
@@ -423,6 +497,34 @@ describe("Arrow data path — server frame registration and Mosaic queries", () 
     evictBeforeNextQuery = true;
     expect(await query()).toBe(200);
     expect(loads).toBe(2);
+  });
+
+  it("removes a Mosaic frame whose ownership disappears during registration", async () => {
+    const engine = fakeRegistrar();
+    const id = "11111111-1111-4111-8111-111111111111";
+    let available = true;
+    const register = engine.registerArrowTable.bind(engine);
+    engine.registerArrowTable = async (name, bytes) => {
+      await register(name, bytes);
+      available = false;
+    };
+    const app = createArrowDataPath({
+      engine,
+      isFrameAvailable: async () => available,
+      dataFrameStorage: frameStorage(id, {
+        load: async () => new Uint8Array([1, 2, 3]),
+      }),
+    });
+
+    const response = await app.request(`/frames/${id}/mosaic`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "arrow", sql: `SELECT * FROM "${id}"` }),
+    });
+
+    expect(response.status).toBe(409);
+    expect(engine.registrations).toEqual([]);
+    expect(engine.calls).toEqual([]);
   });
 
   it("discards a Mosaic result when frame ownership disappears during the query", async () => {
