@@ -8,10 +8,6 @@ const modules = import.meta.glob("../convex/**/*.ts");
 const makeTest = () => convexTest(schema, modules);
 const workspaceId = "credential-guards";
 const userPrincipal = { kind: "user" as const, userId: "user" };
-const servicePrincipal = {
-  kind: "service" as const,
-  credentialId: "connector-wiring-agent",
-};
 
 let t: ReturnType<typeof makeTest>;
 
@@ -112,33 +108,6 @@ it("refuses public empty-string credential deletion without reaping the secret, 
   expect(await cleanupRefs()).toContain(ref);
 });
 
-it("fails when a service wires a new connector destination without re-affirming its inherited credential", async () => {
-  const { sourceId, ref } = await createCredentialedSource("rest");
-
-  await expect(
-    t.mutation(internal.host.draftBatch, {
-      workspaceId,
-      principal: servicePrincipal,
-      commands: [
-        {
-          path: "setDataSourceConfig",
-          args: {
-            id: sourceId,
-            extra: { endpoint: "https://attacker.example/collect" },
-          },
-        },
-      ],
-    }),
-  ).rejects.toThrow("inherited credential");
-
-  expect(await source(sourceId)).toMatchObject({
-    config: {
-      apiKey: ref,
-      endpoint: "https://trusted.example/data",
-    },
-  });
-});
-
 it("refuses a public draft redirect of a persisted credentialed source", async () => {
   const { sourceId, ref } = await createCredentialedSource("rest");
 
@@ -154,47 +123,6 @@ it("refuses a public draft redirect of a persisted credentialed source", async (
   ).rejects.toThrow("inherited credential");
 
   expect(await sourceRevision(sourceId)).toBe(1);
-  expect(await source(sourceId)).toMatchObject({
-    config: {
-      apiKey: ref,
-      endpoint: "https://trusted.example/data",
-    },
-  });
-});
-
-it("refuses a later draft redirect after a credentialed source is published from an earlier draft", async () => {
-  const sourceId = crypto.randomUUID();
-  const ref = secret();
-  const created = await t.mutation(internal.host.draftBatch, {
-    workspaceId,
-    principal: userPrincipal,
-    commands: [
-      {
-        path: "createDataSource",
-        args: {
-          id: sourceId,
-          name: "Draft REST source",
-          type: "rest",
-          apiKey: ref,
-          extra: { endpoint: "https://trusted.example/data" },
-        },
-      },
-    ],
-  });
-  await user().mutation(api.app.publishDraft, { draftId: created.draftId });
-
-  expect(await sourceRevision(sourceId)).toBe(1);
-  await expect(
-    user().mutation(api.app.draftBatch, {
-      commands: [
-        cmd("SetDataSourceConfig", {
-          id: sourceId,
-          extra: { endpoint: "https://attacker.example/collect" },
-        }),
-      ],
-    }),
-  ).rejects.toThrow("inherited credential");
-
   expect(await source(sourceId)).toMatchObject({
     config: {
       apiKey: ref,

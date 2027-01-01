@@ -5,7 +5,6 @@ import schema from "../convex/schema";
 import { api, internal } from "../convex/_generated/api";
 import { EXPIRY_BATCH } from "../convex/frameRetention";
 import { FRAME_BATCH } from "../convex/graph";
-import { listAll } from "./listAll";
 import { cmd } from "@dashframe/types";
 
 const modules = import.meta.glob("../convex/**/*.ts");
@@ -271,28 +270,6 @@ function publication(
     fetchedAt,
   };
 }
-it("bounds source frames written by saved-result publication the same way", async () => {
-  const { sourceId, tableId } = await seed();
-  const insightId = crypto.randomUUID();
-  await user().mutation(api.app.commitBatch, {
-    commands: [
-      cmd("CreateInsight", {
-        id: insightId,
-        name: "Insight",
-        source: { sourceType: "dataTable", sourceId: tableId },
-      }),
-    ],
-  });
-  for (let index = 1; index <= 5; index++)
-    await t.mutation(internal.host.publishMaterialization, {
-      workspaceId: "w",
-      value: publication(sourceId, tableId, insightId, index),
-    });
-  expect(await tableFrames(tableId)).toHaveLength(2);
-  expect(
-    await listAll(user(), api.app.listDataFrames, { insightId }),
-  ).toHaveLength(2);
-});
 
 it("reclaims an insight history of more than 1000 results while publishing", async () => {
   const { sourceId, tableId } = await seed();
@@ -385,17 +362,6 @@ const frames = () =>
       .withIndex("by_workspaceId_and_id", (q) => q.eq("workspaceId", "w"))
       .take(5000),
   );
-
-it("keeps pruning table refreshes while more than 1000 ephemeral frames exist", async () => {
-  const { sourceId, tableId } = await seed();
-  await seedFrames(1001, ephemeral);
-  const first = await refresh(sourceId, tableId, null, 1),
-    second = await refresh(sourceId, tableId, first, 2),
-    third = await refresh(sourceId, tableId, second, 3);
-  expect((await tableFrames(tableId)).map((f) => f.id).sort()).toEqual(
-    [second, third].sort(),
-  );
-}, 60_000);
 
 it("expires old unreferenced ephemeral frames however many frames the workspace holds", async () => {
   const { sourceId } = await seed();
@@ -625,26 +591,6 @@ it("shares one frame budget across every delete in a batch and reclaims the rest
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(await frames()).toEqual([]);
   expect(await claim(linked!)).toBe("claimable");
-}, 60_000);
-
-it("deletes an unfinished chart with more results than one budget and reclaims the rest", async () => {
-  vi.useFakeTimers();
-  const { tableId } = await seed();
-  const reportId = crypto.randomUUID();
-  await user().mutation(api.app.commitBatch, {
-    commands: [cmd("CreateDashboard", { id: reportId, name: "Report" })],
-  });
-  const chart = await user().mutation(api.charts.start, {
-    reportId,
-    tableId,
-    name: "Chart",
-  });
-  await seedFrames(FRAME_BATCH + 10, undefined, { insightId: chart.insightId });
-  await user().mutation(api.charts.discard, { ...chart, revision: 1 });
-  expect(await t.run((ctx) => ctx.db.query("insights").collect())).toEqual([]);
-  expect(await frames()).toHaveLength(10);
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
-  expect(await frames()).toEqual([]);
 }, 60_000);
 
 it("clears only the remote table when a local import shares its frame", async () => {

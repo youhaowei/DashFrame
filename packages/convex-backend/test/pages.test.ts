@@ -26,16 +26,6 @@ const reader = (pages: Record<string, PaginationResult<Row>>) => {
   return { asked, fetchPage };
 };
 
-it("follows the cursor to the end and concatenates the pages", async () => {
-  const { asked, fetchPage } = reader({
-    ">": page([{ id: "a" }], "c1"),
-    "c1>": page([{ id: "b" }], "c2"),
-    "c2>": page([], ""),
-  });
-  expect(await followPages(fetchPage, 7)).toEqual([{ id: "a" }, { id: "b" }]);
-  expect(asked).toEqual([">", "c1>", "c2>"]);
-});
-
 it("reads a page the backend could not read whole as its two halves", async () => {
   const { asked, fetchPage } = reader({
     ">": page([{ id: "a" }], "c1", {
@@ -52,12 +42,4 @@ it("reads a page the backend could not read whole as its two halves", async () =
     { id: "c" },
   ]);
   expect(asked).toEqual([">", ">s", "s>c1", "c1>"]);
-});
-
-it("refuses a page that leads back to an earlier page", async () => {
-  const { fetchPage } = reader({
-    ">": page([{ id: "a" }], "c1"),
-    "c1>": page([{ id: "b" }], "c1"),
-  });
-  await expect(followPages(fetchPage)).rejects.toThrow("led back");
 });

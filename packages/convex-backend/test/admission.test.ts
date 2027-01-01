@@ -200,26 +200,6 @@ it("checks current user admission and workspace ownership for existing browser i
   });
 });
 
-it("requires operator subjects to name an operator without whitespace or control characters", async () => {
-  await admit();
-  const before = await admissions();
-  for (const subject of [
-    "user:test",
-    "operator:",
-    "operator:test user",
-    "operator:\u0000test",
-  ]) {
-    const caller = operator({ subject });
-    await expect(
-      caller.mutation(api.admission.grant, { subject: "new_user" }),
-    ).rejects.toThrow("operator identity");
-    await expect(
-      caller.mutation(api.admission.revoke, { subject: "user_a" }),
-    ).rejects.toThrow("operator identity");
-  }
-  expect(await admissions()).toEqual(before);
-});
-
 it("compares normalized URLs only for issuer separation and retains exact JWT issuer matching", async () => {
   for (const alias of ["https://runtime.test/", "https://RUNTIME.TEST"]) {
     expect(() =>

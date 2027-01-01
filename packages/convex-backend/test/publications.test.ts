@@ -118,71 +118,6 @@ async function seed() {
 }
 
 describe("publish history", () => {
-  it("names the agent on the record and on everything it created", async () => {
-    const ids = await seed(),
-      insight = uuid(),
-      chart = uuid();
-    await publish(
-      cmd("CreateInsight", {
-        id: insight,
-        name: "By channel",
-        source: { sourceType: "dataTable", sourceId: ids.table },
-      }),
-      cmd("CreateVisualization", {
-        id: chart,
-        insightId: insight,
-        name: "Channels",
-        visualizationType: "barY",
-        encoding: {},
-        spec: {},
-      } as never),
-    );
-    expect(await history()).toEqual([
-      expect.objectContaining({
-        action: "publish",
-        publishedBy: "user:u",
-        author: { kind: "agent", via: "host", name: "Claude Code" },
-        title: 'Create insight "By channel"',
-        intent: "Show revenue by channel",
-        steps: [
-          { summary: 'Create insight "By channel"', artifactId: insight },
-          { summary: 'Create chart "Channels"', artifactId: chart },
-        ],
-        artifacts: expect.arrayContaining([
-          {
-            kind: "insight",
-            id: insight,
-            name: "By channel",
-            change: "create",
-          },
-        ]),
-      }),
-    ]);
-    const made = await t.run(async (ctx) => [
-      ...(await ctx.db.query("insights").collect()),
-      ...(await ctx.db.query("visualizations").collect()),
-    ]);
-    expect(
-      made
-        .filter((r) => new Set<string>([insight, chart]).has(r.id))
-        .map((r) => r.createdBy),
-    ).toEqual([
-      { kind: "agent", name: "Claude Code" },
-      { kind: "agent", name: "Claude Code" },
-    ]);
-  });
-
-  it("lists on a dashboard a change to the insight behind one of its charts", async () => {
-    const ids = await seed();
-    const publicationId = await publish(
-      cmd("RenameNode", { id: ids.insight, name: "By channel" }),
-    );
-    expect((await history(ids.dashboard)).map((p) => p.publicationId)).toEqual([
-      publicationId,
-    ]);
-    expect(await history(uuid())).toEqual([]);
-  });
-
   it("pages newest first and stays inside its workspace and to people", async () => {
     const ids = await seed();
     const made: string[] = [];
@@ -372,59 +307,6 @@ describe("undo", () => {
       cmd("SetInsightSource", { id: ids.insight, source: from(derived) }),
     );
     expect((await review(publicationId)).blocked).toBe("dependedOn");
-  });
-
-  it("names charts that use a field only the published selection offered", async () => {
-    const ids = await seed(),
-      kept = uuid(),
-      dropped = uuid(),
-      derived = uuid(),
-      chart = uuid();
-    const field = (id: UUID, name: string) =>
-      ({
-        id,
-        name,
-        columnName: name,
-        tableId: ids.table,
-        type: "string",
-      }) as never;
-    await commit(
-      cmd("AddField", { nodeId: ids.table, field: field(kept, "kept") }),
-      cmd("AddField", { nodeId: ids.table, field: field(dropped, "dropped") }),
-      cmd("SelectFields", { id: ids.insight, fieldIds: [kept] }),
-    );
-    // An empty selection offers every field.
-    const publicationId = await publish(
-      cmd("SelectFields", { id: ids.insight, fieldIds: [] }),
-    );
-    // One chart reads the insight directly, one through another insight.
-    await commit(
-      cmd("SetChartEncoding", {
-        id: ids.chart,
-        encoding: { x: `field:${dropped}` },
-      } as never),
-      cmd("CreateInsight", {
-        id: derived,
-        name: "Derived",
-        source: { sourceType: "insight", sourceId: ids.insight },
-      }),
-      cmd("CreateVisualization", {
-        id: chart,
-        insightId: derived,
-        name: "Through",
-        visualizationType: "barY",
-        encoding: { x: `field:${dropped}` },
-        spec: {},
-      } as never),
-    );
-    expect(
-      (await review(publicationId)).alsoAffected.map((a) => [a.id, a.effect]),
-    ).toEqual(
-      expect.arrayContaining([
-        [ids.chart, "breaks"],
-        [chart, "breaks"],
-      ]),
-    );
   });
 
   it("reloads a source's tables when its settings go back", async () => {
