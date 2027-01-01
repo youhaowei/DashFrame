@@ -13,6 +13,13 @@ describe("sourceFreshness", () => {
     });
   });
 
+  it("drops the verb while the connector kind is unknown", () => {
+    expect(sourceFreshness(times, undefined)).toEqual({
+      kind: "fetched",
+      at: 1_000,
+    });
+  });
+
   it("claims no time when some tables were never fetched", () => {
     expect(sourceFreshness([2_000, undefined], "remote-api")).toEqual({
       kind: "partial",

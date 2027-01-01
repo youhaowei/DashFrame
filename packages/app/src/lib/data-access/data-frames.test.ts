@@ -1,4 +1,4 @@
-import type { UUID } from "@dashframe/types";
+import { MAX_LOCAL_ARROW_BYTES, type UUID } from "@dashframe/types";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ingestLocalDataFrame } from "./data-frames";
@@ -45,5 +45,18 @@ describe("server-owned DataFrame access", () => {
       primaryKey: undefined,
       replacement,
     });
+  });
+
+  it("rejects oversized encoded Arrow before transport", async () => {
+    const oversized = {
+      byteLength: MAX_LOCAL_ARROW_BYTES + 1,
+    } as Uint8Array;
+
+    await expect(
+      ingestLocalDataFrame(DATA_TABLE_ID, oversized),
+    ).rejects.toThrow(
+      "This file is too large to store once imported (limit 250MB).",
+    );
+    expect(mockMutate).not.toHaveBeenCalled();
   });
 });

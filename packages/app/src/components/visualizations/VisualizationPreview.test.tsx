@@ -483,6 +483,24 @@ describe("VisualizationPreview — report cell overrides", () => {
     );
   }
 
+  it("runs the chart with the cell's declared overrides", () => {
+    renderWithOverrides({ limit: 5 });
+
+    expect(mockUseInsightView).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: "ins-1" }),
+      expect.objectContaining({ runtime: { limit: 5 } }),
+    );
+  });
+
+  it("resolves fields with the same runtime, so the cell materializes once", () => {
+    mockUseInsightPagination.mockClear();
+    renderWithOverrides({ limit: 5 });
+
+    expect(mockUseInsightPagination).toHaveBeenLastCalledWith(
+      expect.objectContaining({ runtime: { limit: 5 } }),
+    );
+  });
+
   it("runs the chart without an override the Insight does not declare", () => {
     renderWithOverrides({ sorts: [{ field: "Sales", direction: "desc" }] });
 

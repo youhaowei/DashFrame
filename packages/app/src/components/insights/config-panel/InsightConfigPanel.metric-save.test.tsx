@@ -284,6 +284,42 @@ describe("InsightConfigPanel metric saves", () => {
     ]);
   });
 
+  it("prunes viewer controls from a queued removal when it runs", async () => {
+    const first = deferred();
+    commitBatch
+      .mockImplementationOnce(() => first.promise)
+      .mockResolvedValue({});
+    renderPanel({
+      ...insight,
+      metrics: [revenue, orders, margin],
+      runtimeControls: {
+        sort: { allowedFieldIds: [margin.id, revenue.id], maxKeys: 1 },
+      },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Rename revenue" }));
+    await waitFor(() => expect(commitBatch).toHaveBeenCalledOnce());
+    fireEvent.click(screen.getByRole("button", { name: "Remove margin" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save viewer limit" }));
+    await waitFor(() => expect(commitBatch).toHaveBeenCalledTimes(2));
+    expect(commitBatch.mock.calls[1][0].commands[0].path).toBe(
+      "setInsightRuntimeControls",
+    );
+    first.resolve();
+
+    await waitFor(() => expect(commitBatch).toHaveBeenCalledTimes(3));
+    expect(commitBatch.mock.calls[2][0].commands).toEqual([
+      cmd("RemoveMetric", { nodeId: insight.id, metricId: margin.id }),
+      cmd("SetInsightRuntimeControls", {
+        id: insight.id,
+        runtimeControls: {
+          sort: { allowedFieldIds: [revenue.id], maxKeys: 1 },
+          limit: { min: 1, max: 50 },
+        },
+      }),
+    ]);
+  });
+
   it("rejects an edit queued after the metric was removed", async () => {
     const removal = deferred();
     commitBatch.mockImplementationOnce(() => removal.promise);

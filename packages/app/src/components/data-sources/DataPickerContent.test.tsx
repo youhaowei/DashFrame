@@ -429,6 +429,54 @@ describe("DataPickerContent file replacement", () => {
     );
   });
 
+  it("does not finish a file import until ingestion and question creation settle", async () => {
+    let finishIngestion: ((result: { dataTableId: UUID }) => void) | undefined;
+    let finishQuestion: (() => void) | undefined;
+    mockHandleFileConnectorResult.mockImplementation(
+      () =>
+        new Promise<{ dataTableId: UUID }>((resolve) => {
+          finishIngestion = resolve;
+        }),
+    );
+    const onTableSelect = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishQuestion = resolve;
+        }),
+    );
+    render(<DataPickerContent onTableSelect={onTableSelect} />);
+
+    const importPromise = handleFileSelect?.(
+      fileConnector,
+      new File(["amount\n10"], "sales.csv"),
+    );
+    let settled = false;
+    importPromise
+      ?.then(() => {
+        settled = true;
+      })
+      .catch(() => {});
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(onTableSelect).not.toHaveBeenCalled();
+    expect(settled).toBe(false);
+
+    finishIngestion?.({ dataTableId: NEW_TABLE_ID });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(onTableSelect).toHaveBeenCalledWith(NEW_TABLE_ID, "sales");
+    expect(settled).toBe(false);
+
+    finishQuestion?.();
+    await act(async () => {
+      await importPromise;
+    });
+    expect(settled).toBe(true);
+  });
+
   it.each([
     {
       label: "returns null",

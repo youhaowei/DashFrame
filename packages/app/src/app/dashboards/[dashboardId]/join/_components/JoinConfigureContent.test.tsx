@@ -1,6 +1,8 @@
 import type { DataTable, Field, Insight, UUID } from "@dashframe/types";
 import { fieldIdToColumnAlias } from "@dashframe/engine";
 import { describe, expect, it } from "vite-plus/test";
+import { validateJoinSearch } from "@/routes/dashboards/$dashboardId_.join.$insightId.$tableId";
+import { joinTableConfigurationLink } from "@/components/visualizations/join-navigation";
 import {
   buildJoinPreviewColumnConfigs,
   buildJoinSourceColumnConfigs,
@@ -10,6 +12,7 @@ import {
 import {
   buildJoinPreviewInsight,
   isJoinPreviewComputing,
+  joinReturnLink,
   resolveJoinImmediateSourceInsight,
   resolveJoinLeftFields,
   resolveJoinLeftPreviewFields,
@@ -53,6 +56,27 @@ const joinTable = {
   name: "Owners",
   fields: [rightField],
 } as DataTable;
+
+describe("join report context", () => {
+  it("round trips the report's chart tab through table join configuration", () => {
+    const joinLink = joinTableConfigurationLink(
+      "report-b",
+      insight.id,
+      joinTable.id,
+      "chart-c",
+    );
+    const search = validateJoinSearch(joinLink.search);
+
+    expect(joinLink).toEqual({
+      to: `/dashboards/report-b/join/${insight.id}/${joinTable.id}`,
+      search: { chart: "chart-c" },
+    });
+    expect(joinReturnLink("report-b", search.chart)).toEqual({
+      to: "/dashboards/report-b",
+      search: { chart: "chart-c" },
+    });
+  });
+});
 
 describe("join preview definition", () => {
   it("uses a typed ephemeral Insight and maps outer to the persisted full join", () => {

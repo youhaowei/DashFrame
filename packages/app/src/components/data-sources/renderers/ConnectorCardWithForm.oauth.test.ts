@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { act, render } from "@testing-library/react";
 import { createElement } from "react";
-import type { RemoteApiConnector } from "@dashframe/engine";
+import type {
+  FileSourceConnector,
+  RemoteApiConnector,
+} from "@dashframe/engine";
 
 const { cardState, execute, mutate, openUrl } = vi.hoisted(() => ({
   cardState: {
@@ -57,6 +60,13 @@ const oauthConnector = {
   authKind: "oauth",
 } as RemoteApiConnector;
 
+const fileConnector = {
+  id: "local",
+  name: "Local file",
+  sourceType: "file",
+  authKind: "none",
+} as FileSourceConnector;
+
 describe("ConnectorCardWithForm OAuth setup", () => {
   beforeEach(() => {
     cardState.onConnect = undefined;
@@ -74,6 +84,33 @@ describe("ConnectorCardWithForm OAuth setup", () => {
     mutate.mockResolvedValue(undefined);
     openUrl.mockReset();
     openUrl.mockResolvedValue(true);
+  });
+
+  it("holds onboarding before OAuth setup and releases it when setup fails", async () => {
+    const order: string[] = [];
+    const onActivityChange = vi.fn((active: boolean) => {
+      order.push(`activity:${active}`);
+    });
+    mutate.mockImplementation(async (operation: string) => {
+      order.push(operation);
+      throw new Error("setup failed");
+    });
+    render(
+      createElement(ConnectorCardWithForm, {
+        connector: oauthConnector,
+        onFileSelect: vi.fn(),
+        onConnect: vi.fn(),
+        onOAuthConnect: vi.fn(),
+        onActivityChange,
+      }),
+    );
+
+    await act(async () => {
+      await cardState.onConnect?.();
+    });
+
+    expect(order.slice(0, 2)).toEqual(["activity:true", "startConnectorSetup"]);
+    expect(onActivityChange).toHaveBeenLastCalledWith(false);
   });
 
   it("does not start connector work when the ownership claim is denied", async () => {
@@ -95,6 +132,60 @@ describe("ConnectorCardWithForm OAuth setup", () => {
     expect(onActivityChange).toHaveBeenCalledOnce();
     expect(execute).not.toHaveBeenCalled();
     expect(mutate).not.toHaveBeenCalled();
+  });
+
+  it("holds file ownership until the complete import callback settles", async () => {
+    let finishImport: (() => void) | undefined;
+    const onFileSelect = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishImport = resolve;
+        }),
+    );
+    const onActivityChange = vi.fn(() => true);
+    render(
+      createElement(ConnectorCardWithForm, {
+        connector: fileConnector,
+        onFileSelect,
+        onConnect: vi.fn(),
+        onOAuthConnect: vi.fn(),
+        onActivityChange,
+      }),
+    );
+
+    const importPromise = cardState.onFileSelect?.(
+      new File(["amount\n10"], "sales.csv"),
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(onFileSelect).toHaveBeenCalledOnce();
+    expect(onActivityChange.mock.calls).toEqual([[true]]);
+
+    finishImport?.();
+    await act(async () => {
+      await importPromise;
+    });
+    expect(onActivityChange.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("does not start a file import when the ownership claim is denied", async () => {
+    const onFileSelect = vi.fn().mockResolvedValue(undefined);
+    render(
+      createElement(ConnectorCardWithForm, {
+        connector: fileConnector,
+        onFileSelect,
+        onConnect: vi.fn(),
+        onOAuthConnect: vi.fn(),
+        onActivityChange: vi.fn((active: boolean) => !active),
+      }),
+    );
+
+    await act(async () => {
+      await cardState.onFileSelect?.(new File(["amount\n10"], "sales.csv"));
+    });
+
+    expect(onFileSelect).not.toHaveBeenCalled();
   });
 
   function renderOAuthCard(unavailableReason?: string) {
@@ -197,6 +288,24 @@ describe("ConnectorCardWithForm OAuth setup", () => {
       "open:https://accounts.google.com/auth",
     ]);
     expect(connecting).toBeInstanceOf(Promise);
+  });
+
+  it("cancels the issued session when no authorization URL comes back", async () => {
+    mutate.mockImplementation(async (operation: string) =>
+      operation === "startConnectorSetup"
+        ? { sessionId: "session-1" }
+        : undefined,
+    );
+    renderOAuthCard();
+
+    await act(async () => {
+      await cardState.onConnect?.();
+    });
+
+    expect(openUrl).not.toHaveBeenCalled();
+    expect(mutate).toHaveBeenLastCalledWith("cancelConnectorSetup", {
+      sessionId: "session-1",
+    });
   });
 
   it("keeps the session and offers the sign-in link when no window opens", async () => {

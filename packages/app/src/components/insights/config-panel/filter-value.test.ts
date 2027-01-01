@@ -40,6 +40,19 @@ describe("isFilterDraftValid", () => {
         ),
       ).toBe(false);
     });
+
+    it("rejects non-finite numeric bounds", () => {
+      expect(
+        isFilterDraftValid(
+          draft({
+            operator: "between",
+            inputType: "number",
+            betweenLow: "1",
+            betweenHigh: "xyz",
+          }),
+        ),
+      ).toBe(false);
+    });
   });
 
   describe("in operator", () => {

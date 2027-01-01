@@ -462,6 +462,18 @@ describe("DataSourcePageContent — source configuration pane", () => {
     expect(mockCommitBatch).not.toHaveBeenCalled();
     expect(nameInput().value).toBe("Local Files");
   });
+
+  it("restores the saved name and says so when a rename fails", async () => {
+    givenSource(FILE_SOURCE, [ORDERS]);
+    mockCommitBatch.mockRejectedValue(new Error("write failed"));
+    render(<Page />);
+
+    fireEvent.change(nameInput(), { target: { value: "My uploads" } });
+    await act(async () => fireEvent.blur(nameInput()));
+
+    expect(mockToastError).toHaveBeenCalledWith("Failed to rename data source");
+    expect(nameInput().value).toBe("Local Files");
+  });
 });
 
 describe("DataSourcePageContent — table actions", () => {

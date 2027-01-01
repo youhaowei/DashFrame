@@ -212,4 +212,31 @@ describe("AddConnectionPanel — registry hydration race (B1)", () => {
     act(() => screen.getByTestId("release-local").click());
     expect(onActivityChange.mock.calls).toEqual([[true], [false]]);
   });
+
+  it("denies a same-tick second ownership claim synchronously", () => {
+    mockUseConnectorCatalog.mockReturnValue({
+      data: TWO_CONNECTOR_CATALOG,
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+    hydrateConnectorRegistry(TWO_CONNECTOR_CATALOG, {
+      local: () => localFileConnector,
+      notion: () => remoteConnector,
+    });
+
+    renderPanel();
+
+    let firstClaim: boolean | undefined;
+    let secondClaim: boolean | undefined;
+    act(() => {
+      firstClaim = activityHandlers.local?.(true);
+      secondClaim = activityHandlers.notion?.(true);
+    });
+
+    expect(firstClaim).toBe(true);
+    expect(secondClaim).toBe(false);
+  });
 });

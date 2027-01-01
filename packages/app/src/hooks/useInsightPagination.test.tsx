@@ -376,6 +376,51 @@ describe("useInsightPagination", () => {
     await expect(pending).resolves.toEqual({ rows: [], totalCount: 0 });
   });
 
+  it.each(["source-frame-1", "source-frame-2"])(
+    "rematerializes when a manual refresh selects retained %s",
+    async (retainedFrame) => {
+      let tables = [sourceTable("source-frame-1", 1)];
+      useQuery.mockImplementation(() => ({ data: tables }));
+      let calls = 0;
+      client.mutate.mockImplementation(async () =>
+        ++calls === 1
+          ? {
+              status: "ready",
+              dataFrameId: "result-1",
+              fetchedAt: 2,
+              sourceGenerations: [
+                {
+                  tableId: "table-1",
+                  dataFrameId: "source-frame-2",
+                  lastFetchedAt: 2,
+                },
+              ],
+            }
+          : { status: "ready", dataFrameId: "result-2", fetchedAt: 4 },
+      );
+      queryDataFrame.mockResolvedValue(pageOf());
+      const { result, rerender } = renderHook(() =>
+        useInsightPagination({ insight }),
+      );
+      await waitFor(() => expect(result.current.dataFrameId).toBe("result-1"));
+      tables = nextGeneration(tables, {
+        dataFrameId: "source-frame-2",
+        lastFetchedAt: 2,
+      });
+      rerender();
+      await act(async () => Promise.resolve());
+      expect(client.mutate).toHaveBeenCalledTimes(1);
+      tables = nextGeneration(tables, {
+        dataFrameId: retainedFrame,
+        lastFetchedAt: 3,
+        refreshRevision: "manual-rollback",
+      });
+      rerender();
+      await waitFor(() => expect(result.current.dataFrameId).toBe("result-2"));
+      expect(client.mutate).toHaveBeenCalledTimes(2);
+    },
+  );
+
   it("preserves a manual invalidation while older sibling publications finish", async () => {
     let tables = [sourceTable("source-initial", 1)];
     useQuery.mockImplementation((procedure) => ({

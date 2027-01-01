@@ -432,6 +432,41 @@ describe("browser bootstrap controller", () => {
     });
   });
 
+  it("preserves an explicit unavailable error when owned cleanup fails", async () => {
+    const error = new Error("service unavailable");
+    const closeError = new Error("close failed");
+    const views: HostBootstrapView<Config, ClientRuntime>[] = [];
+    let unavailable = false;
+    const controller = startHostBootstrap({
+      lookup: async () =>
+        unavailable
+          ? { status: "unavailable" as const, error }
+          : {
+              status: "admitted" as const,
+              config: config(),
+            },
+      createRuntime: () => ({
+        close: async () => {
+          throw closeError;
+        },
+      }),
+      publish: (view) => views.push(view),
+      sameConfig,
+      signIn: vi.fn(),
+      signOut: vi.fn(),
+    });
+    await vi.waitFor(() => expect(views.at(-1)?.status).toBe("admitted"));
+    unavailable = true;
+    await controller.retry();
+    expect(views.at(-1)).toMatchObject({
+      status: "unavailable",
+      error: { errors: [error, closeError] },
+    });
+    await expect(controller.teardown()).rejects.toMatchObject({
+      errors: [closeError],
+    });
+  });
+
   it.each([
     [false, false],
     [true, false],

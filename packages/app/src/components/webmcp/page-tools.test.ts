@@ -130,6 +130,15 @@ afterEach(() => {
 });
 
 describe("in-page WebMCP tools", () => {
+  it("reports loading instead of claiming nothing is open", async () => {
+    await expect(
+      setup({ dashboards: undefined }).run("whats_on_screen"),
+    ).rejects.toThrow("Dashboards are still loading");
+    await expect(
+      setup({ drafts: undefined }).run("show_draft", { draftId: "draft-1" }),
+    ).rejects.toThrow("Drafts are still loading");
+  });
+
   it("does not move a person who is in the middle of something", async () => {
     const { run, ui } = setup({}, "The person is writing.");
     await expect(

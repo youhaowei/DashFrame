@@ -290,6 +290,35 @@ describe("InsightConfigPanel filter saves", () => {
     first.resolve?.();
   });
 
+  it("preserves a pending limit while removing its filter before the echo", async () => {
+    const first = holdNextCommit();
+    renderPanel();
+
+    click("Save viewer controls");
+    click("Remove first viewer filter");
+
+    await waitFor(() => expect(commitBatch).toHaveBeenCalledTimes(2));
+    expect(commandsOfCall(1)).toContainEqual({
+      path: "setInsightFilter",
+      args: {
+        id: insight.id,
+        filters: [
+          { id: "period", field: "period", operator: "eq", value: "Q1" },
+        ],
+      },
+    });
+    expect(commandsOfCall(1)).toContainEqual({
+      path: "setInsightRuntimeControls",
+      args: {
+        id: insight.id,
+        runtimeControls: {
+          limit: { min: 1, max: 100 },
+        },
+      },
+    });
+    first.resolve?.();
+  });
+
   it("rolls a failed viewer-control write back to the latest echoed value", async () => {
     const first = holdNextCommit();
     const second = holdNextCommit();

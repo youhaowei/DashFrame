@@ -144,6 +144,37 @@ describe("InsightConfigPanel field removal", () => {
     usedBy.current = [];
   });
 
+  it("serializes two removals against the last successful selected-field list", async () => {
+    let resolveFirst: (() => void) | undefined;
+    commitBatch
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveFirst = resolve;
+          }),
+      )
+      .mockResolvedValue(undefined);
+    renderPanel();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove Region" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Channel" }));
+    await waitFor(() => expect(commitBatch).toHaveBeenCalledOnce());
+    resolveFirst?.();
+    await waitFor(() => expect(commitBatch).toHaveBeenCalledTimes(2));
+
+    expect(commitBatch).toHaveBeenNthCalledWith(1, {
+      commands: [
+        cmd("SelectFields", {
+          id: insight.id,
+          fieldIds: [channelId, marketId],
+        }),
+      ],
+    });
+    expect(commitBatch).toHaveBeenNthCalledWith(2, {
+      commands: [cmd("SelectFields", { id: insight.id, fieldIds: [marketId] })],
+    });
+  });
+
   it("does not resurrect a removed field when a stale reorder is queued", async () => {
     let resolveFirst: (() => void) | undefined;
     commitBatch
@@ -198,6 +229,19 @@ describe("InsightConfigPanel field removal", () => {
     removeRegion();
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(commitBatch).not.toHaveBeenCalled();
+  });
+
+  it("blocks removal while a saved-chart encoding write is pending", () => {
+    queryState.current = { data: [{ id: "chart" }] };
+    usedBy.current = [{ id: "chart" }];
+    renderPanel({
+      getVisualizationWriteStatus: () => ({ pending: true, generation: 1 }),
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove Region" }));
+
+    expect(commitBatch).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("rejects a queued removal when a chart write starts and settles first", async () => {
