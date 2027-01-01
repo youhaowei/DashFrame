@@ -160,33 +160,22 @@ test.describe("draft review", () => {
     ).toBeVisible();
   });
 
-  test("the inbox and nav badge react to a new API draft without a reload", async ({
+  test("the inbox follows drafts made, published and discarded elsewhere without a reload", async ({
     page,
     workerBaseURL,
   }) => {
+    // Every change below comes from outside this tab, after its subscription
+    // is mounted: no reload or explicit query invalidation may be needed.
     await page.goto(`${workerBaseURL}/drafts`);
     await expect(
       page.getByText("No changes waiting for review", { exact: true }),
     ).toBeVisible();
 
-    // The list query is already mounted. An external service mutation must
-    // invalidate it over the live subscription — no navigation, no reload.
-    await seedDraft();
-
+    const publishable = await seedDraft({ lateBound: false });
     await expect(page.getByRole("link", { name: /Drafts 1/ })).toBeVisible();
     await expect(page.getByRole("tab", { name: DRAFT_TITLE })).toBeVisible();
-  });
 
-  test("a lifecycle exit elsewhere clears the inbox without a reload", async ({
-    page,
-    workerBaseURL,
-  }) => {
-    // Observe lifecycle mutations from an already-mounted native subscription.
-    // No reload or explicit query invalidation may be needed in this tab.
-    const publishable = await seedDraft({ lateBound: false });
     const discardable = await seedDraft({ lateBound: false });
-
-    await page.goto(`${workerBaseURL}/drafts`);
     await expect(page.getByRole("tab", { name: DRAFT_TITLE })).toHaveCount(2);
     await expect(page.getByLabel("2 drafts waiting for review")).toBeVisible();
 
