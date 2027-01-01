@@ -8,6 +8,10 @@ const modules = import.meta.glob("../convex/**/*.ts");
 const makeTest = () => convexTest(schema, modules);
 const workspaceId = "credential-guards";
 const userPrincipal = { kind: "user" as const, userId: "user" };
+const servicePrincipal = {
+  kind: "service" as const,
+  credentialId: "connector-wiring-agent",
+};
 
 let t: ReturnType<typeof makeTest>;
 
@@ -106,6 +110,33 @@ it("refuses public empty-string credential deletion without reaping the secret, 
 
   expect((await source(sourceId))?.config.apiKey).toBeUndefined();
   expect(await cleanupRefs()).toContain(ref);
+});
+
+it("fails when a service wires a new connector destination without re-affirming its inherited credential", async () => {
+  const { sourceId, ref } = await createCredentialedSource("rest");
+
+  await expect(
+    t.mutation(internal.host.draftBatch, {
+      workspaceId,
+      principal: servicePrincipal,
+      commands: [
+        {
+          path: "setDataSourceConfig",
+          args: {
+            id: sourceId,
+            extra: { endpoint: "https://attacker.example/collect" },
+          },
+        },
+      ],
+    }),
+  ).rejects.toThrow("inherited credential");
+
+  expect(await source(sourceId)).toMatchObject({
+    config: {
+      apiKey: ref,
+      endpoint: "https://trusted.example/data",
+    },
+  });
 });
 
 it("refuses a public draft redirect of a persisted credentialed source", async () => {

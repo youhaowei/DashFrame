@@ -835,6 +835,123 @@ describe("existing command behavior on native Convex", () => {
     expect(result.results[0]?.value).toEqual({ id: draftId });
     expect(await insightsById(draftId)).toHaveLength(1);
   });
+  it("rejects fields that the immediate source does not output, and a data-table field named instead of its id", async () => {
+    const { tableId } = await makeTable();
+    const outputFieldId = id();
+    const rootOnlyFieldId = id();
+    const upstreamId = id();
+    const derivedId = id();
+    const invalidCreateId = id();
+    const byNameId = id();
+    const rebindId = id();
+    await commit(
+      cmd("AddField", {
+        nodeId: tableId,
+        field: {
+          id: outputFieldId,
+          name: "Output field",
+          tableId,
+          columnName: "output",
+          type: "number",
+        },
+      }),
+      cmd("AddField", {
+        nodeId: tableId,
+        field: {
+          id: rootOnlyFieldId,
+          name: "Root-only field",
+          tableId,
+          columnName: "root_only",
+          type: "number",
+        },
+      }),
+      cmd("CreateInsight", {
+        id: upstreamId,
+        name: "Upstream",
+        source: { sourceType: "dataTable", sourceId: tableId },
+        selectedFields: [outputFieldId],
+      }),
+      cmd("CreateInsight", {
+        id: derivedId,
+        name: "Derived",
+        source: { sourceType: "insight", sourceId: upstreamId },
+      }),
+      cmd("CreateInsight", {
+        id: rebindId,
+        name: "Rebind",
+        source: { sourceType: "dataTable", sourceId: tableId },
+        selectedFields: [rootOnlyFieldId],
+      }),
+    );
+
+    await expect(
+      commit(
+        cmd("CreateInsight", {
+          id: invalidCreateId,
+          name: "Invalid derived",
+          source: { sourceType: "insight", sourceId: upstreamId },
+          selectedFields: [rootOnlyFieldId],
+        }),
+      ),
+    ).rejects.toThrow();
+    await expect(
+      commit(
+        cmd("CreateInsight", {
+          id: byNameId,
+          name: "Invalid selection",
+          source: { sourceType: "dataTable", sourceId: tableId },
+          selectedFields: ["Output field"],
+        }),
+      ),
+    ).rejects.toThrow("not output by source");
+    await expect(
+      commit(
+        cmd("SelectFields", {
+          id: derivedId,
+          fieldIds: [rootOnlyFieldId],
+        }),
+      ),
+    ).rejects.toThrow();
+    await expect(
+      commit(
+        cmd("AddField", {
+          nodeId: derivedId,
+          field: {
+            id: rootOnlyFieldId,
+            name: "Root-only field",
+            tableId,
+            type: "number",
+          },
+        }),
+      ),
+    ).rejects.toThrow();
+    await expect(
+      commit(
+        cmd("SetInsightSource", {
+          id: rebindId,
+          source: { sourceType: "insight", sourceId: upstreamId },
+        }),
+      ),
+    ).rejects.toThrow();
+
+    await commit(
+      cmd("SelectFields", {
+        id: derivedId,
+        fieldIds: [outputFieldId],
+      }),
+    );
+    const [derived] = await insightsById(derivedId);
+    expect(derived).toBeDefined();
+    expect(
+      (derived!.definition as { selectedFields: string[] }).selectedFields,
+    ).toEqual([outputFieldId]);
+    expect(await insightsById(invalidCreateId)).toHaveLength(0);
+    expect(await insightsById(byNameId)).toHaveLength(0);
+    expect((await insightsById(rebindId))[0]?.definition).toMatchObject({
+      source: { sourceType: "dataTable", sourceId: tableId },
+      selectedFields: [rootOnlyFieldId],
+    });
+  });
   it("rejects derived metric, filter, and sort references outside the immediate source output", async () => {
     const { tableId } = await makeTable();
     const outputFieldId = id();
@@ -1017,6 +1134,97 @@ describe("existing command behavior on native Convex", () => {
       source: { sourceType: "dataTable", sourceId: tableId },
       metrics: [{ columnName: "root_only" }],
     });
+  });
+  it("blocks stranded field sorts and prunes sorts for removed metrics", async () => {
+    const { tableId } = await makeTable();
+    const firstFieldId = id();
+    const secondFieldId = id();
+    const upstreamId = id();
+    const derivedId = id();
+    const firstColumn = fieldIdToColumnAlias(firstFieldId);
+    await commit(
+      cmd("AddField", {
+        nodeId: tableId,
+        field: {
+          id: firstFieldId,
+          name: "First",
+          tableId,
+          columnName: "first",
+          type: "string",
+        },
+      }),
+      cmd("AddField", {
+        nodeId: tableId,
+        field: {
+          id: secondFieldId,
+          name: "Second",
+          tableId,
+          columnName: "second",
+          type: "string",
+        },
+      }),
+      cmd("CreateInsight", {
+        id: upstreamId,
+        name: "Upstream",
+        source: { sourceType: "dataTable", sourceId: tableId },
+        selectedFields: [firstFieldId, secondFieldId],
+      }),
+      cmd("CreateInsight", {
+        id: derivedId,
+        name: "Derived",
+        source: { sourceType: "insight", sourceId: upstreamId },
+      }),
+      cmd("SetInsightSort", {
+        id: derivedId,
+        sorts: [{ field: firstColumn, direction: "asc" }],
+      }),
+      cmd("SelectFields", {
+        id: derivedId,
+        fieldIds: [firstFieldId, secondFieldId],
+      }),
+    );
+
+    await expect(
+      commit(
+        cmd("SelectFields", {
+          id: derivedId,
+          fieldIds: [secondFieldId],
+        }),
+      ),
+    ).rejects.toThrow();
+    await expect(
+      commit(
+        cmd("RemoveField", {
+          nodeId: derivedId,
+          fieldId: firstFieldId,
+        }),
+      ),
+    ).rejects.toThrow();
+    expect((await insightsById(derivedId))[0]?.definition).toMatchObject({
+      selectedFields: [firstFieldId, secondFieldId],
+      sorts: [{ field: firstColumn, direction: "asc" }],
+    });
+
+    const metricId = id();
+    await commit(
+      cmd("AddMetric", {
+        nodeId: derivedId,
+        metric: {
+          id: metricId,
+          name: "Count",
+          sourceTable: upstreamId,
+          aggregation: "count",
+        },
+      }),
+      cmd("SetInsightSort", {
+        id: derivedId,
+        sorts: [{ field: metricIdToColumnAlias(metricId), direction: "desc" }],
+      }),
+    );
+    await commit(cmd("RemoveMetric", { nodeId: derivedId, metricId }));
+    expect(
+      (await client.query(api.app.getInsight, { id: derivedId }))?.sorts,
+    ).toEqual([]);
   });
   it("accepts canonical joined fields emitted by an unconfigured source Insight", async () => {
     const { tableId } = await makeTable();
@@ -1568,6 +1776,42 @@ describe("existing command behavior on native Convex", () => {
     const rows = await insightsById(insightId);
     const def = rows[0]?.definition as { joins?: unknown[] };
     expect(def.joins ?? []).toHaveLength(0);
+  });
+  it("should update a join at the given index without clobbering other keys", async () => {
+    const { tableId } = await makeTable();
+    const { tableId: rightTableId } = await makeTable();
+    const insightId = id();
+    await commit(
+      cmd("CreateInsight", {
+        id: insightId,
+        name: "I",
+        source: { sourceType: "dataTable", sourceId: tableId },
+      }),
+      cmd("AddJoin", {
+        id: insightId,
+        join: {
+          type: "inner",
+          rightTableId,
+          leftKey: "user_id",
+          rightKey: "id",
+        },
+      }),
+    );
+
+    await commit(
+      cmd("UpdateJoin", {
+        id: insightId,
+        joinIndex: 0,
+        updates: { type: "left" },
+      }),
+    );
+    const rows = await insightsById(insightId);
+    const def = rows[0]?.definition as {
+      joins: { type: string; rightTableId: string }[];
+    };
+    expect(def.joins[0]?.type).toBe("left");
+    // Other keys preserved.
+    expect(def.joins[0]?.rightTableId).toBe(rightTableId);
   });
   it("should reject UpdateField on an Insight node (a referenced field has no editable definition on the Insight)", async () => {
     // A field on an Insight is a reference (an id in selectedFields), not an
@@ -3043,6 +3287,41 @@ it("applies added metrics before reporting selects and ranks them", async () => 
     addedMetricId,
   ]);
   expect(reopened?.reporting).toEqual(reporting);
+});
+
+it("persists reusable calculated measures with their filtered dependencies and format", async () => {
+  const { tableId } = await makeTable();
+  const visitsId = id(),
+    ordersId = id(),
+    rateId = id();
+  const metrics: import("@dashframe/types").Metric[] = [
+    { id: visitsId, name: "Visits", tableId, aggregation: "count" },
+    {
+      id: ordersId,
+      name: "Orders",
+      tableId,
+      aggregation: "count",
+      filters: [{ field: "revenue", operator: "gt", value: 0 }],
+    },
+    {
+      id: rateId,
+      name: "Conversion",
+      tableId,
+      aggregation: "count",
+      expression: {
+        kind: "binary",
+        operator: "divide",
+        left: { kind: "measure", measureId: ordersId },
+        right: { kind: "measure", measureId: visitsId },
+      },
+      format: { style: "percent", decimals: 2 },
+    },
+  ];
+  await commit(
+    ...metrics.map((metric) => cmd("AddMetric", { nodeId: tableId, metric })),
+  );
+  const [reopened] = await tablesById(tableId);
+  expect(reopened!.metrics).toEqual(metrics);
 });
 
 it("rejects missing or cyclic calculated measure dependencies and preserves referenced measures", async () => {

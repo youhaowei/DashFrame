@@ -10,6 +10,20 @@ import {
 } from "./binary.js";
 
 describe("pinned backend platform selection", () => {
+  it.each([
+    ["darwin", "arm64", "aarch64-apple-darwin", "convex-local-backend"],
+    ["linux", "x64", "x86_64-unknown-linux-gnu", "convex-local-backend"],
+    ["win32", "x64", "x86_64-pc-windows-msvc", "convex-local-backend.exe"],
+  ])(
+    "selects %s %s without executing a binary",
+    (platform, arch, triple, executable) => {
+      expect(backendTarget(platform, arch)).toMatchObject({
+        triple,
+        executable,
+      });
+    },
+  );
+
   it("rejects changed executable bytes before process creation", async () => {
     const directory = await mkdtemp(
       path.join(tmpdir(), "dashframe-convex-integrity-"),
