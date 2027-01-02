@@ -4,7 +4,7 @@
  * Tests cover:
  * - Connector construction (requires a SecretResolver)
  * - Form field configuration
- * - Validation logic (required field, secret_ prefix)
+ * - Validation logic (required field, any key prefix)
  * - Static properties
  * - Bound resolver: connect() and query() resolve via auth, never via formData
  * - Capability attenuation: makeNotionConnector binds to one ref only
@@ -95,6 +95,12 @@ describe("NotionConnector — validate", () => {
   it("should return invalid (not throw) when apiKey is a number", () => {
     const result = connector.validate({ apiKey: 42 });
     expect(result.valid).toBe(false);
+  });
+
+  // Regression: Notion moved new keys from "secret_" to "ntn_", and a prefix
+  // check rejected every newly issued key.
+  it("should accept a key whatever its prefix", () => {
+    expect(connector.validate({ apiKey: "ntn_test" }).valid).toBe(true);
   });
 });
 
