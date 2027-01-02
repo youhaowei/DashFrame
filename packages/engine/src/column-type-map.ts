@@ -15,14 +15,3 @@ export function defineColumnTypeMap<const Map extends ColumnTypeMap<unknown>>(
 ): Map {
   return map;
 }
-
-/** Infer a normalized column type from an already-typed primitive value. */
-export function inferPrimitiveColumnType(
-  value: boolean | number | string | null,
-  inferString: (value: string) => ColumnType = () => "string",
-): ColumnType {
-  if (value === null) return "unknown";
-  if (typeof value === "number") return "number";
-  if (typeof value === "boolean") return "boolean";
-  return inferString(value);
-}

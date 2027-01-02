@@ -3,10 +3,8 @@ import {
   createFieldsFromColumns,
   createSourceSchema,
   detectPrimaryKeyColumn,
-  inferPrimitiveColumnType,
-  isDateString,
-  isIsoMonth,
   parsePrimitiveValueByType,
+  widenPrimitiveType,
 } from "@dashframe/engine";
 import { createArrowIPCBufferFromColumns } from "@dashframe/engine-browser";
 import {
@@ -33,34 +31,11 @@ export interface JSONConversionOptions {
   wrapSingleObject?: boolean;
 }
 
-/**
- * Infer column type from a JSON primitive value.
- * JSON values are already typed, so this is simpler than CSV type inference.
- */
-const inferType = (value: JsonPrimitive): ColumnType => {
-  return inferPrimitiveColumnType(value, (text) =>
-    isDateString(text) ? "date" : "string",
-  );
-};
-
-/**
- * Infer the best column type from multiple sample values.
- * Uses the first non-null value for type inference, except that `2024-01`
- * reads as a month only when every value is one: other codes share the shape.
- */
+/** The type all of a column's values share, or text when they disagree. */
 const inferColumnType = (values: JsonPrimitive[]): ColumnType => {
-  const present = values.filter((value) => value !== null);
-  if (
-    present.length > 0 &&
-    present.every((value) => typeof value === "string" && isIsoMonth(value))
-  )
-    return "date";
-  for (const value of values) {
-    if (value !== null) {
-      return inferType(value);
-    }
-  }
-  return "unknown";
+  let type: ColumnType | undefined;
+  for (const value of values) type = widenPrimitiveType(type, value);
+  return type ?? (values.includes("") ? "string" : "unknown");
 };
 
 /**

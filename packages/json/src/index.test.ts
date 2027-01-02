@@ -15,6 +15,40 @@ it("keeps model identifiers and integer strings intact alongside ISO dates", asy
   ).toEqual({ model: "string", week: "date", code: "string", runs: "number" });
 });
 
+it("types a column from all its values and keeps the ones that disagree", async () => {
+  const { arrowBuffer, fields } = await jsonToDataFrame(
+    [
+      {
+        amount: 12,
+        paid: true,
+        due: "2026-01-02",
+        code: 7,
+        fee: 1.5,
+        none: null,
+      },
+      { amount: "N/A", paid: "maybe", due: "pending", code: "A7", fee: "" },
+      { amount: "1,200", paid: false, due: "2026-01-04", code: 8, fee: null },
+    ],
+    crypto.randomUUID(),
+  );
+  const table = tableFromIPC(arrowBuffer);
+  expect(
+    Object.fromEntries(
+      fields.map(({ name, type }) => [
+        name,
+        [type, ...(table.getChild(name)?.toJSON() ?? [])],
+      ]),
+    ),
+  ).toEqual({
+    amount: ["string", "12", "N/A", "1,200"],
+    paid: ["string", "true", "maybe", "false"],
+    due: ["string", "2026-01-02", "pending", "2026-01-04"],
+    code: ["string", "7", "A7", "8"],
+    fee: ["number", 1.5, null, null],
+    none: ["unknown", null, null, null],
+  });
+});
+
 it("keeps columns named like built-in object members", async () => {
   const { arrowBuffer } = await jsonToDataFrame(
     JSON.parse('[{ "__proto__": "a", "constructor": "b" }, { "id": "c" }]'),
