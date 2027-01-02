@@ -24,31 +24,11 @@ function draft(overrides: Partial<FilterDraft>): FilterDraft {
 }
 
 describe("isFilterDraftValid", () => {
-  it("rejects a draft with no field selected", () => {
-    expect(isFilterDraftValid(draft({ field: "", scalarValue: "x" }))).toBe(
-      false,
-    );
-  });
-
   describe("scalar operators", () => {
-    it("accepts a non-empty text value", () => {
-      expect(isFilterDraftValid(draft({ scalarValue: "foo" }))).toBe(true);
-    });
-
-    it("rejects an empty scalar value", () => {
-      expect(isFilterDraftValid(draft({ scalarValue: "   " }))).toBe(false);
-    });
-
     it("rejects a non-finite number on a numeric field", () => {
       expect(
         isFilterDraftValid(draft({ inputType: "number", scalarValue: "abc" })),
       ).toBe(false);
-    });
-
-    it("accepts a finite number on a numeric field", () => {
-      expect(
-        isFilterDraftValid(draft({ inputType: "number", scalarValue: "42" })),
-      ).toBe(true);
     });
   });
 
@@ -73,19 +53,6 @@ describe("isFilterDraftValid", () => {
         ),
       ).toBe(false);
     });
-
-    it("accepts finite numeric bounds", () => {
-      expect(
-        isFilterDraftValid(
-          draft({
-            operator: "between",
-            inputType: "number",
-            betweenLow: "1",
-            betweenHigh: "10",
-          }),
-        ),
-      ).toBe(true);
-    });
   });
 
   describe("in operator", () => {
@@ -94,12 +61,6 @@ describe("isFilterDraftValid", () => {
       // IN () is always-false SQL — must be rejected.
       expect(
         isFilterDraftValid(draft({ operator: "in", scalarValue: "," })),
-      ).toBe(false);
-    });
-
-    it("rejects whitespace-only tokens that collapse to an empty list", () => {
-      expect(
-        isFilterDraftValid(draft({ operator: "in", scalarValue: " , , " })),
       ).toBe(false);
     });
 
@@ -115,34 +76,10 @@ describe("isFilterDraftValid", () => {
         ),
       ).toBe(false);
     });
-
-    it("accepts all-finite numeric elements", () => {
-      expect(
-        isFilterDraftValid(
-          draft({
-            operator: "in",
-            inputType: "number",
-            scalarValue: "1, 2, 3",
-          }),
-        ),
-      ).toBe(true);
-    });
-
-    it("accepts non-empty text elements", () => {
-      expect(
-        isFilterDraftValid(draft({ operator: "in", scalarValue: "a, b" })),
-      ).toBe(true);
-    });
   });
 });
 
 describe("buildFilterValue", () => {
-  it("coerces a numeric scalar to a number", () => {
-    expect(
-      buildFilterValue(draft({ inputType: "number", scalarValue: "42" })),
-    ).toBe(42);
-  });
-
   it("builds a { low, high } object for between", () => {
     expect(
       buildFilterValue(

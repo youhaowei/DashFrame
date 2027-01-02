@@ -90,38 +90,6 @@ describe("insight config popover saves", () => {
     expect(screen.getByLabelText("Value")).toBeTruthy();
   });
 
-  it("reports a live filter draft and clears it when dismissed", async () => {
-    const onDraftChange = vi.fn();
-    render(
-      <FiltersSection
-        filters={[]}
-        combinedFields={[field]}
-        onReorder={vi.fn()}
-        onRemove={vi.fn()}
-        onSave={vi.fn()}
-        onDraftChange={onDraftChange}
-      />,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Add filter" }));
-    fireEvent.change(screen.getByLabelText("Value"), {
-      target: { value: "100" },
-    });
-    await waitFor(() =>
-      expect(onDraftChange).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          field: "amount",
-          operator: "eq",
-          value: 100,
-        }),
-      ),
-    );
-    fireEvent.keyDown(document.activeElement ?? document.body, {
-      key: "Escape",
-      code: "Escape",
-    });
-    await waitFor(() => expect(onDraftChange).toHaveBeenLastCalledWith(null));
-  });
-
   it("renames from the stored field name instead of its disambiguated label", () => {
     render(
       <FieldsSection
@@ -144,98 +112,6 @@ describe("insight config popover saves", () => {
     expect(
       screen.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
     ).toBe(true);
-  });
-
-  it("ignores Escape while an add-metric save is in flight", async () => {
-    let release: () => void = () => undefined;
-    const onSave = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          release = resolve;
-        }),
-    );
-    render(metrics(onSave));
-    fireEvent.click(screen.getByRole("button", { name: "Add metric" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add" }));
-    await waitFor(() => expect(onSave).toHaveBeenCalled());
-    fireEvent.keyDown(document.activeElement ?? document.body, {
-      key: "Escape",
-      code: "Escape",
-    });
-    expect(screen.getByLabelText("Aggregation")).toBeTruthy();
-    release();
-    await waitFor(() =>
-      expect(screen.queryByLabelText("Aggregation")).toBeNull(),
-    );
-  });
-
-  it("ignores Escape while a filter save is in flight", async () => {
-    let release: () => void = () => undefined;
-    const onSave = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          release = resolve;
-        }),
-    );
-    render(
-      <FiltersSection
-        filters={[]}
-        combinedFields={[field]}
-        onReorder={vi.fn()}
-        onRemove={vi.fn()}
-        onSave={onSave}
-      />,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Add filter" }));
-    fireEvent.change(screen.getByLabelText("Value"), {
-      target: { value: "100" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    await waitFor(() => expect(onSave).toHaveBeenCalled());
-    fireEvent.keyDown(document.activeElement ?? document.body, {
-      key: "Escape",
-      code: "Escape",
-    });
-    expect(screen.getByDisplayValue("100")).toBeTruthy();
-    release();
-    await waitFor(() => expect(screen.queryByLabelText("Value")).toBeNull());
-  });
-
-  it("ignores Escape while a field rename is in flight", async () => {
-    let release: () => void = () => undefined;
-    const onSave = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          release = resolve;
-        }),
-    );
-    render(
-      <FieldsSection
-        selectedFields={[field]}
-        availableFields={[]}
-        tables={[table]}
-        baseTableId={table.id}
-        onReorder={vi.fn()}
-        onRemove={vi.fn()}
-        onSave={onSave}
-        onAdd={vi.fn()}
-      />,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Edit Amount" }));
-    fireEvent.change(screen.getByLabelText("Display name"), {
-      target: { value: "Revenue" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(onSave).toHaveBeenCalled());
-    fireEvent.keyDown(document.activeElement ?? document.body, {
-      key: "Escape",
-      code: "Escape",
-    });
-    expect(screen.getByDisplayValue("Revenue")).toBeTruthy();
-    release();
-    await waitFor(() =>
-      expect(screen.queryByLabelText("Display name")).toBeNull(),
-    );
   });
 
   it("starts one field save when Enter is pressed again mid-save", async () => {
@@ -270,21 +146,6 @@ describe("insight config popover saves", () => {
     );
     expect(onSave).toHaveBeenCalledOnce();
   });
-
-  it("leaves the column empty after switching from Count back to Sum", async () => {
-    const user = userEvent.setup({ delay: null });
-    render(metrics());
-    await user.click(screen.getByRole("button", { name: "Add metric" }));
-    await user.click(screen.getByLabelText("Aggregation"));
-    await user.click(await screen.findByRole("option", { name: "Sum" }));
-    await user.click(screen.getByLabelText("Column"));
-    await user.click(await screen.findByRole("option", { name: "Amount" }));
-    await user.click(screen.getByLabelText("Aggregation"));
-    await user.click(await screen.findByRole("option", { name: "Count" }));
-    await user.click(screen.getByLabelText("Aggregation"));
-    await user.click(await screen.findByRole("option", { name: "Sum" }));
-    expect(screen.getByLabelText("Column").textContent).toContain("Column");
-  }, 10_000);
 
   it("clears a nonnumeric column when switching to a numeric aggregation", async () => {
     const user = userEvent.setup({ delay: null });

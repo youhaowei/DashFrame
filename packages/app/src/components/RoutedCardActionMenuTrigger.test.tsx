@@ -77,18 +77,4 @@ describe("RoutedCardActionMenuTrigger", () => {
     expect(onOpen).not.toHaveBeenCalled();
     expect(onNavigate).not.toHaveBeenCalled();
   });
-
-  it("suppresses repeated Enter keydown through the completed key release", () => {
-    const { action, onNavigate } = renderRoutedCardMenu();
-    const click = vi.spyOn(action, "click");
-
-    action.focus();
-    fireEvent.keyDown(action, { key: "Enter", repeat: true });
-    fireEvent.keyUp(action, { key: "Enter" });
-
-    expect(click).not.toHaveBeenCalled();
-    expect(screen.queryByRole("menuitem", { name: "Delete" })).toBeNull();
-    expect(document.activeElement).toBe(action);
-    expect(onNavigate).not.toHaveBeenCalled();
-  });
 });

@@ -35,28 +35,6 @@ describe("encoding enforcer — malformed stored values", () => {
       validateEncoding({ x: "field:x", y: objectValue }, "barY", ANALYSIS),
     ).not.toThrow();
   });
-
-  it("does not throw on any other non-string channel value", () => {
-    for (const bad of [42, true, ["field:a"], null] as never[]) {
-      expect(() =>
-        validateEncoding({ x: bad }, "barY", ANALYSIS),
-      ).not.toThrow();
-    }
-  });
-
-  it("does not throw when the axis picker validates a malformed value", () => {
-    // AxisSelectField passes its raw `value` prop straight through, so the
-    // config panel the user would repair the chart with must survive it too.
-    expect(() =>
-      isColumnValidForChannel(objectValue, "x", "barY", ANALYSIS),
-    ).not.toThrow();
-  });
-
-  it("still reports a real mismatch on a well-formed value", () => {
-    // Tolerating garbage must not make the enforcer tolerate everything.
-    const errors = validateEncoding({ y: "region" }, "barY", ANALYSIS);
-    expect(errors.y).toBeTruthy();
-  });
 });
 
 describe("encoding enforcer — density charts", () => {

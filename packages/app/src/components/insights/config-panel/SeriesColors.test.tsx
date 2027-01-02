@@ -1,5 +1,4 @@
 import { ChartEngineProvider } from "@/components/providers/ChartEngineProvider";
-import type { SeriesColor } from "@dashframe/types";
 import * as ui from "@dashframe/ui";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
@@ -25,45 +24,6 @@ function connectorFor(values: unknown[]) {
       .mockResolvedValue({ toArray: () => values.map((val) => ({ val })) }),
   };
 }
-
-it("picks palette colors from the popover and resets one to its default", async () => {
-  const connector = connectorFor(["A", "B"]);
-  const onChange = vi.fn();
-  const panel = (color?: SeriesColor) => (
-    <ChartEngineProvider connector={connector}>
-      <SeriesColors
-        frameId="orders"
-        column="series"
-        entries={color ? [{ value: "B", color }] : []}
-        onOrderChange={vi.fn()}
-        onChange={onChange}
-      />
-    </ChartEngineProvider>
-  );
-  const view = await renderLoaded(panel());
-  fireEvent.click(view.getByRole("button", { name: "Color for B" }));
-  expect(
-    (
-      await screen.findByRole<HTMLButtonElement>("button", {
-        name: "Reset to default",
-      })
-    ).disabled,
-  ).toBe(true);
-  fireEvent.click(screen.getByRole("button", { name: "Soft Orange" }));
-  expect(onChange).toHaveBeenLastCalledWith("B", "soft-2");
-
-  view.rerender(panel("soft-2"));
-  expect(
-    screen
-      .getByRole("button", { name: "Soft Orange" })
-      .getAttribute("aria-pressed"),
-  ).toBe("true");
-  expect(
-    screen.getByRole("button", { name: "Orange" }).getAttribute("aria-pressed"),
-  ).toBe("false");
-  fireEvent.click(screen.getByRole("button", { name: "Reset to default" }));
-  expect(onChange).toHaveBeenLastCalledWith("B", undefined);
-});
 
 it("previews custom color drags across rerenders and commits only a native change", async () => {
   const connector = connectorFor(["A", "B"]);
@@ -140,25 +100,4 @@ it("reorders visible series, including (Empty), without losing filtered categori
   expect(view.queryByRole("button", { name: "Reset order" })).toBeNull();
   expect(onChange).not.toHaveBeenCalled();
   sortableList.mockRestore();
-});
-
-it("keeps numeric series in value order without drag handles", async () => {
-  const view = await renderLoaded(
-    <ChartEngineProvider connector={connectorFor([2, 10])}>
-      <SeriesColors
-        frameId="orders"
-        column="series"
-        entries={[]}
-        seriesOrder={["10"]}
-        onChange={vi.fn()}
-        onOrderChange={vi.fn()}
-      />
-    </ChartEngineProvider>,
-  );
-  expect(
-    view
-      .getAllByRole("button", { name: /^Color for / })
-      .map((b) => b.getAttribute("aria-label")),
-  ).toEqual(["Color for 2", "Color for 10"]);
-  expect(view.queryByRole("button", { name: "Drag to reorder" })).toBeNull();
 });

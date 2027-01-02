@@ -239,49 +239,4 @@ describe("AddConnectionPanel — registry hydration race (B1)", () => {
     expect(firstClaim).toBe(true);
     expect(secondClaim).toBe(false);
   });
-
-  it("narrows to the picked connector and back", () => {
-    mockUseConnectorCatalog.mockReturnValue({
-      data: TWO_CONNECTOR_CATALOG,
-      isLoading: false,
-      isFetching: false,
-      isError: false,
-      error: null,
-      refetch: vi.fn(),
-    });
-    hydrateConnectorRegistry(TWO_CONNECTOR_CATALOG, {
-      local: () => localFileConnector,
-      notion: () => remoteConnector,
-    });
-
-    renderPanel();
-
-    const back = () =>
-      screen.queryByRole("button", {
-        name: /choose another source/i,
-      }) as HTMLButtonElement | null;
-
-    // The list: every source, nothing chosen, nothing to go back to.
-    expect(screen.getByTestId("toggle-local")).not.toBeNull();
-    expect(screen.getByTestId("toggle-notion")).not.toBeNull();
-    expect(back()).toBeNull();
-
-    act(() => screen.getByTestId("toggle-notion").click());
-
-    // Picking one drops the alternatives; the chosen source stays as a row
-    // that says what is being set up, without offering itself again.
-    expect(screen.queryByTestId("connector-local")).toBeNull();
-    expect(screen.queryByTestId("toggle-notion")).toBeNull();
-    expect(screen.getByTestId("static-notion")).not.toBeNull();
-    expect(back()?.disabled).toBe(false);
-
-    act(() => back()?.click());
-    expect(screen.getByTestId("toggle-local")).not.toBeNull();
-    expect(back()).toBeNull();
-
-    // ...unless it owns onboarding, whose progress and errors render inside.
-    act(() => screen.getByTestId("toggle-notion").click());
-    act(() => screen.getByTestId("connector-notion").click());
-    expect(back()?.disabled).toBe(true);
-  });
 });

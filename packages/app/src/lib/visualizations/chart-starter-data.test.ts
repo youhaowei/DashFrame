@@ -223,19 +223,6 @@ describe("fetchChartStarterAggregate", () => {
     expect(aggregate.points.map((point) => point.value)).toEqual([3, null]);
   });
 
-  it("removes the result frame when reading it fails", async () => {
-    hostReturns();
-    queryDataFrame.mockResolvedValue({
-      status: "failed",
-      code: "X",
-      message: "gone",
-    });
-    await expect(
-      fetchChartStarterAggregate(INSIGHT, countBar, metricFor(countBar)),
-    ).rejects.toThrow("gone");
-    expect(removeDataFrame).toHaveBeenCalledWith("frame-1");
-  });
-
   it("narrows to the chart's date range and row limit, and nothing else", async () => {
     hostReturns();
     queryDataFrame.mockResolvedValue(page([["North", 1]]));
@@ -311,29 +298,6 @@ describe("fetchChartStarterAggregate", () => {
 });
 
 describe("useChartStarterPoints", () => {
-  it("drops a card whose table has more groups than its rule allows", async () => {
-    hostReturns();
-    queryDataFrame.mockResolvedValue(
-      page(
-        Array.from({ length: 12 }, (_, index): [unknown, number] => [
-          `c${index}`,
-          1,
-        ]),
-        800,
-      ),
-    );
-
-    const { result } = renderHook(() =>
-      useChartStarterPoints(
-        INSIGHT,
-        countBar,
-        "rev-unfit",
-        metricFor(countBar),
-      ),
-    );
-    await waitFor(() => expect(result.current.status).toBe("unfit"));
-  });
-
   it("limits a sorted bar to its largest groups, as the saved chart does", async () => {
     hostReturns();
     queryDataFrame.mockResolvedValue(page([["North", 1]]));

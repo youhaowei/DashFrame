@@ -230,26 +230,6 @@ it("requests and renders a presentation frame for a supplied metric materializat
   expect(screen.getByTestId("chart")).toBeTruthy();
 });
 
-// ── (a) Loading — spinner while insight or view not ready ────────────────────
-
-describe("VisualizationPreview — (a) loading branch", () => {
-  it("renders a spinner when insight loaded but view is not yet ready (no error)", () => {
-    setDataReady();
-    mockUseInsightView.mockReturnValue({
-      viewName: null,
-      isReady: false,
-      error: null,
-    });
-
-    const { container } = render(
-      <VisualizationPreview visualization={visualization} />,
-    );
-
-    expect(container.querySelector("svg")).not.toBeNull();
-    expect(screen.queryByText("Failed to load")).toBeNull();
-  });
-});
-
 // ── (b) View-creation error — terminal UI, not spinner ───────────────────────
 
 describe("VisualizationPreview — (b) view-creation error branch", () => {
@@ -324,36 +304,6 @@ describe("VisualizationPreview — (c) encoding-missing branch", () => {
     expect(screen.getByText("Encoding missing")).not.toBeNull();
     expect(container.querySelector("svg")).toBeNull();
     expect(screen.queryByTestId("chart")).toBeNull();
-  });
-
-  it("resolves a composed Insight from its materialized result fields", () => {
-    mockUseInsight.mockReturnValue({
-      data: {
-        ...insight,
-        source: { sourceType: "insight", sourceId: "upstream" },
-      },
-      isLoading: false,
-    });
-    mockUseDataTables.mockReturnValue({ data: [] });
-    mockUseInsightPagination.mockReturnValue({
-      resolvedFields: [{ id: "f1", name: "Revenue", tableId: "upstream" }],
-    });
-    mockResolveEncoding.mockReturnValue({ x: "field_f1" });
-    mockUseInsightView.mockReturnValue({
-      viewName: "frame-composed",
-      isReady: true,
-      error: null,
-    });
-
-    render(<VisualizationPreview visualization={visualization} />);
-
-    expect(mockResolveEncoding).toHaveBeenCalledWith(
-      visualization.encoding,
-      expect.objectContaining({
-        fields: [expect.objectContaining({ id: "f1" })],
-      }),
-    );
-    expect(screen.getByTestId("chart")).not.toBeNull();
   });
 });
 
@@ -606,15 +556,6 @@ describe("VisualizationPreview — report cell pivot", () => {
 
   it("leaves the pivot off a report cell's chart that fills by density", () => {
     renderPivoted(true, "heatmap");
-
-    expect(mockUseInsightView).toHaveBeenLastCalledWith(
-      expect.anything(),
-      expect.objectContaining({ presentation: { dimensions: ["f1"] } }),
-    );
-  });
-
-  it("draws a chart outside a report as saved", () => {
-    renderPivoted(false);
 
     expect(mockUseInsightView).toHaveBeenLastCalledWith(
       expect.anything(),

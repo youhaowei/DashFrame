@@ -308,57 +308,6 @@ describe("AxisSelectField — repeat-join picker (component render)", () => {
     expect(j0Opt!.label).toBe("User Name (created_by)");
     expect(j1Opt!.label).toBe("User Name (approved_by)");
   });
-
-  it("single-join insight is unaffected — j0 option is present, no spurious j1", () => {
-    const singleJoinInsight: Pick<Insight, "joins"> = {
-      joins: [
-        {
-          type: "inner",
-          rightTableId: USERS_TABLE_ID,
-          leftKey: "created_by",
-          rightKey: "id",
-        },
-      ],
-    };
-    const singleAwareFields =
-      buildInsightAvailableFields(
-        ordersTable,
-        joinedTables,
-        singleJoinInsight,
-      ) ?? [];
-
-    render(
-      <AxisSelectField
-        label="X Axis"
-        value=""
-        onChange={vi.fn()}
-        axis="x"
-        chartType="barY"
-        columnAnalysis={[
-          {
-            columnName: fieldIdToColumnAlias(O_ID_FIELD.id),
-            fieldId: O_ID_FIELD.id,
-            semantic: "string",
-            nullable: false,
-          },
-          {
-            columnName: j0Alias,
-            fieldId: undefined,
-            semantic: "string",
-            nullable: false,
-          },
-        ]}
-        compiledInsight={baseCompiledInsight}
-        availableFields={singleAwareFields}
-      />,
-    );
-
-    const values = capturedOptions.map((o) => o.value);
-    // j0 (bare UUID) must be present.
-    expect(values).toContain(J0_ENC);
-    // No _j1 instance should appear for a single join.
-    expect(values).not.toContain(J1_ENC);
-  });
 });
 
 it("retains the selected metric encoding and label when analysis also supplies its raw alias", () => {

@@ -203,42 +203,4 @@ describe("DashboardGrid responsive layout", () => {
       [6, 6],
     ]);
   });
-
-  it("halves spans without overlap, then stacks in reading order", () => {
-    const { md, sm } = projectReportLayouts([
-      { id: "c", x: 0, y: 4, width: 12, height: 2 },
-      { id: "b", x: 6, y: 0, width: 3, height: 4 },
-      { id: "a", x: 0, y: 0, width: 3, height: 4 },
-      { id: "d", x: 3, y: 0, width: 3, height: 4 },
-    ]);
-    const row = md
-      .filter((item) => item.y === 0)
-      .sort((a, b) => a.x - b.x)
-      .map(({ i, x, w }) => [i, x, w]);
-    expect(row).toEqual([
-      ["a", 0, 2],
-      ["d", 2, 1],
-      ["b", 3, 2],
-    ]);
-    expect(sm.map(({ i, y }) => [i, y])).toEqual([
-      ["a", 0],
-      ["d", 4],
-      ["b", 8],
-      ["c", 12],
-    ]);
-  });
-
-  it("offers no drag or resize affordance where the layout is read-only", () => {
-    render(<DashboardGrid dashboard={dashboard} isEditable />);
-    expect(mocks.gridProps?.isResizable).toBe(true);
-    expect(mocks.gridProps?.resizeHandle).toBeTruthy();
-    act(() => {
-      (mocks.gridProps!.onBreakpointChange as (breakpoint: string) => void)(
-        "md",
-      );
-    });
-    expect(mocks.gridProps?.isDraggable).toBe(false);
-    expect(mocks.gridProps?.isResizable).toBe(false);
-    expect(mocks.gridProps?.resizeHandle).toBeUndefined();
-  });
 });

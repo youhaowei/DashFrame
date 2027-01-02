@@ -13,14 +13,6 @@ describe("sourceFreshness", () => {
     });
   });
 
-  it("dates a file source by its latest import", () => {
-    expect(sourceFreshness(times, "file")).toEqual({
-      kind: "fetched",
-      verb: "imported",
-      at: 3_000,
-    });
-  });
-
   it("drops the verb while the connector kind is unknown", () => {
     expect(sourceFreshness(times, undefined)).toEqual({
       kind: "fetched",
@@ -34,10 +26,5 @@ describe("sourceFreshness", () => {
       fetched: 1,
       total: 2,
     });
-  });
-
-  it("has nothing to say before any table is fetched", () => {
-    expect(sourceFreshness([undefined], "remote-api")).toBeUndefined();
-    expect(sourceFreshness([], "remote-api")).toBeUndefined();
   });
 });

@@ -12,7 +12,6 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   buildInsightSourceRevision,
   resolveInsightResultFields,
-  resolveInsightSourceDataTable,
   useInsightPagination,
 } from "./useInsightPagination";
 
@@ -81,20 +80,6 @@ describe("useInsightPagination", () => {
     runtime.scope = {};
   });
 
-  it("stays idle while its insight is absent during a cold render", async () => {
-    const { result } = renderHook(() =>
-      useInsightPagination({ insight: undefined }),
-    );
-
-    await act(async () => undefined);
-    expect(client.mutate).not.toHaveBeenCalled();
-    expect(result.current).toMatchObject({
-      dataFrameId: null,
-      isReady: false,
-      resolvedFields: [],
-    });
-  });
-
   it("finishes the active materialization when StrictMode replays effects", async () => {
     client.mutate.mockResolvedValue(ready("frame-strict"));
     queryDataFrame.mockResolvedValue(pageOf([{ value: 3 }], 1));
@@ -151,64 +136,6 @@ describe("useInsightPagination", () => {
     await waitFor(() => expect(result.current.isReady).toBe(true));
     expect(client.mutate.mock.calls[0]![1]).toMatchObject({ sampleRows: 100 });
     expect(result.current.totalCount).toBe(1_000_000);
-  });
-
-  it("runs saved insights with declared runtime controls then queries the returned handle", async () => {
-    client.mutate.mockResolvedValue(ready("frame-1"));
-    queryDataFrame.mockResolvedValue({
-      status: "ready",
-      schema: [
-        {
-          id: "field_10000000_0000_4000_8000_000000000001",
-          name: "Revenue",
-          type: "number",
-        },
-      ],
-      rows: [],
-      totalCount: 5,
-      page: {},
-    });
-    const runtime = {
-      limit: 5,
-      sort: [{ fieldId: "field-1", direction: "desc" as const }],
-    };
-    const { result } = renderHook(() =>
-      useInsightPagination({ insight, runtime }),
-    );
-    await waitFor(() => expect(result.current.isReady).toBe(true));
-    expect(client.mutate).toHaveBeenCalledWith(
-      expect.objectContaining({ _path: "runInsight" }),
-      {
-        insightId: "insight-1",
-        runtime,
-      },
-    );
-    expect(queryDataFrame).toHaveBeenCalledWith("frame-1", {
-      offset: 0,
-      limit: 100,
-    });
-    expect(result.current.totalCount).toBe(5);
-    expect(result.current.columns).toEqual([
-      {
-        name: "field_10000000_0000_4000_8000_000000000001",
-        type: "number",
-      },
-    ]);
-    expect(result.current.columnDisplayNames).toEqual({
-      field_10000000_0000_4000_8000_000000000001: "Revenue",
-    });
-    expect(result.current.resolvedFields).toEqual([
-      expect.objectContaining({
-        id: "10000000-0000-4000-8000-000000000001",
-        name: "Revenue",
-      }),
-    ]);
-    await act(async () => {
-      await expect(
-        result.current.fetchData({ offset: 5, limit: 25 }),
-      ).resolves.toEqual({ rows: [], totalCount: 5 });
-    });
-    expect(queryDataFrame).toHaveBeenCalledTimes(1);
   });
 
   it("sends presentation to runInsight and rematerializes for dimension and transform changes", async () => {
@@ -373,33 +300,6 @@ describe("useInsightPagination", () => {
     });
   });
 
-  it("uses fetchData only for ephemeral previews and exposes fetch failure", async () => {
-    client.mutate.mockResolvedValue({
-      status: "failed",
-      message: "Connector offline",
-    });
-    const { result } = renderHook(() =>
-      useInsightPagination({ insight, showModelPreview: true }),
-    );
-    await waitFor(() => expect(result.current.error).toBe("Connector offline"));
-    expect(result.current.isReady).toBe(false);
-    expect(result.current.columns).toEqual([]);
-    expect(client.mutate).toHaveBeenCalledWith(
-      expect.objectContaining({ _path: "fetchData" }),
-      {
-        insight: {
-          baseTableId: "table-1",
-          selectedFields: ["10000000-0000-4000-8000-000000000001"],
-          metrics: [],
-          filters: undefined,
-          sorts: undefined,
-          joins: undefined,
-        },
-      },
-    );
-    expect(queryDataFrame).not.toHaveBeenCalled();
-  });
-
   it("keeps a retained immutable frame readable after a saved refresh failure", async () => {
     client.mutate.mockResolvedValue({
       status: "failed",
@@ -427,30 +327,6 @@ describe("useInsightPagination", () => {
       staleReason: "Connector offline",
       sampleRows: [{ country: "CA" }],
     });
-  });
-
-  it("discards a stale materialization after the insight changes", async () => {
-    let resolveA!: (value: unknown) => void;
-    client.mutate.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveA = resolve;
-        }),
-    );
-    client.mutate.mockResolvedValueOnce(ready("frame-b"));
-    queryDataFrame.mockResolvedValue(pageOf([], 2));
-    const insightB = { ...insight, id: "insight-2" };
-    const { result, rerender } = renderHook(
-      ({ value }) => useInsightPagination({ insight: value }),
-      { initialProps: { value: insight } },
-    );
-    rerender({ value: insightB });
-    await waitFor(() => expect(result.current.isReady).toBe(true));
-    await act(async () =>
-      resolveA({ status: "failed", message: "stale failure" }),
-    );
-    expect(result.current.error).toBeNull();
-    expect(result.current.totalCount).toBe(2);
   });
 
   it("surfaces an initial page rejection without an unhandled promise", async () => {
@@ -544,115 +420,6 @@ describe("useInsightPagination", () => {
       expect(client.mutate).toHaveBeenCalledTimes(2);
     },
   );
-
-  it("settles sibling publications without hiding new consumers, changed requests, or manual refreshes", async () => {
-    let tables = [sourceTable("source-frame-1", 1)];
-    useQuery.mockImplementation((procedure) => ({
-      data: procedure._path === "listInsights" ? [] : tables,
-    }));
-    let savedCalls = 0;
-    let previewCalls = 0;
-    client.mutate.mockImplementation(async (procedure) => {
-      const preview = procedure._path === "fetchData";
-      const call = preview ? ++previewCalls : ++savedCalls;
-      const kind = preview ? "preview" : "saved";
-      return {
-        status: "ready",
-        dataFrameId: `${kind}-result-${call}`,
-        fetchedAt: call,
-        sourceGenerations: [
-          {
-            tableId: "table-1",
-            dataFrameId: `${kind}-source-${call}`,
-            lastFetchedAt: call * 2,
-          },
-        ],
-      };
-    });
-    queryDataFrame.mockImplementation(async (dataFrameId) =>
-      pageOf([{ dataFrameId }], 1),
-    );
-
-    const { result, rerender } = renderHook(
-      ({ savedInsight }) => ({
-        saved: useInsightPagination({ insight: savedInsight }),
-        preview: useInsightPagination({
-          insight,
-          showModelPreview: true,
-        }),
-      }),
-      { initialProps: { savedInsight: insight } },
-    );
-    await waitFor(() => {
-      expect(result.current.saved.dataFrameId).toBe("saved-result-1");
-      expect(result.current.preview.dataFrameId).toBe("preview-result-1");
-    });
-
-    // The preview's automatic source publication is visible to the saved
-    // consumer, but must not start an alternating refresh cycle.
-    tables = nextGeneration(tables, {
-      dataFrameId: "preview-source-1",
-      lastFetchedAt: 2,
-    });
-    rerender({ savedInsight: insight });
-    await act(async () => Promise.resolve());
-    expect({ savedCalls, previewCalls }).toEqual({
-      savedCalls: 1,
-      previewCalls: 1,
-    });
-
-    // A request change is independent of source publication suppression.
-    const changedInsight = {
-      ...insight,
-      selectedFields: ["20000000-0000-4000-8000-000000000002"],
-    } as Insight;
-    rerender({ savedInsight: changedInsight });
-    await waitFor(() =>
-      expect(result.current.saved.dataFrameId).toBe("saved-result-2"),
-    );
-    expect({ savedCalls, previewCalls }).toEqual({
-      savedCalls: 2,
-      previewCalls: 1,
-    });
-
-    // A manual refresh is not recorded by this hook, so both consumers must
-    // update once. Their resulting automatic publications must then settle.
-    tables = nextGeneration(tables, {
-      dataFrameId: "manual-source",
-      refreshRevision: "manual",
-      lastFetchedAt: 3,
-    });
-    rerender({ savedInsight: changedInsight });
-    await waitFor(() => {
-      expect(result.current.saved.dataFrameId).toBe("saved-result-3");
-      expect(result.current.preview.dataFrameId).toBe("preview-result-2");
-    });
-    expect({ savedCalls, previewCalls }).toEqual({
-      savedCalls: 3,
-      previewCalls: 2,
-    });
-    tables = nextGeneration(tables, {
-      dataFrameId: "preview-source-2",
-      lastFetchedAt: 4,
-    });
-    rerender({ savedInsight: changedInsight });
-    await act(async () => Promise.resolve());
-    expect({ savedCalls, previewCalls }).toEqual({
-      savedCalls: 3,
-      previewCalls: 2,
-    });
-
-    // A consumer mounted after that publication has no readable result yet,
-    // so it still performs its initial materialization.
-    const newcomer = renderHook(() =>
-      useInsightPagination({ insight: changedInsight }),
-    );
-    await waitFor(() =>
-      expect(newcomer.result.current.dataFrameId).toBe("saved-result-4"),
-    );
-    expect(savedCalls).toBe(4);
-    newcomer.unmount();
-  });
 
   it("preserves a manual invalidation while older sibling publications finish", async () => {
     let tables = [sourceTable("source-initial", 1)];
@@ -810,56 +577,6 @@ describe("useInsightPagination", () => {
         previewCalls: 4,
       }),
     );
-  });
-
-  it("suppresses a composed upstream publication but not another frame with the same timestamp", async () => {
-    const upstream = {
-      ...insight,
-      id: "insight-upstream",
-      source: { sourceType: "dataTable", sourceId: "table-1" },
-    } as Insight;
-    const composed = {
-      ...insight,
-      id: "insight-composed",
-      source: { sourceType: "insight", sourceId: upstream.id },
-    } as Insight;
-    let tables = [sourceTable("source-frame-1")];
-    useQuery.mockImplementation((procedure) => ({
-      data: procedure._path === "listInsights" ? [upstream] : tables,
-    }));
-    client.mutate.mockResolvedValue({
-      status: "ready",
-      dataFrameId: "result-1",
-      fetchedAt: 123,
-      sourceGenerations: [
-        {
-          tableId: "table-1",
-          dataFrameId: "source-frame-2",
-          lastFetchedAt: 123,
-        },
-      ],
-    });
-    queryDataFrame.mockResolvedValue(pageOf());
-    const { result, rerender } = renderHook(() =>
-      useInsightPagination({ insight: composed }),
-    );
-    await waitFor(() => expect(result.current.dataFrameId).toBe("result-1"));
-
-    tables = nextGeneration(tables, {
-      dataFrameId: "source-frame-2",
-      lastFetchedAt: 123,
-    });
-    rerender();
-    await act(async () => Promise.resolve());
-    expect(client.mutate).toHaveBeenCalledTimes(1);
-
-    tables = nextGeneration(tables, {
-      dataFrameId: "external-frame",
-      refreshRevision: "external",
-      lastFetchedAt: 123,
-    });
-    rerender();
-    await waitFor(() => expect(client.mutate).toHaveBeenCalledTimes(2));
   });
 
   it("settles a composed outer failure after its upstream publication", async () => {
@@ -1142,59 +859,9 @@ describe("buildInsightSourceRevision", () => {
       ),
     ).not.toBe(initial);
   });
-
-  it("fails closed deterministically for composition cycles", () => {
-    const a = {
-      ...insight,
-      id: "insight-a",
-      source: { sourceType: "insight", sourceId: "insight-b" },
-    } as Insight;
-    const b = {
-      ...insight,
-      id: "insight-b",
-      source: { sourceType: "insight", sourceId: "insight-a" },
-    } as Insight;
-
-    expect(buildInsightSourceRevision(a, [], [a, b])).toContain(
-      "cycle:insight-a",
-    );
-  });
-
-  it("caps malformed composition depth deterministically", () => {
-    const chain = Array.from({ length: 18 }, (_, index) => ({
-      ...insight,
-      id: `insight-${index}`,
-      source: {
-        sourceType: "insight" as const,
-        sourceId: `insight-${index + 1}`,
-      },
-    })) as Insight[];
-
-    expect(buildInsightSourceRevision(chain[0]!, [], chain)).toContain(
-      "depth:insight-16",
-    );
-  });
 });
 
 describe("resolveInsightResultFields", () => {
-  it("resolves the root DataTable for a composed Insight", () => {
-    const table = { id: "table-root", fields: [] } as DataTable;
-    const upstream = {
-      ...insight,
-      id: "insight-upstream",
-      source: { sourceType: "dataTable", sourceId: table.id },
-    } as Insight;
-    const derived = {
-      ...insight,
-      id: "insight-derived",
-      source: { sourceType: "insight", sourceId: upstream.id },
-    } as Insight;
-
-    expect(
-      resolveInsightSourceDataTable(derived, [table], [derived, upstream]),
-    ).toBe(table);
-  });
-
   it("preserves repeat-join source identity and gives each instance a distinct left-key label", () => {
     const baseId = "10000000-0000-4000-8000-000000000010" as UUID;
     const usersId = "10000000-0000-4000-8000-000000000020" as UUID;

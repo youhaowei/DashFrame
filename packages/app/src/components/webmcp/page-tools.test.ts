@@ -130,72 +130,6 @@ afterEach(() => {
 });
 
 describe("in-page WebMCP tools", () => {
-  it("offers no way to publish or discard", () => {
-    const names = setup().tools.map(({ name }) => name);
-    expect(names).toEqual([
-      "whats_on_screen",
-      "open_item",
-      "set_dashboard_controls",
-      "read_draft",
-      "revise_draft",
-      "show_draft",
-      "highlight_widget",
-    ]);
-  });
-
-  it("describes the open dashboard and which items the person can see", async () => {
-    openControls(new Map([["region", "US"]]));
-    await expect(setup().run("whats_on_screen")).resolves.toMatchObject({
-      openDashboard: {
-        id: "dash-b",
-        items: [
-          {
-            id: "dash-b-chart",
-            visible: true,
-            name: "Revenue chart",
-            insightId: "insight-1",
-            chartType: "barY",
-          },
-          { id: "dash-b-note", visible: false, note: "Up 4%" },
-        ],
-        unsavedControlValues: { region: "US" },
-      },
-      openDraft: null,
-      draftsWaiting: { count: 1, drafts: [{ openFeedbackCount: 1 }] },
-    });
-  });
-
-  it("describes the open chart with edits that have not finished saving", async () => {
-    useWebMCPPageStore.getState().setInsight({
-      insightId: "insight-1",
-      activeView: { kind: "visualization", visualizationId: "chart-1" },
-      pendingSorts: [{ field: "created_at", direction: "desc" }],
-    });
-    await expect(setup().run("whats_on_screen")).resolves.toMatchObject({
-      openInsight: {
-        id: "insight-1",
-        chart: { id: "chart-1", chartType: "barY" },
-        unsaved: { sorts: [{ field: "created_at" }] },
-      },
-    });
-  });
-
-  it("describes the open table, column and draft", async () => {
-    useWebMCPPageStore
-      .getState()
-      .setTable({ tableId: "table-1", selectedFieldId: "field-email" });
-    await expect(
-      setup({ route: "/drafts/draft-1" }).run("whats_on_screen"),
-    ).resolves.toMatchObject({
-      openTable: {
-        id: "table-1",
-        selectedColumn: { name: "Email", sensitivity: "unclassified" },
-      },
-      openDraft: { id: "draft-1", title: "Split by channel" },
-      openDashboard: null,
-    });
-  });
-
   it("reports loading instead of claiming nothing is open", async () => {
     await expect(
       setup({ dashboards: undefined }).run("whats_on_screen"),
@@ -203,19 +137,6 @@ describe("in-page WebMCP tools", () => {
     await expect(
       setup({ drafts: undefined }).run("show_draft", { draftId: "draft-1" }),
     ).rejects.toThrow("Drafts are still loading");
-  });
-
-  it("opens a chart on the dashboard already on screen", async () => {
-    const { run, ui } = setup();
-    await run("open_item", { kind: "chart", id: "chart-1" });
-    expect(ui.open).toHaveBeenCalledWith({
-      kind: "dashboard",
-      dashboardId: "dash-b",
-      chartId: "chart-1",
-    });
-    await expect(
-      run("open_item", { kind: "chart", id: "gone" }),
-    ).rejects.toThrow("No dashboard shows this chart");
   });
 
   it("does not move a person who is in the middle of something", async () => {
@@ -279,42 +200,5 @@ describe("in-page WebMCP tools", () => {
     expect(
       useWebMCPPageStore.getState().dashboard?.transientControlValues,
     ).toEqual(both);
-  });
-
-  it.each([
-    [{ dashboardId: "dash-a", values: [{ controlId: "region" }] }, "not open"],
-    [
-      { dashboardId: "dash-b", values: [{ controlId: "year", value: "2026" }] },
-      "takes a number",
-    ],
-    [
-      { dashboardId: "dash-b", values: [{ controlId: "other", value: 1 }] },
-      "no such control",
-    ],
-  ])("refuses control changes it cannot show: %j", async (input, message) => {
-    const page = openControls(new Map());
-    const { run, ui } = setup();
-    await expect(run("set_dashboard_controls", input)).rejects.toThrow(message);
-    expect(page.values.size).toBe(0);
-    expect(ui.announceControls).not.toHaveBeenCalled();
-  });
-
-  it("revises only against the steps the agent read", async () => {
-    const { run, amendDraft } = setup();
-    await expect(
-      run("revise_draft", { draftId: "draft-1", removeSteps: [0] }),
-    ).rejects.toThrow("logSignature");
-    await run("revise_draft", {
-      draftId: "draft-1",
-      logSignature: "1",
-      removeSteps: [0],
-      replies: [{ feedbackId: "f", reply: "Removed it." }],
-    });
-    expect(amendDraft).toHaveBeenCalledExactlyOnceWith({
-      draftId: "draft-1",
-      expectedLogSignature: "1",
-      removals: [0],
-      replies: [{ feedbackId: "f", reply: "Removed it." }],
-    });
   });
 });

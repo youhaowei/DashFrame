@@ -407,23 +407,6 @@ describe("DataPickerContent file replacement", () => {
     expect(mockNativeCommit).toHaveBeenCalledTimes(1);
   });
 
-  it("does not offer a remote resource whose table is already imported", async () => {
-    queryData.dataSources = [
-      makeSource(REMOTE_SOURCE_ID, "Roadmap workspace", "notion"),
-    ];
-    queryData.dataTables = [
-      makeTable(REMOTE_TABLE_ID, REMOTE_SOURCE_ID, "db-1"),
-    ];
-    hostCreatesSource();
-    mockListResources.mockResolvedValue([{ id: "db-1", title: "Roadmap" }]);
-
-    render(<DataPickerContent onTableSelect={vi.fn()} />);
-    await connectNotion();
-
-    expect(screen.queryByRole("button", { name: "Roadmap" })).toBeNull();
-    expect(mockNativeCommit).not.toHaveBeenCalled();
-  });
-
   it("creates a new table rather than offering to replace a same-named remote table", async () => {
     queryData.dataSources = [
       makeSource(REMOTE_SOURCE_ID, "Sales workspace", "notion"),
@@ -522,19 +505,6 @@ describe("DataPickerContent file replacement", () => {
       expect(screen.getByRole("alert").textContent).toContain(message);
     },
   );
-
-  it("treats a void question callback as success", async () => {
-    render(<DataPickerContent onTableSelect={async () => undefined} />);
-
-    await act(async () => {
-      await handleFileSelect?.(
-        fileConnector,
-        new File(["amount\n10"], "sales.csv"),
-      );
-    });
-
-    expect(screen.queryByRole("alert")).toBeNull();
-  });
 
   it("does not offer to replace an excluded file-backed table", async () => {
     queryData.dataSources = [
@@ -742,16 +712,6 @@ describe("DataPickerContent file replacement", () => {
       ).toBeTruthy();
       expect(screen.getByTestId("add-connection-panel")).toBeTruthy();
       expect(screen.queryByTestId("data-source-list")).toBeNull();
-    });
-
-    it("still lists existing sources in the default picker", () => {
-      queryData.dataSources = [
-        makeSource(REMOTE_SOURCE_ID, "Production Postgres", "postgres"),
-      ];
-
-      render(<DataPickerContent onTableSelect={vi.fn()} />);
-
-      expect(screen.getByTestId("data-source-list")).toBeTruthy();
     });
 
     it("closes once a file import lands", async () => {

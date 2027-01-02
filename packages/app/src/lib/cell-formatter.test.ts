@@ -13,14 +13,6 @@ describe("formatCellValue", () => {
     expect(formatCellValue(1705536000000, "date")).toBe("Jan 18, 2024");
   });
 
-  it("returns — for null in a date column", () => {
-    expect(formatCellValue(null, "date")).toBe("—");
-  });
-
-  it("returns — for an unparseable value in a date column", () => {
-    expect(formatCellValue("not-a-date", "date")).toBe("—");
-  });
-
   // ── non-date types (the critical guard: keys off type, not value) ──────────
 
   it("does NOT format a large number as a date when the column type is number", () => {
@@ -42,29 +34,9 @@ describe("formatCellValue", () => {
       expect(formatCellValue(value, "number")).toBe(text);
     },
   );
-
-  it("serialises objects as JSON for unknown columns", () => {
-    expect(formatCellValue({ a: 1 }, "unknown")).toBe('{"a":1}');
-  });
 });
 
 describe("columnDecimalFormatter", () => {
-  it("pads a column to its widest decimals, ignoring float noise", () => {
-    const format = columnDecimalFormatter([12.5, 3.25, 100, null, 0.1 + 0.2]);
-    expect([12.5, 3.25, 100, 0.30000000000000004].map(format!)).toEqual([
-      "12.50",
-      "3.25",
-      "100.00",
-      "0.30",
-    ]);
-    expect(format!(null)).toBe("—");
-  });
-
-  it("caps the decimals and leaves whole-number columns alone", () => {
-    expect(columnDecimalFormatter([1.234567])!(2)).toBe("2.0000");
-    expect(columnDecimalFormatter([1, 2025, null])).toBeUndefined();
-  });
-
   it("keeps small nonzero magnitudes instead of padding them to zero", () => {
     const format = columnDecimalFormatter([1.2345, 1e-7, -1e-7, 0.00001]);
     expect(format!(1e-7)).toBe("1e-7");

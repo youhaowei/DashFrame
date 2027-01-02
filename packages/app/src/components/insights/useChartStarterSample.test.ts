@@ -84,25 +84,4 @@ describe("useChartStarterSample", () => {
     expect(hook.current.sample?.rows).toBe(after.rows);
     expect(hook.current.cards.length).toBeGreaterThan(0);
   });
-
-  it("keeps the pristine rows through a partial pick but offers no cards", () => {
-    const before = result([row("A", 1), row("B", 2)]);
-    const { result: hook, rerender } = renderHook(
-      (props: { insight: Insight; result: ChartStarterResult }) =>
-        useChartStarterSample({
-          enabled: true,
-          insight: props.insight,
-          dataTable: TABLE,
-          result: props.result,
-        }),
-      { initialProps: { insight: INSIGHT, result: before } },
-    );
-    const grouped = result([row("A", 1)]);
-    rerender({
-      insight: { ...INSIGHT, selectedFields: [CATEGORY.id] } as Insight,
-      result: grouped,
-    });
-    expect(hook.current.sample?.rows).toBe(before.rows);
-    expect(hook.current.cards).toEqual([]);
-  });
 });

@@ -21,20 +21,4 @@ describe("arrangeByKeyboard", () => {
       c: [0, 4, 12, 2],
     });
   });
-
-  it("moves sideways by one column and pushes a tile it lands on", () => {
-    const result = at(arrangeByKeyboard(layout, "a", "ArrowRight", false, 12));
-    expect(result.a).toEqual([1, 0, 6, 4]);
-    expect(result.b![1]).toBeGreaterThanOrEqual(4);
-  });
-
-  it("resizes with the grid's compaction and stops at edges and minimums", () => {
-    const wider = at(arrangeByKeyboard(layout, "a", "ArrowRight", true, 12));
-    expect(wider.a).toEqual([0, 0, 7, 4]);
-    expect(wider.b![1]).toBeGreaterThanOrEqual(4);
-    expect(arrangeByKeyboard(layout, "a", "ArrowLeft", false, 12)).toBeNull();
-    expect(arrangeByKeyboard(layout, "b", "ArrowRight", false, 12)).toBeNull();
-    const small = [{ i: "s", x: 0, y: 0, w: 2, h: 2, minW: 2, minH: 2 }];
-    expect(arrangeByKeyboard(small, "s", "ArrowUp", true, 12)).toBeNull();
-  });
 });

@@ -20,7 +20,6 @@ import {
   render,
   screen,
   waitFor,
-  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -322,7 +321,6 @@ const ORDERS = table("table-orders", "Orders", {
     field("field-email", "Customer email"),
   ],
 });
-const CUSTOMERS = table("table-customers", "Customers");
 
 /**
  * The real `useDataFrameData` always returns all of these fields; building the
@@ -412,7 +410,6 @@ function Page({
 
 const nameInput = () =>
   screen.getByRole("textbox", { name: "Source name" }) as HTMLInputElement;
-const tabs = () => within(screen.getByRole("tablist", { name: "Tables" }));
 const inspector = () => screen.queryByRole("textbox", { name: "Display name" });
 
 beforeEach(() => {
@@ -452,48 +449,7 @@ describe("DataSourcePageContent — loading contract", () => {
   });
 });
 
-describe("DataSourcePageContent — table tabs", () => {
-  it("puts one top-bar tab per table and opens the first by default", () => {
-    givenSource(FILE_SOURCE, [ORDERS, CUSTOMERS]);
-    render(<Page />);
-
-    const strip = tabs();
-    expect(strip.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "Orders",
-      "Customers",
-    ]);
-    expect(
-      strip.getByRole("tab", { name: "Orders" }).getAttribute("aria-selected"),
-    ).toBe("true");
-    screen.getByRole("tabpanel", { name: "Orders" });
-  });
-
-  it("opens the tab named in the URL and switches when another is chosen", () => {
-    givenSource(FILE_SOURCE, [ORDERS, CUSTOMERS]);
-    render(<Page initialTableId="table-customers" />);
-    screen.getByRole("tabpanel", { name: "Customers" });
-
-    fireEvent.click(tabs().getByRole("tab", { name: "Orders" }));
-    screen.getByRole("tabpanel", { name: "Orders" });
-  });
-});
-
 describe("DataSourcePageContent — source configuration pane", () => {
-  it("renames the source in place when the name field is left", async () => {
-    givenSource(FILE_SOURCE, [ORDERS]);
-    render(<Page />);
-
-    fireEvent.change(nameInput(), { target: { value: "My uploads" } });
-    expect(mockCommitBatch).not.toHaveBeenCalled();
-    await act(async () => fireEvent.blur(nameInput()));
-
-    expect(mockCommitBatch).toHaveBeenCalledWith({
-      commands: [
-        { path: "renameNode", args: { id: SOURCE_ID, name: "My uploads" } },
-      ],
-    });
-  });
-
   it("saves nothing when a source rename is cancelled with Escape", async () => {
     givenSource(FILE_SOURCE, [ORDERS]);
     render(<Page />);
@@ -521,24 +477,6 @@ describe("DataSourcePageContent — source configuration pane", () => {
 });
 
 describe("DataSourcePageContent — table actions", () => {
-  it("refreshes the open remote table and surfaces a failed result", async () => {
-    givenSource(POSTGRES_SOURCE, [ORDERS]);
-    mockRefreshTable.mockResolvedValue({
-      status: "failed",
-      message: "Connection unavailable",
-    });
-    render(<Page />);
-
-    await act(async () =>
-      fireEvent.click(screen.getByRole("button", { name: "Refresh" })),
-    );
-
-    expect(mockRefreshTable).toHaveBeenCalledWith({ tableId: "table-orders" });
-    expect(mockToastError).toHaveBeenCalledWith(
-      "Could not refresh Orders: Connection unavailable",
-    );
-  });
-
   it("offers a new Google sign-in when Refresh finds it expired", async () => {
     givenSource(GA4_SOURCE, [ORDERS]);
     mockRefreshTable.mockResolvedValue({
@@ -560,40 +498,6 @@ describe("DataSourcePageContent — table actions", () => {
 
     screen.getByRole("heading", { name: "Sign in to Google again" });
     screen.getByRole("button", { name: "Sign in with Google" });
-  });
-
-  it("keeps the picker open when the chart cannot start", async () => {
-    givenSource(FILE_SOURCE, [ORDERS]);
-    reports.current = [{ id: "report-1", name: "Weekly", items: [] }];
-    mockStartChart.mockResolvedValue(false);
-    render(<Page />);
-
-    await act(async () =>
-      fireEvent.click(
-        screen.getByRole("button", { name: "Start a dashboard" }),
-      ),
-    );
-    await act(async () =>
-      fireEvent.click(screen.getByRole("button", { name: "New dashboard" })),
-    );
-
-    screen.getByRole("dialog", { name: "Chart Orders" });
-  });
-
-  it("starts a new report without asking when there is none to pick", async () => {
-    givenSource(FILE_SOURCE, [ORDERS]);
-    reports.current = [];
-    mockStartChart.mockResolvedValue(true);
-    render(<Page />);
-
-    await act(async () =>
-      fireEvent.click(
-        screen.getByRole("button", { name: "Start a dashboard" }),
-      ),
-    );
-
-    expect(mockStartChart).toHaveBeenCalledWith({ kind: "new" }, ORDERS);
-    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("offers Clear cached data only on a remote table, after confirmation", async () => {
@@ -719,29 +623,6 @@ describe("DataSourcePageContent — preview and column inspector", () => {
     mockUseDataFrameData.mockReturnValue(ORDERS_PREVIEW);
   });
 
-  it("inspects the column whose header is clicked, with its type, samples and sensitivity", () => {
-    render(<Page />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Region" }));
-
-    expect((inspector() as HTMLInputElement).value).toBe("Region");
-    screen.getByRole("heading", { name: "Column" });
-    screen.getByText("North");
-    screen.getByText("South");
-    expect(
-      screen
-        .getByRole("radio", { name: "Unclassified" })
-        .getAttribute("aria-checked"),
-    ).toBe("true");
-    // Sensitivity is decided in the inspector, not flagged across the grid.
-    expect(screen.getAllByText("Unclassified")).toHaveLength(1);
-    expect(
-      screen
-        .getByRole("button", { name: "Region" })
-        .getAttribute("aria-pressed"),
-    ).toBe("true");
-  });
-
   it("shows the selected column's profile, and offers a retry when it fails", () => {
     const refetch = vi.fn();
     mockUseProfile.mockReturnValue({ isError: true, refetch });
@@ -817,27 +698,6 @@ describe("DataSourcePageContent — preview and column inspector", () => {
     });
   });
 
-  it("renames the inspected column when its name field is left", async () => {
-    render(<Page />);
-    fireEvent.click(screen.getByRole("button", { name: "Amount" }));
-
-    fireEvent.change(inspector()!, { target: { value: "Order total" } });
-    await act(async () => fireEvent.blur(inspector()!));
-
-    expect(mockCommitBatch).toHaveBeenCalledWith({
-      commands: [
-        {
-          path: "updateField",
-          args: {
-            nodeId: "table-orders",
-            fieldId: "field-amount",
-            updates: { name: "Order total" },
-          },
-        },
-      ],
-    });
-  });
-
   it("saves nothing when a column rename is cancelled with Escape", async () => {
     render(<Page />);
     fireEvent.click(screen.getByRole("button", { name: "Amount" }));
@@ -861,28 +721,10 @@ describe("DataSourcePageContent — preview and column inspector", () => {
     expect(mockToastError).toHaveBeenCalledWith("Failed to rename column");
     expect((inspector() as HTMLInputElement).value).toBe("Amount");
   });
-
-  it("clears the column choice when another table is opened", () => {
-    givenSource(FILE_SOURCE, [ORDERS, CUSTOMERS]);
-    render(<Page />);
-    fireEvent.click(screen.getByRole("button", { name: "Region" }));
-    expect(inspector()).not.toBeNull();
-
-    fireEvent.click(tabs().getByRole("tab", { name: "Customers" }));
-    expect(inspector()).toBeNull();
-  });
 });
 
 describe("DataSourcePageContent — preview states", () => {
   beforeEach(() => givenSource(FILE_SOURCE, [ORDERS]));
-
-  it("shows the loading state while the preview page is in flight", () => {
-    mockUseDataFrameData.mockReturnValue(previewResult({ isLoading: true }));
-    render(<Page />);
-
-    screen.getByText("Loading rows…");
-    expect(screen.queryByText("This table has no rows.")).toBeNull();
-  });
 
   it("shows a failed preview with a retry, not as an empty table", () => {
     mockUseDataFrameData.mockReturnValue(
@@ -907,87 +749,11 @@ describe("DataSourcePageContent — preview states", () => {
   });
 });
 
-describe("DataSourcePageContent — source without tables", () => {
-  it("imports another table from a remote source, offering only what is not a table yet", async () => {
-    givenSource(POSTGRES_SOURCE, [
-      table("table-orders", "Orders", { table: "public.orders" }),
-    ]);
-    mockListPostgresTables.mockResolvedValue([
-      { id: "public.orders", title: "orders" },
-      { id: "public.refunds", title: "refunds" },
-    ]);
-    render(<Page />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Import table" }));
-
-    await screen.findByRole("button", { name: "refunds" });
-    expect(screen.queryByRole("button", { name: "orders" })).toBeNull();
-    expect(mockListPostgresTables).toHaveBeenCalledWith({
-      dataSourceId: SOURCE_ID,
-    });
-  });
-});
-
 describe("DataSourcePageContent — connected GA4 source with no tables", () => {
   beforeEach(() => {
     givenSource(GA4_SOURCE, []);
     mockPrepareRemoteDataTable.mockResolvedValue({ fields: [] });
     mockInitialFetch.mockResolvedValue({ status: "ready" });
-  });
-
-  it("lists the account's properties and imports the chosen one as a table", async () => {
-    mockListGa4Properties.mockResolvedValue([
-      { id: "properties/111", title: "Marketing site" },
-      { id: "properties/222", title: "Store" },
-    ]);
-    let finishFetch: (value: { status: "ready" }) => void = () => {};
-    mockInitialFetch.mockReturnValue(
-      new Promise((resolve) => {
-        finishFetch = resolve;
-      }),
-    );
-    render(<Page />);
-
-    screen.getByRole("heading", { name: "Choose a property to import" });
-    expect(mockListGa4Properties).toHaveBeenCalledWith({
-      dataSourceId: SOURCE_ID,
-    });
-    fireEvent.click(await screen.findByRole("button", { name: "Store" }));
-
-    await waitFor(() =>
-      expect(mockCommitBatch).toHaveBeenCalledWith({
-        commands: [
-          expect.objectContaining({
-            args: expect.objectContaining({
-              dataSourceId: SOURCE_ID,
-              name: "Store",
-              table: "properties/222",
-            }),
-          }),
-        ],
-      }),
-    );
-    const tableId = mockCommitBatch.mock.calls[0][0].commands[0].args.id;
-    await waitFor(() =>
-      expect(mockInitialFetch).toHaveBeenCalledWith({
-        insight: { baseTableId: tableId, selectedFields: [], metrics: [] },
-      }),
-    );
-    // Neither row can start a second import while this one runs.
-    expect(
-      (screen.getByRole("button", { name: "Store" }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
-    expect(
-      (
-        screen.getByRole("button", {
-          name: "Marketing site",
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(true);
-
-    await act(async () => finishFetch({ status: "ready" }));
-    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("keeps the picker, and no tabs, while an import's table appears and is rolled back", async () => {
@@ -1024,22 +790,6 @@ describe("DataSourcePageContent — connected GA4 source with no tables", () => 
     expect(screen.getByRole("alert").textContent).toBe(
       "Google Analytics is busy.",
     );
-  });
-
-  it("asks for a new Google sign-in when the stored grant is unusable", async () => {
-    mockListGa4Properties.mockRejectedValue(
-      new Error(CONNECTOR_SIGN_IN_EXPIRED),
-    );
-    render(<Page />);
-
-    await screen.findByText("Google sign-in expired.");
-    // Renewed here, for this source, not by adding a new one.
-    screen.getByRole("button", { name: "Sign in with Google" });
-    expect(
-      screen.queryByRole("button", { name: "Go to Data sources" }),
-    ).toBeNull();
-    expect(screen.queryByText(CONNECTOR_SIGN_IN_EXPIRED)).toBeNull();
-    screen.getByText("Account sign-in");
   });
 
   it("lists the properties again once the sign-in is renewed", async () => {

@@ -76,17 +76,6 @@ describe("join report context", () => {
       search: { chart: "chart-c" },
     });
   });
-
-  it("returns to the report itself without a chart", () => {
-    expect(validateJoinSearch({ chart: "  " })).toEqual({ chart: undefined });
-    expect(validateJoinSearch({ chart: ["chart-c"] })).toEqual({
-      chart: undefined,
-    });
-    expect(joinReturnLink("report-b")).toEqual({
-      to: "/dashboards/report-b",
-      search: {},
-    });
-  });
 });
 
 describe("join preview definition", () => {

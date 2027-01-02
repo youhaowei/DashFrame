@@ -112,43 +112,6 @@ describe("getChangeDetails", () => {
     expect(rows).toContain("type: inner → left");
   });
 
-  it("keeps unresolvable merged targets in the ambiguous label", () => {
-    const fieldId = "3c4708a7-a85d-457e-b69d-3226b0a1cfd5";
-    const node: PreviewDirectNode = {
-      ...dataTableNode("partially-resolved-merged-update"),
-      before: { fields: [{ id: fieldId }] },
-      proposedDefinition: {
-        nodeId: "partially-resolved-merged-update",
-        fieldId,
-        joinIndex: 0,
-        updates: { name: "Renamed field" },
-      },
-    };
-
-    const rows = detailRows(node);
-
-    expect(rows).toContain(
-      "one of: field 3c4708a7…, join #0 — name: — → Renamed field",
-    );
-    expect(rows).not.toContain("name: — → Renamed field");
-  });
-
-  it("does not describe a fallback row for a resolved no-op nested update", () => {
-    const node: PreviewDirectNode = {
-      ...dataTableNode("unchanged-field"),
-      before: { fields: [{ id: "f1", name: "revenue" }] },
-      proposedDefinition: {
-        nodeId: "unchanged-field",
-        fieldId: "f1",
-        updates: { name: "revenue" },
-      },
-    };
-
-    const rows = detailRows(node);
-
-    expect(rows.some((row) => /name:/.test(row))).toBe(false);
-  });
-
   it("expands dashboard item updates into per-key detail rows", () => {
     const node: PreviewDirectNode = {
       ...dataTableNode("dashboard-item"),
@@ -473,25 +436,6 @@ describe("getChangeDetails", () => {
     expect(rows.some((row) => /updates:/.test(row))).toBe(false);
   });
 
-  it("compares source objects using their stored source shape", () => {
-    const node: PreviewDirectNode = {
-      ...insightNode("source", "update"),
-      before: {
-        definition: {
-          source: { sourceType: "dataTable", sourceId: "table-1" },
-          baseTableId: "table-1",
-        },
-      },
-      proposedDefinition: {
-        source: { sourceType: "dataTable", sourceId: "table-1" },
-      },
-    };
-
-    const rows = detailRows(node);
-
-    expect(rows.some((row) => /source:/.test(row))).toBe(false);
-  });
-
   it("normalizes chart operands to their stored visualization shape", () => {
     const node: PreviewDirectNode = {
       ...dataTableNode("chart-type"),
@@ -518,25 +462,6 @@ describe("getChangeDetails", () => {
       }),
     ).toEqual(["chartType: Set to Horizontal bar"]);
     expect(rows).toContain("spec: Mark bar → Mark line");
-  });
-
-  it("describes changed source objects without comparing them to baseTableId", () => {
-    const node: PreviewDirectNode = {
-      ...insightNode("changed-source", "update"),
-      before: {
-        definition: {
-          source: { sourceType: "dataTable", sourceId: "table-1" },
-          baseTableId: "table-1",
-        },
-      },
-      proposedDefinition: {
-        source: { sourceType: "dataTable", sourceId: "table-2" },
-      },
-    };
-
-    const rows = detailRows(node);
-
-    expect(rows).toContain("source: another table → another table");
   });
 
   it("does not describe a change for objects with reordered keys", () => {

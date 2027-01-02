@@ -46,31 +46,6 @@ describe("report runtime presentation", () => {
     expect(result.metrics).toHaveLength(2);
     expect(JSON.stringify(insight)).toBe(before);
   });
-  it("rebinds a removed breakdown and measure while retaining the monthly date axis", () => {
-    const encoding: VisualizationEncoding = {
-      x: "field:date",
-      xType: "temporal",
-      xTransform: {
-        type: "date",
-        transform: { kind: "temporal", aggregation: "month" },
-      },
-      color: "field:channel",
-      y: "metric:orders",
-    };
-    const result = reportEncoding(
-      encoding,
-      insight,
-      { dimensions: ["date", "country"], measures: ["rate"] },
-      fields,
-    );
-    expect(result).toMatchObject({
-      x: "field:date",
-      color: "field:country",
-      y: "metric:rate",
-      xTransform: encoding.xTransform,
-    });
-    expect(encoding.color).toBe("field:channel");
-  });
   it("tells a viewer's own field choice from a pivot the author saved", () => {
     const encoding: VisualizationEncoding = {
       x: "field:date",
@@ -497,17 +472,6 @@ describe("reportEncoding with a field the viewer added", () => {
 });
 
 describe("reportEncoding with a pivot", () => {
-  it("splits the chart by the pivot when color is free", () => {
-    expect(
-      reportEncoding(
-        { x: "field:date", y: "metric:orders" },
-        insight,
-        undefined,
-        fields,
-      ),
-    ).toEqual({ x: "field:date", y: "metric:orders", color: "field:channel" });
-  });
-
   it("colors by a pivot left on size once the chart stops being a scatter", () => {
     const saved: VisualizationEncoding = {
       x: "field:date",

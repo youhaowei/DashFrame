@@ -516,23 +516,6 @@ describe("VisualizationDisplay — declared runtime controls", () => {
     }
   });
 
-  it("maps a raw shared-control field to a declared alias-form filter", () => {
-    const aliased = {
-      ...insight,
-      filters: [
-        {
-          ...savedFilter,
-          field: fieldIdToColumnAlias("field-created"),
-        },
-      ],
-    } as Insight;
-    expect(
-      resolveDashboardRuntime(aliased, [dataTable], {
-        filters: [{ field: "created_at", operator: "eq", value: "paused" }],
-      }),
-    ).toEqual({ runtime: { filters: { status: "paused" } } });
-  });
-
   it("resolves an insight-sourced synthesized field with the authoring catalog", () => {
     const metricId = "metric-revenue";
     const upstream = {

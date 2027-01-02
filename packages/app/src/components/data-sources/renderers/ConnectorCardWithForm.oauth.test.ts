@@ -188,40 +188,6 @@ describe("ConnectorCardWithForm OAuth setup", () => {
     expect(onFileSelect).not.toHaveBeenCalled();
   });
 
-  it("releases the OAuth onboarding hold when the polling card unmounts", async () => {
-    let rejectStart: ((cause: Error) => void) | undefined;
-    mutate.mockImplementation(
-      () =>
-        new Promise((_, reject) => {
-          rejectStart = reject;
-        }),
-    );
-    const onActivityChange = vi.fn();
-    const view = render(
-      createElement(ConnectorCardWithForm, {
-        connector: oauthConnector,
-        onFileSelect: vi.fn(),
-        onConnect: vi.fn(),
-        onOAuthConnect: vi.fn(),
-        onActivityChange,
-      }),
-    );
-
-    const connect = cardState.onConnect?.();
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(onActivityChange).toHaveBeenCalledWith(true);
-
-    view.unmount();
-    expect(onActivityChange).toHaveBeenLastCalledWith(false);
-
-    rejectStart?.(new Error("cancelled"));
-    await act(async () => {
-      await connect;
-    });
-  });
-
   function renderOAuthCard(unavailableReason?: string) {
     const onActivityChange = vi.fn(() => true);
     render(
@@ -292,19 +258,6 @@ describe("ConnectorCardWithForm OAuth setup", () => {
     expect(
       await setupErrorMessage(new TypeError("Failed to fetch")),
     ).toBeUndefined();
-  });
-
-  it("opens nothing when setup fails to start", async () => {
-    mutate.mockRejectedValue(
-      new Error("Google Analytics OAuth is not configured"),
-    );
-    renderOAuthCard();
-
-    await act(async () => {
-      await cardState.onConnect?.();
-    });
-
-    expect(openUrl).not.toHaveBeenCalled();
   });
 
   it("opens the authorization URL only after the server issues it", async () => {

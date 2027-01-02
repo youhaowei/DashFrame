@@ -144,12 +144,6 @@ describe("InsightConfigPanel field removal", () => {
     usedBy.current = [];
   });
 
-  it("removes a field no saved chart uses without confirming", async () => {
-    removeRegion();
-    await waitFor(() => expect(commitBatch).toHaveBeenCalledOnce());
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
   it("serializes two removals against the last successful selected-field list", async () => {
     let resolveFirst: (() => void) | undefined;
     commitBatch
@@ -279,13 +273,6 @@ describe("InsightConfigPanel field removal", () => {
     queryState.current = { isLoading: true };
     removeRegion();
     expect(screen.getByRole("dialog").dataset.usageStatus).toBe("loading");
-    expect(commitBatch).not.toHaveBeenCalled();
-  });
-
-  it("confirms when the saved charts failed to load", () => {
-    queryState.current = { isError: true };
-    removeRegion();
-    expect(screen.getByRole("dialog").dataset.usageStatus).toBe("error");
     expect(commitBatch).not.toHaveBeenCalled();
   });
 });

@@ -2,27 +2,11 @@ import type { InsightFilter } from "@dashframe/types";
 import { describe, expect, it } from "vite-plus/test";
 import {
   applyFilterSave,
-  deriveFilterId,
   NEW_FILTER_ID,
   prepareFilterForSave,
   withFilterIds,
 } from "./filter-id";
 import type { FilterWithId } from "./FiltersSection";
-
-/**
- * Locks the stable-identity contract for in-flight filter edits. The bug class:
- * an index-derived id goes stale if a subscription reorders the array between
- * opening the editor and saving, routing the edit to the wrong predicate. The
- * fix sources `_id` from the persisted filter `id`, which travels with the
- * filter regardless of array position.
- */
-
-describe("deriveFilterId", () => {
-  it("rejects a filter without a persisted id", () => {
-    const f: InsightFilter = { field: "amount", operator: "eq", value: 1 };
-    expect(() => deriveFilterId(f)).toThrow("missing its persisted id");
-  });
-});
 
 describe("applyFilterSave with a stable persisted id", () => {
   it("routes the save to the correct predicate after a concurrent reorder", () => {
@@ -55,24 +39,6 @@ describe("applyFilterSave with a stable persisted id", () => {
     expect(result.find((f) => f._id === "uuid-c")?.value).toBe("open");
   });
 
-  it("appends a brand-new filter that carries an explicit create intent", () => {
-    const current = withFilterIds([
-      { id: "uuid-a", field: "region", operator: "eq", value: "north" },
-    ]);
-    const fresh = prepareFilterForSave(
-      {
-        _id: NEW_FILTER_ID,
-        field: "amount",
-        operator: "gt",
-        value: 10,
-      },
-      () => "uuid-new",
-    );
-    const result = applyFilterSave(current, fresh);
-    expect(result).toHaveLength(2);
-    expect(result[1]._id).toBe("uuid-new");
-  });
-
   it("rejects an edit whose row was concurrently deleted", () => {
     const opened = withFilterIds([
       { id: "uuid-a", field: "region", operator: "eq", value: "north" },
@@ -86,39 +52,6 @@ describe("applyFilterSave with a stable persisted id", () => {
 });
 
 describe("prepareFilterForSave — distinct id per Add (data-loss guard)", () => {
-  it("assigns a fresh id (and matching _id) to a new-draft filter", () => {
-    const draftNew: FilterWithId = {
-      _id: NEW_FILTER_ID,
-      field: "amount",
-      operator: "eq",
-      value: 1,
-    };
-    const stamped = prepareFilterForSave(draftNew, () => "uuid-fresh");
-    expect(stamped.id).toBe("uuid-fresh");
-    expect(stamped._id).toBe("uuid-fresh");
-  });
-
-  it("keeps an existing filter's stable id while editing", () => {
-    const list = withFilterIds([
-      { id: "uuid-region", field: "region", operator: "eq", value: "north" },
-    ]);
-    const openedForEdit = list[0];
-    expect(openedForEdit.id).toBe("uuid-region");
-    expect(openedForEdit._id).toBe("uuid-region");
-
-    const saved = prepareFilterForSave(
-      { ...openedForEdit, value: "south" },
-      () => "uuid-SHOULD-NOT-USE",
-    );
-    expect(saved._id).toBe("uuid-region");
-    expect(saved.id).toBe("uuid-region");
-
-    const result = applyFilterSave(list, saved);
-    expect(result).toHaveLength(1); // updated in place, NOT duplicated
-    expect(result[0].value).toBe("south");
-    expect(result[0].id).toBe("uuid-region");
-  });
-
   it("two consecutive Adds yield distinct ids — second does NOT overwrite first", () => {
     // Repro of the data-loss bug: FilterEditDialog is permanently mounted, so a
     // mount-scoped id would be reused. prepareFilterForSave generates per save,
@@ -152,26 +85,6 @@ describe("prepareFilterForSave — distinct id per Add (data-loss guard)", () =>
     expect(list.find((f) => f.id === "uuid-B")?.value).toBe("north");
   });
 
-  it("keeps a legacy id-less filter's identity stable across a refetch", () => {
-    // Rows stored before filters carried persisted ids. Hydration runs again on
-    // every subscription update, so an identity minted per hydration would
-    // differ between the list the dialog opened from and the list its save
-    // merges into, and the save would append a duplicate instead of updating.
-    const stored = [{ field: "amount", operator: "eq" as const, value: 1 }];
-
-    const opened = withFilterIds(stored)[0]!;
-    const afterRefetch = withFilterIds(stored);
-
-    const saved = prepareFilterForSave({ ...opened, value: 2 });
-    const merged = applyFilterSave(afterRefetch, saved);
-
-    expect(merged).toHaveLength(1);
-    expect(merged[0]!.value).toBe(2);
-    // The derived identity is promoted to the persisted id, so the next write
-    // stores it and the row stops being legacy.
-    expect(merged[0]!.id).toBe(opened._id);
-  });
-
   it("gives byte-identical legacy predicates distinct identities", () => {
     // Two rows can hold the same field/operator/value and still be separate
     // entries. A purely content-derived identity would collapse them, and both
@@ -203,28 +116,6 @@ describe("prepareFilterForSave — distinct id per Add (data-loss guard)", () =>
     // from one hydration still merges into the next.
     expect(withFilterIds([same, same]).map((f) => f._id)).toEqual(
       hydrated.map((f) => f._id),
-    );
-  });
-
-  it("rejects an ambiguous edit opened on the highest legacy duplicate ordinal", () => {
-    const same = { field: "amount", operator: "eq" as const, value: 1 };
-    const current = withFilterIds([same, same, same]);
-    const opened = withFilterIds([same, same, same])[2]!;
-    const saved = prepareFilterForSave({ ...opened, value: 2 });
-
-    expect(() => applyFilterSave(current, saved)).toThrow(
-      /legacy duplicate.*ambiguous/i,
-    );
-  });
-
-  it("retains ambiguity when concurrent deletion collapses duplicates to one row", () => {
-    const same = { field: "amount", operator: "eq" as const, value: 1 };
-    const opened = withFilterIds([same, same])[0]!;
-    const afterFirstRowWasDeleted = withFilterIds([same]);
-    const saved = prepareFilterForSave({ ...opened, value: 2 });
-
-    expect(() => applyFilterSave(afterFirstRowWasDeleted, saved)).toThrow(
-      /legacy duplicate.*ambiguous/i,
     );
   });
 

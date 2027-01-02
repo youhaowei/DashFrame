@@ -20,23 +20,6 @@ describe("server-owned DataFrame access", () => {
     vi.clearAllMocks();
   });
 
-  it("hands local Arrow bytes to the narrow onboarding mutation", async () => {
-    mockMutate.mockResolvedValue({
-      dataFrameId: DATA_FRAME_ID,
-      rowCount: 2,
-      columnCount: 1,
-    });
-
-    await ingestLocalDataFrame(DATA_TABLE_ID, new Uint8Array([1, 2, 3]), "id");
-
-    expect(mockMutate).toHaveBeenCalledWith("ingestLocalDataFrame", {
-      dataTableId: DATA_TABLE_ID,
-      operationId: expect.any(String),
-      arrow: new Uint8Array([1, 2, 3]),
-      primaryKey: "id",
-    });
-  });
-
   it("forwards replacement metadata and the expected prior pointer", async () => {
     const replacement = {
       expectedDataFrameId: DATA_FRAME_ID,

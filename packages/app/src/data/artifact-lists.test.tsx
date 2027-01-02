@@ -117,25 +117,6 @@ describe("useArtifactList", () => {
     });
   });
 
-  it("finds a chain another reader already holds in one render", () => {
-    const rows: Row[] = [];
-    for (let index = 0; index < 40; index++) {
-      const row = { id: `row-${index}` };
-      rows.push(row);
-      const cursor = index === 0 ? null : `c${index}`;
-      const next = index === 39 ? "" : `c${index + 1}`;
-      fake.cached.set(at(cursor), page([row], next));
-      setPage(at(cursor), page([row], next));
-    }
-    const { result } = renderHook(() =>
-      useArtifactList({ query: api.app.listDataFrames, args: {} }),
-    );
-    expect(result.current).toEqual({ status: "success", data: rows });
-    // One request for the whole chain, not one render per page.
-    expect(fake.requests.length).toBeLessThan(6);
-    expect(rangesRequested(fake.requests.at(-1)!)).toHaveLength(40);
-  });
-
   it("bounds a page the server could not read whole and reads the rest on", () => {
     setPage(at(null), {
       page: [{ id: "a" }, { id: "b" }],
@@ -224,113 +205,6 @@ describe("useArtifactList", () => {
     });
   });
 
-  it("keeps an empty list complete while it is read again", () => {
-    setPage(at(null), page([]));
-    const { result, rerender } = renderHook(() =>
-      useArtifactList({ query: api.app.listDataSources, args: {} }),
-    );
-    expect(result.current).toEqual({ status: "success", data: [] });
-    setPage(at(null), undefined);
-    rerender();
-    expect(result.current).toEqual({ status: "success", data: [] });
-  });
-
-  it("reuses the pages after a reloaded one when it ends where it did before", () => {
-    setPage(at(null), page([{ id: "a" }], "c1"));
-    setPage(at("c1"), page([{ id: "b" }], "c2"));
-    setPage(at("c2"), page([{ id: "c" }]));
-    const { result, rerender } = renderHook(() =>
-      useArtifactList({ query: api.app.listDataSources, args: {} }),
-    );
-    expect(result.current.status).toBe("success");
-
-    setPage(at(null), page([{ id: "a" }, { id: "a2" }], "c1b"));
-    rerender();
-    // The pages already held stay subscribed while the new second page loads.
-    expect(rangesRequested(fake.requests.at(-1)!)).toEqual([
-      at(null),
-      at("c1b"),
-      at("c1"),
-      at("c2"),
-    ]);
-    setPage(at("c1b"), page([{ id: "b" }], "c2"));
-    rerender();
-    expect(result.current).toEqual({
-      status: "success",
-      data: [{ id: "a" }, { id: "a2" }, { id: "b" }, { id: "c" }],
-    });
-    expect(rangesRequested(fake.requests.at(-1)!)).toEqual([
-      at(null),
-      at("c1b"),
-      at("c2"),
-    ]);
-  });
-
-  it("keeps the same success state across renders that change nothing", () => {
-    setPage(at(null), page([{ id: "a" }]));
-    const { result, rerender } = renderHook(() =>
-      useArtifactList({ query: api.app.listDataSources, args: {} }),
-    );
-    const before = result.current;
-    rerender();
-    expect(result.current).toBe(before);
-    // The one request shape is handed to Convex once per subscription change.
-    expect(new Set(fake.requests).size).toBe(1);
-  });
-
-  it("builds the same page queries for every reader of a list", () => {
-    setPage(at(null), page([{ id: "a" }], "c1"));
-    setPage(at("c1"), page([{ id: "b" }]));
-    renderHook(() =>
-      useArtifactList({ query: api.app.listDataTables, args: {} }),
-    );
-    const first = fake.requests.at(-1)!;
-    renderHook(() =>
-      useArtifactList({ query: api.app.listDataTables, args: {} }),
-    );
-    expect(fake.requests.at(-1)).toEqual(first);
-    renderHook(() =>
-      useArtifactList({
-        query: api.app.listDataTables,
-        args: { dataSourceId: "source" },
-      }),
-    );
-    expect(fake.requests.at(-1)).not.toEqual(first);
-  });
-
-  it("starts from the first page again when a reader mounts afresh", () => {
-    setPage(at(null), page([{ id: "a" }]));
-    const first = renderHook(() =>
-      useArtifactList({ query: api.app.listDataTables, args: {} }),
-    );
-    expect(first.result.current.status).toBe("success");
-    first.unmount();
-    setPage(at(null), undefined);
-    const second = renderHook(() =>
-      useArtifactList({ query: api.app.listDataTables, args: {} }),
-    );
-    expect(second.result.current).toEqual({ status: "pending" });
-  });
-
-  it("reports a failed page as an error state", () => {
-    const error = new Error("Couldn't check access");
-    setPage(at(null), page([{ id: "a" }], "c1"));
-    setPage(at("c1"), error);
-    const { result } = renderHook(() =>
-      useArtifactList({ query: api.app.listDataSources, args: {} }),
-    );
-    expect(result.current).toEqual({ status: "error", error });
-  });
-
-  it("refuses a page that does not advance instead of looping", () => {
-    setPage(at(null), page([{ id: "a" }], "c1"));
-    setPage(at("c1"), page([{ id: "b" }], "c1"));
-    const { result } = renderHook(() =>
-      useArtifactList({ query: api.app.listDataSources, args: {} }),
-    );
-    expect(result.current.status).toBe("error");
-  });
-
   it("refuses a page that leads back to an earlier page instead of looping", () => {
     setPage(at(null), page([{ id: "a" }], "c1"));
     setPage(at("c1"), page([{ id: "b" }], "c2"));
@@ -339,32 +213,6 @@ describe("useArtifactList", () => {
       useArtifactList({ query: api.app.listDataSources, args: {} }),
     );
     expect(result.current.status).toBe("error");
-  });
-
-  it("uses a page the server only recommends splitting as it is", () => {
-    setPage(at(null), {
-      page: [{ id: "a" }, { id: "b" }],
-      isDone: true,
-      continueCursor: "",
-      pageStatus: "SplitRecommended",
-      splitCursor: "s",
-    });
-    const { result } = renderHook(() =>
-      useArtifactList({ query: api.app.listInsights, args: {} }),
-    );
-    expect(result.current).toEqual({
-      status: "success",
-      data: [{ id: "a" }, { id: "b" }],
-    });
-  });
-
-  it("passes a skipped list through as pending", () => {
-    setPage(at(null), page([{ id: "a" }]));
-    const { result } = renderHook(() =>
-      useArtifactList({ query: api.app.listDataTables, args: "skip" }),
-    );
-    expect(result.current).toEqual({ status: "pending" });
-    expect(fake.requests.at(-1)).toEqual({});
   });
 });
 

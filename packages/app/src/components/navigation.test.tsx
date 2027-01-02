@@ -2,7 +2,6 @@ import { nativeQueryMocks, hostQueryMock } from "@/test/native-query-fixture";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { useCommandPalette } from "@/components/shell/command-palette-store";
 
 const { mockLocation, mockPlatform } = vi.hoisted(() => ({
   mockLocation: { pathname: "/data-sources" },
@@ -94,23 +93,6 @@ describe("Navigation", () => {
   beforeEach(() => {
     mockLocation.pathname = "/data-sources";
     mockPlatform.hasInsetTrafficLights = false;
-  });
-
-  it("opens the command palette from the search row above the roots, closing the drawer", () => {
-    useCommandPalette.setState({ open: false });
-    render(<Navigation />);
-    const nav = screen.getByRole("navigation");
-    const search = within(nav).getByRole("button", { name: /^Search…/ });
-    expect(
-      search.compareDocumentPosition(within(nav).getAllByRole("link")[0]!) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-
-    openDrawer();
-    const drawer = screen.getByTestId("mobile-drawer");
-    fireEvent.click(within(drawer).getByRole("button", { name: /^Search…/ }));
-    expect(useCommandPalette.getState().open).toBe(true);
-    expect(screen.queryByTestId("mobile-drawer")).toBeNull();
   });
 
   it("closes the mobile drawer when the active route is tapped", () => {

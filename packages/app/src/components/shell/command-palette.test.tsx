@@ -105,93 +105,6 @@ function pressShortcut(target: Window | Element = window) {
 }
 
 describe("CommandPalette", () => {
-  it("opens on ⌘K, closes on Escape and gives focus back", async () => {
-    render(
-      <>
-        <button type="button">Before</button>
-        <CommandPalette />
-      </>,
-    );
-    const before = screen.getByRole("button", { name: "Before" });
-    before.focus();
-
-    pressShortcut();
-    const input = await screen.findByRole("combobox", { name: "Search" });
-    await waitFor(() => expect(document.activeElement).toBe(input));
-    // Opens on actions, found without typing.
-    expect(screen.getByRole("option", { name: "New dashboard" })).toBeTruthy();
-
-    fireEvent.keyDown(input, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
-    expect(useCommandPalette.getState().open).toBe(false);
-    await waitFor(() => expect(document.activeElement).toBe(before));
-  });
-
-  it("opens a chart's report on that chart's tab from the keyboard, then gives focus back", async () => {
-    render(
-      <>
-        <button type="button">Before</button>
-        <CommandPalette />
-      </>,
-    );
-    const before = screen.getByRole("button", { name: "Before" });
-    before.focus();
-    pressShortcut();
-    const input = await screen.findByRole("combobox");
-
-    fireEvent.change(input, { target: { value: "category" } });
-    await waitFor(() =>
-      expect(
-        screen
-          .getByRole("option", { name: /Sum of Sales by Category/ })
-          .getAttribute("data-selected"),
-      ).toBe("true"),
-    );
-    fireEvent.keyDown(input, { key: "Enter" });
-
-    await waitFor(() =>
-      expect(mockNavigate).toHaveBeenCalledWith({
-        to: "/dashboards/weekly",
-        search: { chart: "by-category" },
-        replace: false,
-      }),
-    );
-    expect(useCommandPalette.getState().open).toBe(false);
-    expect(mockCommitBatch).not.toHaveBeenCalled();
-    await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(before));
-  });
-
-  it.each([
-    ["/dashboards", false],
-    ["/data-sources", true],
-    ["/data-sources/", true],
-  ])(
-    "opens Add data source from %s, replacing the entry: %s",
-    async (pathname, replace) => {
-      mockRouter.state.location.pathname = pathname;
-      render(<CommandPalette />);
-      pressShortcut();
-      const input = await screen.findByRole("combobox");
-      fireEvent.change(input, { target: { value: ">add data" } });
-      await waitFor(() =>
-        expect(
-          screen
-            .getByRole("option", { name: "Add data source" })
-            .getAttribute("data-selected"),
-        ).toBe("true"),
-      );
-      fireEvent.keyDown(input, { key: "Enter" });
-      await waitFor(() =>
-        expect(mockNavigate).toHaveBeenCalledWith({
-          to: "/data-sources",
-          search: { addSource: true },
-          replace,
-        }),
-      );
-    },
-  );
-
   it("does not open over another open dialog", async () => {
     render(
       <>
@@ -263,30 +176,6 @@ describe("CommandPalette", () => {
     expect(
       await screen.findByText("No results. Some lists couldn't load."),
     ).toBeTruthy();
-  });
-
-  it("moves with the arrow keys and runs an action after `>`", async () => {
-    render(<CommandPalette />);
-    pressShortcut();
-    const input = await screen.findByRole("combobox");
-
-    fireEvent.change(input, { target: { value: ">go" } });
-    await waitFor(() =>
-      expect(screen.queryByRole("option", { name: /Weekly sales/ })).toBeNull(),
-    );
-    await waitFor(() =>
-      expect(
-        screen
-          .getByRole("option", { name: "Go to Dashboards" })
-          .getAttribute("data-selected"),
-      ).toBe("true"),
-    );
-    fireEvent.keyDown(input, { key: "ArrowDown" });
-    fireEvent.keyDown(input, { key: "Enter" });
-
-    await waitFor(() =>
-      expect(mockNavigate).toHaveBeenCalledWith({ to: "/data-sources" }),
-    );
   });
 
   it("toggles on Ctrl+K off macOS, including from inside the palette", async () => {

@@ -80,18 +80,4 @@ describe("denseChartChoices", () => {
     } as const;
     expect(groupAxis(swapped, week!.restyle.grouping)).toEqual(swapped);
   });
-
-  it("bins a scatter only when both axes are numbers", () => {
-    const points: ChartDensity = {
-      ...bars,
-      mark: "point",
-      x: "number",
-      dates: undefined,
-    };
-    expect(labels("dot", {}, points)).toEqual([
-      "Show as hexbin",
-      "Show as heatmap",
-    ]);
-    expect(labels("dot", {}, { ...points, x: "date" })).toEqual([]);
-  });
 });

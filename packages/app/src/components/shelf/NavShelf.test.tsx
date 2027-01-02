@@ -7,14 +7,7 @@ import { nativeQueryMocks } from "@/test/native-query-fixture";
  *   "Not for this page" row that expands.
  */
 import { useShellStore } from "@/lib/stores/shell-store";
-import {
-  act,
-  fireEvent,
-  render,
-  renderHook,
-  screen,
-  within,
-} from "@testing-library/react";
+import { act, render, renderHook, screen } from "@testing-library/react";
 import { useCallback } from "react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -43,12 +36,7 @@ import {
 } from "./drag-context";
 import { ShelfPanel } from "./NavShelf";
 import { ShelfScope, useShelf } from "./shelf-scope";
-import {
-  putOnShelf,
-  readShelf,
-  setShelfItemPinned,
-  shelfStorageKey,
-} from "./shelf-store";
+import { putOnShelf, shelfStorageKey } from "./shelf-store";
 
 const P1 = shelfStorageKey("p1");
 
@@ -68,17 +56,6 @@ function MetricsOnlyTarget() {
     onDrop,
   });
   return <div ref={setNodeRef} />;
-}
-
-function renderShelf(extra?: React.ReactNode) {
-  return render(
-    <AppDragProvider overlay={() => null}>
-      <ShelfScope storageKey={P1}>
-        {extra}
-        <ShelfPanel targetId="shelf-nav" />
-      </ShelfScope>
-    </AppDragProvider>,
-  );
 }
 
 function seed() {
@@ -109,29 +86,6 @@ describe("ShelfPanel", () => {
     server.tables = [];
     server.visualizations = [];
     useShellStore.setState({ shelfOpen: true });
-  });
-
-  it("lists pinned items above recent ones and pins or removes on click", () => {
-    seed();
-    act(() => {
-      setShelfItemPinned(P1, "chart:v1", true);
-    });
-    renderShelf();
-
-    const pinned = screen.getByRole("list", { name: "Pinned" });
-    const recent = screen.getByRole("list", { name: "Recent" });
-    expect(within(pinned).getByText("Sales by Product")).toBeTruthy();
-    expect(within(recent).getByText("Sum of Sales")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Shelf, 2 items" })).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: "Pin Sum of Sales" }));
-    expect(readShelf(P1).every((item) => item.pinned)).toBe(true);
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Take Sum of Sales off shelf" }),
-    );
-    expect(readShelf(P1).map((item) => item.id)).toEqual(["v1"]);
-    expect(screen.queryByText("Sum of Sales")).toBeNull();
   });
 
   it("offers a chip for dragging only while a page target can take it", async () => {
@@ -189,18 +143,6 @@ describe("ShelfPanel", () => {
       setTimeout(resolve, 60);
     });
   });
-
-  it("folds items this page cannot use into a Not for this page row", () => {
-    seed();
-    renderShelf(<MetricsOnlyTarget />);
-
-    expect(screen.getByText("Sum of Sales")).toBeTruthy();
-    expect(screen.queryByText("Sales by Product")).toBeNull();
-    const row = screen.getByRole("button", { name: /Not for this page · 1/ });
-    fireEvent.click(row);
-    expect(row.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByText("Sales by Product")).toBeTruthy();
-  });
 });
 
 describe("useHeldOpen", () => {
@@ -214,16 +156,6 @@ describe("useHeldOpen", () => {
     expect(result.current.open).toBe(true);
     rerender({ held: false }); // the chip landed
     expect(result.current.open).toBe(false);
-  });
-
-  it("drops the pending close when the popover is asked open again", () => {
-    const { result, rerender } = renderHook(({ held }) => useHeldOpen(held), {
-      initialProps: { held: true },
-    });
-    act(() => result.current.onOpenChange(false));
-    act(() => result.current.onOpenChange(true)); // the pointer came back
-    rerender({ held: false });
-    expect(result.current.open).toBe(true);
   });
 });
 

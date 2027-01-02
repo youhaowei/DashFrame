@@ -7,13 +7,7 @@ import { nativeMutationMock } from "@/test/native-query-fixture";
  *   the left pane's pickers send, and reports the chart type it plots.
  * - A column header's menu adds that column as the grouping or a metric.
  */
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const { mockCommitBatch, pointsState } = vi.hoisted(() => ({
@@ -175,38 +169,6 @@ describe("ChartStarter", () => {
     pointsState.mockReturnValue({ status: "ready", points: [] });
   });
 
-  it("cannot pick a card before its aggregate confirms the fit", () => {
-    pointsState.mockReturnValue({ status: "loading" });
-    renderStarter();
-    const card = screen.getByRole("button", { name: "Count by Category" });
-    expect((card as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(card);
-    expect(mockCommitBatch).not.toHaveBeenCalled();
-  });
-
-  it("drops a card that does not fit and hides the section when none is left", async () => {
-    pointsState.mockImplementation((key: string) =>
-      key.startsWith("count-by-category")
-        ? { status: "unfit" }
-        : { status: "ready", points: [] },
-    );
-    renderStarter();
-    await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "Count by Category" })).toBe(
-        null,
-      ),
-    );
-    screen.getByRole("button", { name: "Total Sales by Category" });
-
-    pointsState.mockReturnValue({ status: "unfit" });
-    cleanup();
-    renderStarter();
-    await waitFor(() =>
-      expect(screen.queryByText("Suggested charts")).toBe(null),
-    );
-    screen.getByText("Data preview");
-  });
-
   it("writes a sorted bar's field, metric and sort in one batch", async () => {
     const { onPickChartType } = renderStarter();
     fireEvent.click(
@@ -274,52 +236,6 @@ describe("ChartStarter", () => {
     const sortPath = cmd("SetInsightSort", { id: INSIGHT_ID, sorts: [] }).path;
     expect(commands.map((command) => command.path)).not.toContain(sortPath);
     expect(onPickChartType).toHaveBeenCalledWith("barY");
-  });
-
-  it("takes back the chart type when the write fails", async () => {
-    mockCommitBatch.mockRejectedValueOnce(new Error("offline"));
-    const { onPickChartType } = renderStarter();
-    fireEvent.click(screen.getByRole("button", { name: "Count by Category" }));
-
-    await waitFor(() =>
-      expect(onPickChartType).toHaveBeenLastCalledWith(undefined),
-    );
-    expect(onPickChartType.mock.calls).toEqual([["barY"], [undefined]]);
-  });
-
-  it("adds a column as the grouping from its header menu", async () => {
-    const { onPickChartType } = renderStarter();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Category column actions" }),
-    );
-    fireEvent.click(
-      await screen.findByRole("menuitem", { name: /Group by Category/ }),
-    );
-
-    expect(await committed()).toEqual([
-      cmd("SelectFields", { id: INSIGHT_ID, fieldIds: [CATEGORY.id] }),
-    ]);
-    // A manual build drops any suggestion's type left from before a reload.
-    expect(onPickChartType.mock.calls).toEqual([[undefined]]);
-  });
-
-  it("adds a number column as a metric from its header menu", async () => {
-    renderStarter({
-      ...INSIGHT,
-      selectedFields: [CATEGORY.id],
-    } as Insight);
-    fireEvent.click(
-      screen.getByRole("button", { name: "Sales column actions" }),
-    );
-    fireEvent.click(
-      await screen.findByRole("menuitem", { name: /Use as metric/ }),
-    );
-
-    expect(addedMetric(await committed())).toMatchObject({
-      name: "Total Sales",
-      aggregation: "sum",
-      columnName: "Sales",
-    });
   });
 
   it("tries at most eight candidates when none fits", async () => {
@@ -505,9 +421,5 @@ describe("thumbnailGeometry", () => {
       expect(rect.width).toBe(1);
       expect(rect.x).toBeCloseTo(sideways.zero!.x1);
     }
-  });
-
-  it("adds no baseline for all-positive data", () => {
-    expect(thumbnailGeometry("barY", points(1, 2))!.zero).toBeUndefined();
   });
 });

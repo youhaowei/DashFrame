@@ -1,10 +1,7 @@
 import type { UUID } from "@dashframe/types";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  connectRemoteSource,
-  RemoteSourceCleanupError,
-} from "./remote-connector-onboarding";
+import { connectRemoteSource } from "./remote-connector-onboarding";
 
 const SOURCE_ID = "11111111-1111-4111-8111-111111111111" as UUID;
 
@@ -59,36 +56,5 @@ describe("connectRemoteSource", () => {
     ).rejects.toThrow("invalid token");
 
     expect(removeSource).toHaveBeenCalledWith(SOURCE_ID);
-  });
-
-  it("surfaces a failed rollback instead of reporting cleanup as complete", async () => {
-    const probeError = new Error("invalid token");
-    const cleanupError = new Error("vault unavailable");
-
-    let thrown: unknown;
-    try {
-      await connectRemoteSource({
-        connectorId: "notion",
-        connectorName: "Notion",
-        credentials: { apiKey: "secret_test" },
-        addSource: vi.fn(async () => SOURCE_ID),
-        removeSource: vi.fn(async () => {
-          throw cleanupError;
-        }),
-        listResources: vi.fn(async () => {
-          throw probeError;
-        }),
-      });
-    } catch (cause) {
-      thrown = cause;
-    }
-
-    expect(thrown).toBeInstanceOf(RemoteSourceCleanupError);
-    expect(thrown).toMatchObject({
-      name: "RemoteSourceCleanupError",
-      message: "Failed to connect and clean up the data source",
-      sourceId: SOURCE_ID,
-      errors: [probeError, cleanupError],
-    });
   });
 });

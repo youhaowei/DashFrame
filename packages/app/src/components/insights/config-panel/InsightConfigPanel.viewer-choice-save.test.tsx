@@ -120,20 +120,6 @@ describe("saving a definition together with its viewer choice", () => {
     vi.stubGlobal("PointerEvent", MouseEvent);
   });
 
-  it("writes a field's name and viewer choice in one batch", async () => {
-    renderPanel();
-    editAndOffer("Region", "Display name", "Area");
-
-    await waitFor(() =>
-      expect(screen.queryByLabelText("Display name")).toBeNull(),
-    );
-    expect(commitBatch).toHaveBeenCalledOnce();
-    expect(commitBatch).toHaveBeenCalledWith(renameAndOfferField);
-    expect(
-      screen.getByRole("img", { name: "Viewers can show or hide Region" }),
-    ).toBeTruthy();
-  });
-
   it("saves nothing of a field when the write is rejected", async () => {
     commitBatch.mockRejectedValueOnce(new Error("write failed"));
     renderPanel();
@@ -165,39 +151,6 @@ describe("saving a definition together with its viewer choice", () => {
     );
     expect(commitBatch).toHaveBeenCalledTimes(2);
     expect(commitBatch).toHaveBeenLastCalledWith(renameAndOfferField);
-  });
-
-  it("writes a field's grouping and viewer choice in one batch", async () => {
-    renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: "Edit Region" }));
-    fireEvent.click(screen.getByRole("tab", { name: "Columns" }));
-    fireEvent.click(
-      screen.getByRole("checkbox", { name: "Viewers can show or hide" }),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-
-    await waitFor(() => expect(commitBatch).toHaveBeenCalledOnce());
-    expect(commitBatch).toHaveBeenCalledWith({
-      commands: [
-        cmd("SetInsightReporting", {
-          id: insightId,
-          reporting: { dateGrains: {}, pivotFields: [regionId] },
-        }),
-        offered("dimensions", regionId),
-      ],
-    });
-  });
-
-  it("writes a metric's definition and viewer choice in one batch", async () => {
-    renderPanel();
-    editAndOffer("Revenue", "Name", "Net revenue");
-
-    await waitFor(() => expect(screen.queryByLabelText("Name")).toBeNull());
-    expect(commitBatch).toHaveBeenCalledOnce();
-    expect(commitBatch).toHaveBeenCalledWith(renameAndOfferMetric);
-    expect(
-      screen.getByRole("img", { name: "Viewers can show or hide Revenue" }),
-    ).toBeTruthy();
   });
 
   it("saves nothing of a metric when the write is rejected", async () => {

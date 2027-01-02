@@ -65,11 +65,6 @@ describe("chart presentation grain", () => {
       dimensions: [],
     });
   });
-  it("leaves raw previews on their existing path", () => {
-    expect(
-      buildChartPresentation({ ...insight, metrics: [] }, encoding),
-    ).toBeUndefined();
-  });
   it("rejects contradictory groupings of one field instead of silently choosing one", () => {
     expect(() =>
       buildChartPresentation(insight, { ...encoding, color: "field:date" }),

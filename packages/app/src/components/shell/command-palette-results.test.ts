@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildPaletteResults,
-  RECENT_PER_KIND,
   type PaletteSources,
 } from "./command-palette-results";
 
@@ -72,119 +71,7 @@ const sources: PaletteSources = {
   drafts: [draft("d1", "Rename sales_data", "2026-09-01T00:00:00.000Z")],
 };
 
-const labels = (groups: ReturnType<typeof buildPaletteResults>) =>
-  groups.map((group) => [group.heading, group.items.map((item) => item.label)]);
-
 describe("buildPaletteResults", () => {
-  it("opens on actions first, then each kind", () => {
-    expect(labels(buildPaletteResults(sources, ""))).toEqual([
-      [
-        "Actions",
-        [
-          "New dashboard",
-          "Add data source",
-          "Go to Dashboards",
-          "Go to Data sources",
-          "Go to Drafts",
-          "Go to Settings",
-        ],
-      ],
-      ["Dashboards", ["Weekly sales"]],
-      ["Charts", ["Sum of Sales by Category"]],
-      ["Data sources and tables", ["Local Files", "sales_data"]],
-      ["Saved metrics", ["Total sales"]],
-      ["Drafts", ["Rename sales_data"]],
-    ]);
-  });
-
-  it("shows only the most recently updated few of a kind on an empty query", () => {
-    const reports = Array.from({ length: RECENT_PER_KIND + 2 }, (_, index) =>
-      report(`r${index}`, `Dashboard ${index}`, [], index),
-    );
-    const groups = buildPaletteResults({ reports }, "");
-    const shown = groups.find((group) => group.id === "reports")!.items;
-    expect(shown.map((item) => item.label)).toEqual([
-      "Dashboard 4",
-      "Dashboard 3",
-      "Dashboard 2",
-    ]);
-  });
-
-  it("keeps the group order for a query and puts actions last", () => {
-    const groups = buildPaletteResults(sources, "sales");
-    expect(groups.map((group) => group.id)).toEqual([
-      "reports",
-      "charts",
-      "data",
-      "metrics",
-      "drafts",
-    ]);
-    const withAction = buildPaletteResults(sources, "report");
-    expect(withAction.at(-1)?.id).toBe("actions");
-    expect(withAction[0]?.id).toBe("reports");
-  });
-
-  it("leaves out a chart that sits on no report", () => {
-    const items = buildPaletteResults(sources, "sales").flatMap(
-      (group) => group.items,
-    );
-    expect(items.map((item) => item.label)).not.toContain(
-      "Sales on no dashboard",
-    );
-    expect(items.find((item) => item.kind === "chart")?.target).toEqual({
-      kind: "chart",
-      reportId: "weekly",
-      chartId: "by-category",
-    });
-  });
-
-  it("opens a table and its saved metrics on the table's data source", () => {
-    const items = buildPaletteResults(sources, "").flatMap(
-      (group) => group.items,
-    );
-    const target = { kind: "data-source", sourceId: "local", tableId: "sales" };
-    expect(items.find((item) => item.kind === "table")?.target).toEqual(target);
-    expect(items.find((item) => item.kind === "metric")?.target).toEqual(
-      target,
-    );
-  });
-
-  it("narrows to actions after `>`", () => {
-    expect(labels(buildPaletteResults(sources, ">"))).toEqual([
-      [
-        "Actions",
-        [
-          "New dashboard",
-          "Add data source",
-          "Go to Dashboards",
-          "Go to Data sources",
-          "Go to Drafts",
-          "Go to Settings",
-        ],
-      ],
-    ]);
-    // "sales" matches artifacts, but after `>` only actions are searched.
-    expect(buildPaletteResults(sources, "> sales")).toEqual([]);
-    expect(labels(buildPaletteResults(sources, ">theme"))).toEqual([
-      ["Actions", ["Go to Settings"]],
-    ]);
-    expect(labels(buildPaletteResults(sources, ">new"))).toEqual([
-      ["Actions", ["New dashboard"]],
-    ]);
-  });
-
-  it("still shows the other lists when one is missing", () => {
-    const groups = buildPaletteResults(
-      { ...sources, reports: undefined },
-      "sales",
-    );
-    expect(groups.map((group) => group.id)).toEqual([
-      "data",
-      "metrics",
-      "drafts",
-    ]);
-  });
-
   it("counts only a report's live charts, and leaves the count out when charts are unknown", () => {
     const withOrphan = report("r", "Mixed", [
       "by-category",

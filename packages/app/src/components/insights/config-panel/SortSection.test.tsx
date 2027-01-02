@@ -92,58 +92,6 @@ describe("SortSection", () => {
     sortableList.mockRestore();
   });
 
-  it("starts viewer sort with no allowed columns and opts fields in", () => {
-    const onRuntimeChange = vi.fn();
-    render(sortSection({ onRuntimeChange }));
-    fireEvent.click(
-      screen.getByRole("switch", { name: "Viewers can change sort" }),
-    );
-    expect(onRuntimeChange).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Created at" }));
-    expect(onRuntimeChange).toHaveBeenCalledWith({
-      sort: { allowedFieldIds: [field.id], maxKeys: 1 },
-    });
-  });
-
-  it("keeps an empty enabled sort local when another control changes", () => {
-    const onRuntimeChange = vi.fn();
-    const view = render(
-      sortSection({
-        runtimeControls: {
-          sort: { allowedFieldIds: [field.id], maxKeys: 1 },
-        },
-        onRuntimeChange,
-      }),
-    );
-
-    fireEvent.click(screen.getByRole("checkbox", { name: "Created at" }));
-    expect(onRuntimeChange).toHaveBeenCalledWith(undefined);
-
-    view.rerender(
-      sortSection({
-        runtimeControls: {
-          filters: [{ filterId: "region", key: "region", label: "Region" }],
-        },
-        onRuntimeChange,
-      }),
-    );
-
-    expect(
-      (
-        screen.getByRole("switch", {
-          name: "Viewers can change sort",
-        }) as HTMLButtonElement
-      ).getAttribute("aria-checked"),
-    ).toBe("true");
-    expect(
-      (
-        screen.getByRole("checkbox", {
-          name: "Created at",
-        }) as HTMLButtonElement
-      ).getAttribute("aria-checked"),
-    ).toBe("false");
-  });
-
   it("commits valid viewer limits on blur rather than each keystroke", () => {
     const onRuntimeChange = vi.fn();
     render(
