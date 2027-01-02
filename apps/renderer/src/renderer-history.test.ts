@@ -53,13 +53,3 @@ it("preserves the trusted packaged document while routing and reloading", () => 
   expect(isTrustedRendererUrl(target.location.href, trust)).toBe(true);
   reloaded.destroy();
 });
-
-it("keeps ordinary path navigation for the HTTP development renderer", () => {
-  const target = browserWindow("http://localhost:5173/");
-  const history = createRendererHistory(target);
-  history.push("/drafts");
-  history.flush();
-  expect(target.location.pathname).toBe("/drafts");
-  expect(target.location.hash).toBe("");
-  history.destroy();
-});

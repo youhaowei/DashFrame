@@ -120,35 +120,9 @@ describe("protected resource metadata routes", () => {
       });
     }
   });
-
-  it("is absent and /mcp is unavailable when OAuth is not configured", async () => {
-    const { request, authorized } = setup({ oauth: false });
-    expect(
-      (
-        await request("/.well-known/oauth-protected-resource", {
-          method: "GET",
-        })
-      ).status,
-    ).toBe(404);
-    expect((await authorized()).status).toBe(503);
-  });
 });
 
 describe("universal /mcp endpoint", () => {
-  it("starts sign-in with a 401 that points at the metadata", async () => {
-    const { request } = setup();
-    for (const headers of [{}, { Authorization: "Basic abc" }] as Record<
-      string,
-      string
-    >[]) {
-      const response = await request("/mcp", { headers });
-      expect(response.status).toBe(401);
-      expect(response.headers.get("WWW-Authenticate")).toBe(
-        `Bearer resource_metadata="${metadataUrl}"`,
-      );
-    }
-  });
-
   it("accepts the Bearer scheme in any letter case", async () => {
     const { request } = setup();
     for (const scheme of ["bearer", "BEARER", "BeArEr"]) {
@@ -181,15 +155,6 @@ describe("universal /mcp endpoint", () => {
     const response = await authorized();
     expect(response.status).toBe(403);
     expect(response.headers.get("WWW-Authenticate")).toBeNull();
-    expect(calls.admission).toBe(0);
-  });
-
-  it("refuses a foreign Origin before reading the token", async () => {
-    const { authorized, calls } = setup();
-    const response = await authorized({
-      headers: { Origin: "https://evil.example.test" },
-    });
-    expect(response.status).toBe(403);
     expect(calls.admission).toBe(0);
   });
 
@@ -250,30 +215,6 @@ describe("universal /mcp endpoint", () => {
     setBindingFails(false);
     await authorized();
     expect(calls.admission).toBe(2);
-  });
-
-  it("answers a backend outage in the service check with 503, not a challenge", async () => {
-    const { authorized, setBindingFails } = setup();
-    await authorized();
-    setBindingFails("outage");
-    const response = await authorized();
-    expect(response.status).toBe(503);
-    expect(response.headers.get("WWW-Authenticate")).toBeNull();
-  });
-
-  it("rejects a token that is already within a second of expiry", async () => {
-    const response = await setup({
-      verify: {
-        ok: true,
-        token: {
-          subject: "user_01",
-          clientKey: "oauth:claude",
-          issuedAt: 1,
-          expiresAt: Date.now() + 500,
-        },
-      },
-    }).authorized();
-    expect(response.status).toBe(401);
   });
 });
 

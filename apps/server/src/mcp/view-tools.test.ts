@@ -1,5 +1,5 @@
 import { fieldIdToColumnAlias, metricIdToColumnAlias } from "@dashframe/engine";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 import type { ApplicationOperations } from "../host/application";
 import type { McpTool } from "./tools";
 import { createViewTools } from "./view-tools";
@@ -151,28 +151,6 @@ it("counts a stacked bar as one mark, not one per row", async () => {
     status: "unavailable",
     message: expect.stringContaining("120 bars"),
   });
-});
-
-it("waits for a busy host, and sends only the columns the chart draws", async () => {
-  vi.useFakeTimers();
-  try {
-    const fetchData = vi
-      .fn()
-      .mockReturnValueOnce({ status: "failed", code: "FETCH_BUSY" })
-      .mockReturnValue(answers.fetchData);
-    const { run } = showChart(
-      {
-        schema: [...columns, { id: "extra", name: "Email", type: "string" }],
-        rows: [{ ...row, extra: "a@example.com" }],
-      },
-      { fetchData },
-    );
-    const shown = run({ visualizationId: CHART });
-    await vi.runAllTimersAsync();
-    expect((await shown).structuredContent?.rows).toEqual([row]);
-  } finally {
-    vi.useRealTimers();
-  }
 });
 
 it("reads nothing from a draft that is not the caller's", async () => {

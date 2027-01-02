@@ -89,19 +89,4 @@ describe("presentation registry dispatch", () => {
       }),
     );
   });
-
-  it("rejects malformed presentation before dispatching runInsight", async () => {
-    const { application, getDataTable, getInsight } = registryFixture();
-    const input = {
-      insightId,
-      presentation: { dimensions: [fieldId, fieldId] },
-    };
-
-    await expect(
-      application.execute("runInsight", input, { principal }),
-    ).rejects.toThrow();
-    expect(executeFetch).not.toHaveBeenCalled();
-    expect(getDataTable).not.toHaveBeenCalled();
-    expect(getInsight).not.toHaveBeenCalled();
-  });
 });

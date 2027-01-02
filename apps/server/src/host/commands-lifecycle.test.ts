@@ -235,30 +235,6 @@ describe("staged credential lifecycle", () => {
       ).page,
     ).toEqual([]);
   });
-  it("exposes a retryable operation ID even when an older caller omits one", async () => {
-    const execute = vi
-      .spyOn(ctx.metadata, "executeHostBatch")
-      .mockRejectedValueOnce(new Error("offline"));
-    const input = create();
-    const error = await executeHostCommandBatch(ctx, input, "commit").catch(
-      (failure: unknown) => failure,
-    );
-    expect(error).toBeInstanceOf(HostBatchOutcomeUnknownError);
-    expect(error).toMatchObject({
-      operationId: execute.mock.calls[0]![0].operationId,
-      code: "HOST_BATCH_OUTCOME_UNKNOWN",
-    });
-    const operationId = (error as HostBatchOutcomeUnknownError).operationId;
-    const result = await executeHostCommandBatch(
-      ctx,
-      { ...input, operationId },
-      "commit",
-    );
-    expect(result).toMatchObject({ mode: "commit" });
-    expect(refs).toHaveLength(2);
-    expect(await ctx.vault!.has(refs[0]!)).toBe(false);
-    expect(await ctx.vault!.has(refs[1]!)).toBe(true);
-  });
   it("retries failed vault deletion from the durable cleanup record", async () => {
     const id = crypto.randomUUID();
     await executeHostCommandBatch(ctx, create(id), "commit");

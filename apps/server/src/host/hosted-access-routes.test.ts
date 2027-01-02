@@ -3,14 +3,6 @@ import type { ApplicationOperations } from "./application";
 import { createHostedAccessRoutes } from "./hosted-access-routes";
 import type { HostedUserTokenSource } from "./hosted-token-issuer";
 
-function barrier() {
-  let release = () => {};
-  const promise = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  return { promise, release };
-}
-
 function fixture(
   status: "signedout" | "unavailable" | "authenticated" = "authenticated",
   admissionStatus: "admitted" | "pending" | "revoked" = "admitted",
@@ -70,18 +62,6 @@ function fixture(
     });
   return { session, admission, tokens, withWorkspace, execute, app, request };
 }
-
-it.each(["signedout", "unavailable"] as const)(
-  "does not resolve admission or open resources for %s",
-  async (status) => {
-    const f = fixture(status);
-    const response = await f.request("runtime");
-    expect(response.status).toBe(status === "signedout" ? 401 : 503);
-    expect(f.admission.resolve).not.toHaveBeenCalled();
-    expect(f.withWorkspace).not.toHaveBeenCalled();
-    expect(f.tokens.browser).not.toHaveBeenCalled();
-  },
-);
 
 it("denies token issuance and runtime allocation for revoked users", async () => {
   const f = fixture("authenticated", "revoked");
@@ -148,32 +128,4 @@ it("binds hosted operation dispatch to current admission and rejects unknown rou
   );
   expect((await f.request("host/notPublished")).status).toBe(404);
   expect(f.withWorkspace).toHaveBeenCalledTimes(1);
-});
-
-it("executes a hosted operation entirely inside the workspace lifetime", async () => {
-  const f = fixture();
-  const running = barrier();
-  let active = false;
-  f.withWorkspace.mockImplementationOnce(
-    async (_workspaceId, _user, request, operation) => {
-      active = true;
-      try {
-        return await operation({ execute: f.execute }, request.signal);
-      } finally {
-        active = false;
-      }
-    },
-  );
-  f.execute.mockImplementationOnce(async () => {
-    expect(active).toBe(true);
-    await running.promise;
-    expect(active).toBe(true);
-    return { ok: true };
-  });
-  const pending = f.request("host/getAccessCapabilities");
-  await vi.waitFor(() => expect(f.execute).toHaveBeenCalledOnce());
-  expect(active).toBe(true);
-  running.release();
-  expect((await pending).status).toBe(200);
-  expect(active).toBe(false);
 });

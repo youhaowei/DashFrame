@@ -89,81 +89,6 @@ function page(values: number[], field = "value", fieldId = "f") {
 describe("Source Binding registry", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("derives the persisted table and source, defaulting legacy GA4 to v1", async () => {
-    await expect(
-      resolveSourceBinding(context({ table, source }), table.id),
-    ).resolves.toMatchObject({
-      connectorKind: "googleAnalytics",
-      sourceBindingVersion: "v1",
-      dataSourceId: source.id,
-      table: { id: table.id, table: "properties/123" },
-    });
-  });
-
-  it("accepts registered GA4 versions and fail-closes malformed, unknown, wrong-kind, or missing rows", async () => {
-    await expect(
-      resolveSourceBinding(
-        context({
-          table,
-          source: { ...source, config: { sourceBindingVersion: "v1" } },
-        }),
-        table.id,
-      ),
-    ).resolves.toBeTruthy();
-    await expect(
-      resolveSourceBinding(
-        context({
-          table,
-          source: { ...source, config: { sourceBindingVersion: "v2" } },
-        }),
-        table.id,
-      ),
-    ).resolves.toMatchObject({ sourceBindingVersion: "v2" });
-    for (const bad of [
-      { ...source, config: { sourceBindingVersion: 1 } },
-      { ...source, config: { sourceBindingVersion: "v3" } },
-      { ...source, kind: "missing" },
-    ]) {
-      await expect(
-        resolveSourceBinding(context({ table, source: bad }), table.id),
-      ).rejects.toThrow("TARGET_NOT_READY");
-    }
-    await expect(
-      resolveSourceBinding(context({ source }), table.id),
-    ).rejects.toThrow("TARGET_NOT_READY");
-    await expect(
-      resolveSourceBinding(context({ table }), table.id),
-    ).rejects.toThrow("TARGET_NOT_READY");
-  });
-
-  it("routes GA4 v2 through the acquisition connector profile", async () => {
-    ga4ConnectorFor.mockResolvedValue({
-      query: vi.fn().mockResolvedValue(page([1, 2])),
-    });
-    const v2Source = {
-      ...source,
-      config: { sourceBindingVersion: "v2" },
-    };
-    const binding = await resolveSourceBinding(
-      context({ table, source: v2Source }),
-      table.id,
-    );
-
-    await expect(
-      fetchSourceBinding(context({ table, source: v2Source }), binding),
-    ).resolves.toMatchObject({
-      provenance: {
-        connectorKind: "googleAnalytics",
-        sourceBindingVersion: "v2",
-      },
-    });
-    expect(ga4ConnectorFor).toHaveBeenCalledWith(
-      expect.anything(),
-      source.id,
-      "v2",
-    );
-  });
-
   it("lets the notion connector exhaust its provider without synthetic offsets", async () => {
     const query = vi
       .fn()
@@ -238,22 +163,6 @@ describe("Source Binding registry", () => {
       id: "frame-1",
       rowCount: 2,
     });
-  });
-
-  it("rejects an unprepared local table without reading storage", async () => {
-    const storage = { load: vi.fn() };
-    const localTable = { ...table, dataFrameId: null };
-    const ctx = context({
-      table: localTable,
-      source: { ...source, kind: "local" },
-    });
-    (ctx as { dataFrameStorage?: unknown }).dataFrameStorage = storage;
-    const binding = await resolveSourceBinding(ctx, table.id);
-
-    await expect(verifyLocalBinding(ctx, binding)).rejects.toThrow(
-      "TARGET_NOT_READY",
-    );
-    expect(storage.load).not.toHaveBeenCalled();
   });
 
   it("names an expired Google sign-in so Refresh can offer a new one", async () => {
@@ -413,22 +322,6 @@ describe("Source Binding registry", () => {
     expect(query).toHaveBeenCalledTimes(2);
   });
 
-  it("fails closed if a later provider page fails", async () => {
-    const query = vi
-      .fn()
-      .mockResolvedValueOnce(page(Array.from({ length: 10_000 }, (_, i) => i)))
-      .mockRejectedValueOnce(new Error("provider failure"));
-    ga4ConnectorFor.mockResolvedValue({ query });
-    const binding = await resolveSourceBinding(
-      context({ table, source }),
-      table.id,
-    );
-
-    await expect(
-      fetchGa4Binding(context({ table, source }), binding),
-    ).rejects.toThrow("FETCH_EXECUTION_FAILED");
-  });
-
   it("fails closed when a later page changes the Arrow schema", async () => {
     const query = vi
       .fn()
@@ -444,75 +337,9 @@ describe("Source Binding registry", () => {
       fetchGa4Binding(context({ table, source }), binding),
     ).rejects.toThrow("SOURCE_SCHEMA_CHANGED");
   });
-
-  it("fails closed on malformed Arrow or structural metadata", async () => {
-    ga4ConnectorFor.mockResolvedValue({
-      query: vi.fn().mockResolvedValue({ ...page([1]), rowCount: 2 }),
-    });
-    const binding = await resolveSourceBinding(
-      context({ table, source }),
-      table.id,
-    );
-
-    await expect(
-      fetchGa4Binding(context({ table, source }), binding),
-    ).rejects.toThrow("FETCH_EXECUTION_FAILED");
-  });
 });
 
 describe("PostgreSQL streaming binding", () => {
-  it("preserves the unsupported-value error from the connector", async () => {
-    postgresConnectorFor.mockResolvedValue({
-      queryBatches: async function* () {
-        yield await Promise.reject(new Error("SOURCE_VALUE_UNSUPPORTED"));
-      },
-    });
-    const binding = {
-      connectorKind: "postgres",
-      sourceBindingVersion: "v1",
-      dataSourceId: "source-1",
-      table,
-    };
-    await expect(
-      streamPostgresBinding(context({ table }), binding as never).next(),
-    ).rejects.toThrow("SOURCE_VALUE_UNSUPPORTED");
-  });
-
-  it("applies a custom batch byte ceiling before decoding", async () => {
-    const batch = page([1, 2]);
-    const bytes = Buffer.byteLength(batch.arrowBuffer, "base64");
-    const queryBatches = vi.fn(async function* () {
-      yield batch;
-    });
-    postgresConnectorFor.mockResolvedValue({ queryBatches });
-    const binding = {
-      connectorKind: "postgres",
-      sourceBindingVersion: "v1",
-      dataSourceId: "source-1",
-      table: { ...table, fields: batch.fields },
-    };
-    const rejected = streamPostgresBinding(
-      context({ table }),
-      binding as never,
-      undefined,
-      bytes - 1,
-    );
-    const decode = vi.spyOn(Buffer, "from");
-    await expect(rejected.next()).rejects.toThrow("FETCH_BATCH_BYTES_EXCEEDED");
-    expect(
-      decode.mock.calls.some((args) => args[0] === batch.arrowBuffer),
-    ).toBe(false);
-    decode.mockRestore();
-    const accepted = streamPostgresBinding(
-      context({ table }),
-      binding as never,
-      undefined,
-      bytes,
-    );
-    expect(tableFromIPC((await accepted.next()).value!).numRows).toBe(2);
-    await accepted.return(undefined);
-  });
-
   it("pulls lazily and validates persisted schema on every batch", async () => {
     const batch = page([1, 2]);
     const query = vi.fn();

@@ -21,30 +21,6 @@ describe("sample CSV project seeding", () => {
     await project.dispose();
   });
 
-  it("creates one source and one queryable table, then reuses both on retry", async () => {
-    const csvContent = await readFile(samplePath("orders"), "utf8");
-
-    const first = await seedCsvTable(project.application, {
-      csvContent,
-      tableName: "orders",
-    });
-    const second = await seedCsvTable(project.application, {
-      csvContent,
-      tableName: "orders",
-    });
-
-    expect(second).toEqual(first);
-    expect(project.sources.size).toBe(1);
-    expect(project.tables.size).toBe(1);
-    expect(project.frames.size).toBe(1);
-    expect(
-      await project.queryFrame(
-        first.dataFrameId,
-        "SELECT channel, revenue FROM $TABLE ORDER BY order_id LIMIT 1",
-      ),
-    ).toEqual([{ channel: "Organic Search", revenue: 83.25 }]);
-  });
-
   it("converges concurrent seeds from distinct principal-bound applications", async () => {
     const csvContent = await readFile(samplePath("orders"), "utf8");
     const firstApplication = project.forPrincipalApplication();

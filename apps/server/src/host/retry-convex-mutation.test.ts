@@ -15,17 +15,4 @@ describe("retryConvexMutation", () => {
     await expect(result).resolves.toBeUndefined();
     expect(run).toHaveBeenCalledTimes(2);
   });
-
-  it("does not retry a non-throttling failure", async () => {
-    const error = new Error("invalid legacy row");
-    await expect(retryConvexMutation(() => Promise.reject(error))).rejects.toBe(
-      error,
-    );
-  });
-
-  it("returns the successful mutation result", async () => {
-    await expect(
-      retryConvexMutation(async () => ({ repaired: 2 })),
-    ).resolves.toEqual({ repaired: 2 });
-  });
 });

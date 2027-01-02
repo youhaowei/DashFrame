@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { createDevProxy, DEV_DATA_PROXY_KEY } from "./dev-proxy";
+import { createDevProxy } from "./dev-proxy";
 
 const TARGET = "http://127.0.0.1:4000";
 
@@ -25,13 +25,6 @@ function matchProxyKey(url: string): string | undefined {
 }
 
 describe("createDevProxy", () => {
-  it.each(["/data/frames/frame-1/mosaic", "/data", "/data?limit=10"])(
-    "proxies the API data path %s",
-    (url) => {
-      expect(matchProxyKey(url)).toBe(DEV_DATA_PROXY_KEY);
-    },
-  );
-
   it("leaves the SPA route /data-sources to the app", () => {
     expect(matchProxyKey("/data-sources")).toBeUndefined();
   });

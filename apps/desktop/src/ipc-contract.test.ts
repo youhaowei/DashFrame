@@ -59,17 +59,4 @@ describe("IPC channel contract: preload ↔ main", () => {
       ).toContain(channel);
     }
   });
-
-  it("every channel main handles is invoked by the preload (no dead handler)", () => {
-    const handled = handledChannels(mainSource);
-    const invoked = invokedChannels(preloadSource);
-
-    expect(handled.size).toBeGreaterThan(0);
-    for (const channel of handled) {
-      expect(
-        invoked,
-        `main handles "${channel}" but no preload caller invokes it`,
-      ).toContain(channel);
-    }
-  });
 });

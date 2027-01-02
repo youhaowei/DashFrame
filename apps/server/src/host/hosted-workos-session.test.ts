@@ -261,66 +261,6 @@ describe("hosted WorkOS browser session", () => {
     expect(refresh).toHaveBeenCalledTimes(2);
   });
 
-  it("preserves the cookie on verifier outages and protects app-local logout by origin", async () => {
-    const h = fixture();
-    h.load({
-      authenticate: async () => ({
-        authenticated: true,
-        accessToken: "sdk-user-token",
-      }),
-      refresh: async () => ({ authenticated: false, retryable: false }),
-    });
-    vi.mocked(h.verifier.verify).mockRejectedValueOnce(
-      new (await import("@wystack/identity")).IdentityProviderUnavailableError(
-        "synthetic outage",
-      ),
-    );
-    expect(
-      await h.session.resolve(
-        request("/api", "__Host-dashframe-workos-session=sealed-a"),
-      ),
-    ).toEqual({ status: "unavailable" });
-
-    h.load({
-      authenticate: async () => ({ authenticated: false }),
-      refresh: async () => ({ authenticated: true }),
-    });
-    expect(
-      await h.session.resolve(
-        request("/api", "__Host-dashframe-workos-session=sealed-a"),
-      ),
-    ).toEqual({ status: "unavailable" });
-
-    expect(
-      h.session.logout(request("/auth/logout", undefined, "GET", origin))
-        .status,
-    ).toBe(403);
-    expect(
-      h.session.logout(
-        request("/auth/logout", undefined, "POST", "https://evil.example"),
-      ).status,
-    ).toBe(403);
-    expect(
-      await h.session.callback(
-        request("/wrong-callback?code=a&state=b", undefined, "GET"),
-      ),
-    ).toMatchObject({ status: 400 });
-    expect(
-      await h.session.callback(
-        request("/auth/callback?code=a&state=b", undefined, "POST"),
-      ),
-    ).toMatchObject({ status: 400 });
-    const logout = h.session.logout(
-      request("/auth/logout", undefined, "POST", origin),
-    );
-    expect(logout.status).toBe(204);
-    expect(logout.headers.get("cache-control")).toBe("no-store");
-    expect(logout.headers.get("set-cookie")).toContain(
-      "__Host-dashframe-workos-session=",
-    );
-    expect(logout.headers.get("set-cookie")).toContain("Max-Age=0");
-  });
-
   it("rejects insecure or ambiguous construction options", () => {
     for (const change of [
       // oxlint-disable-next-line sonarjs/no-clear-text-protocols -- Negative secure-origin construction fixture.

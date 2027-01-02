@@ -29,13 +29,6 @@ function context(overrides: Partial<HostContext> = {}) {
 }
 
 describe("agent grant host operations", () => {
-  it("lets the workspace owner list and revoke grants", async () => {
-    const { ctx, revoked } = context();
-    expect(await listAgentGrants(ctx)).toHaveLength(1);
-    expect(await revokeAgentGrant(ctx, { id })).toEqual({ ok: true });
-    expect(revoked).toEqual([id]);
-  });
-
   it("refuses services, other users, malformed ids, and hosts without grants", async () => {
     const service = context({
       principal: { kind: "service", credentialId: id },

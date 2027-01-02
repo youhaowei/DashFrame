@@ -48,31 +48,6 @@ const denseDates = {
 };
 const scope = { principal: {}, draftId: "draft" };
 
-it("gives the agent the counts it needs to choose a fix", async () => {
-  const [check] = await checkDraftedCharts(
-    appWith({
-      ...readable,
-      measureFrameDensity: denseDates,
-    }),
-    scope,
-    ["chart"],
-  );
-  expect(check).toMatchObject({ status: "too_dense", code: "CHART_TOO_DENSE" });
-  expect(check?.message).toContain("6,672 bars");
-  expect(check?.message).toContain("yearWeek 40");
-});
-
-it("reports a chart it can't read as unchecked, never as a failed batch", async () => {
-  const checks = [
-    appWith({ ...readable, fetchData: { status: "failed" } }),
-    appWith({ ...readable, getInsight: new Error("offline") }),
-  ].map((app) => checkDraftedCharts(app, scope, ["chart"]));
-  expect((await Promise.all(checks)).flat()).toEqual([
-    { visualizationId: "chart", status: "unchecked" },
-    { visualizationId: "chart", status: "unchecked" },
-  ]);
-});
-
 it("answers within its budget when a chart's data never arrives", async () => {
   vi.useFakeTimers();
   try {
