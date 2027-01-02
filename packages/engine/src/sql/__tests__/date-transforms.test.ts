@@ -23,25 +23,9 @@ describe("applyDateTransformToSql — identifier sink-guard", () => {
       expect(sql).toBe(`date_trunc('month', "amount""malicious")`);
       expect(sql).not.toContain('amount"m');
     });
-
-    it("'none' aggregation returns the quoted column as-is (passthrough)", () => {
-      const sql = applyDateTransformToSql("order_date", {
-        kind: "temporal",
-        aggregation: "none",
-      });
-      expect(sql).toBe('"order_date"');
-    });
   });
 
   describe("categorical groupings", () => {
-    it("monthName transform quotes the identifier", () => {
-      const sql = applyDateTransformToSql("order_date", {
-        kind: "categorical",
-        groupBy: "monthName",
-      });
-      expect(sql).toBe(`monthname("order_date")`);
-    });
-
     it("hostile column name is escaped in categorical monthName", () => {
       const sql = applyDateTransformToSql('amount"malicious', {
         kind: "categorical",

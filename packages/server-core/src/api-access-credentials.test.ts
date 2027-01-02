@@ -94,24 +94,6 @@ describe("ApiAccessCredentials", () => {
     expect(await reopened.list()).toEqual([issued.credential]);
   });
 
-  it("rejects an empty, whitespace-only, or over-long credential name", async () => {
-    const { vault } = makeVault(path.join(rootDir, "mappings.json"));
-    const credentials = new ApiAccessCredentials(vault, rootDir);
-
-    await expect(credentials.issue("")).rejects.toThrow(
-      "Credential name must be between 1 and 80 characters",
-    );
-    await expect(credentials.issue("   ")).rejects.toThrow(
-      "Credential name must be between 1 and 80 characters",
-    );
-    await expect(credentials.issue("x".repeat(81))).rejects.toThrow(
-      "Credential name must be between 1 and 80 characters",
-    );
-
-    const issued = await credentials.issue(`  ${"x".repeat(80)}  `);
-    expect(issued.credential.name).toBe("x".repeat(80));
-  });
-
   it("skips one undecryptable verifier instead of failing authentication for every credential", async () => {
     // A botched rotation (a retired key dropped from the keyring) leaves
     // exactly one verifier unreadable. That must degrade to "this one

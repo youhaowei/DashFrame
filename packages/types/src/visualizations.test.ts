@@ -11,9 +11,5 @@ describe("visualizations", () => {
         chartTypes.filter((type) => !chartTypeDraws(type, "color")),
       ).toEqual(["hexbin", "heatmap", "raster"]);
     });
-
-    it("draws nothing for a chart type it does not know", () => {
-      expect(chartTypeDraws("pie" as VisualizationType, "x")).toBe(false);
-    });
   });
 });

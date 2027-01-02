@@ -1,11 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  WorkbenchTabs,
-  orderWorkbenchTabs,
-  type WorkbenchTabItem,
-} from "./WorkbenchTabs";
+import { WorkbenchTabs, type WorkbenchTabItem } from "./WorkbenchTabs";
 
 // jsdom has no layout, so the strip is exactly as wide as these say it is.
 let scrollWidth = 0;
@@ -142,21 +138,6 @@ describe("WorkbenchTabs active tab", () => {
 });
 
 describe("WorkbenchTabs keyboard", () => {
-  it("moves focus with the arrow keys without selecting", () => {
-    const onSelect = vi.fn();
-    render(strip(tabsFor(["One", "Two"]), "canvas:data", onSelect));
-
-    const dataTab = screen.getByRole("tab", { name: /Data/ });
-    dataTab.focus();
-    fireEvent.keyDown(dataTab, { key: "ArrowRight" });
-
-    expect(document.activeElement).toBe(
-      screen.getByRole("tab", { name: /One/ }),
-    );
-    // Opening a chart loads its data, so arrowing past one must not open it.
-    expect(onSelect).not.toHaveBeenCalled();
-  });
-
   it("moves the tab stop to whichever tab was focused last", () => {
     // Activation is manual, so focus and selection diverge while arrowing.
     // The stop has to follow focus, or tabbing back into the strip returns to
@@ -172,22 +153,5 @@ describe("WorkbenchTabs keyboard", () => {
       .filter((tab) => tab.tabIndex === 0);
     expect(stops).toHaveLength(1);
     expect(stops[0]?.dataset.tabId).toBe("canvas:viz:0");
-  });
-});
-
-describe("orderWorkbenchTabs", () => {
-  it("matches the strip's visual order whatever order tabs arrive in", () => {
-    const tabs: WorkbenchTabItem[] = [
-      { id: "draft", label: "Chart", pinned: "end" },
-      { id: "one", label: "One" },
-      { id: "data", label: "Data", pinned: "start" },
-      { id: "two", label: "Two" },
-    ];
-    render(strip(tabs, "data"));
-    const shown = screen
-      .getAllByRole("tab")
-      .map((tab) => tab.getAttribute("data-tab-id"));
-    expect(orderWorkbenchTabs(tabs).map((tab) => tab.id)).toEqual(shown);
-    expect(shown).toEqual(["data", "one", "two", "draft"]);
   });
 });

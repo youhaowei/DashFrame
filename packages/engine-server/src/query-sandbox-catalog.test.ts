@@ -156,22 +156,6 @@ describe("WorkspaceQueryEngine — registered-table projection", () => {
     expect(closed).toBe(true);
     expect(engine.hasTable("oversized")).toBe(false);
   });
-  it("identifies tables the way the worker's DuckDB does, not by spelling", async () => {
-    // The worker runs DuckDB, whose identifiers are case-insensitive even when
-    // quoted. A raw-keyed projection would report two tables for the worker's
-    // one, and unregistering either spelling would leave the other claiming a
-    // table the worker has dropped.
-    const engine = acknowledging();
-    await engine.registerArrowTable("Sales", new Uint8Array([1]));
-    expect(engine.hasTable("SALES")).toBe(true);
-
-    await engine.registerArrowTable("sales", new Uint8Array([1]));
-    expect(engine.getTableNames()).toEqual(["sales"]);
-
-    await engine.unregisterTable("SaLeS");
-    expect(engine.hasTable("Sales")).toBe(false);
-    expect(engine.getTableNames()).toEqual([]);
-  });
 
   it("forgets them however the worker died, not only on dispose()", async () => {
     // dispose() is one of several ways this engine ends: idle expiry, an

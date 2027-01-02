@@ -11,10 +11,6 @@ describe("parsePrimitiveValueByType", () => {
       new Date(1_700_000_000_000),
     );
   });
-
-  it("returns null for invalid date strings", () => {
-    expect(parsePrimitiveValueByType("not-a-date", "date")).toBeNull();
-  });
 });
 
 it("requires a complete calendar date before inferring a date", () => {

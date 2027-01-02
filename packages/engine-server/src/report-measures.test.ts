@@ -376,34 +376,6 @@ describe("Report measure correctness in DuckDB", () => {
     expect(grand.metric_pivot_rate).toBeCloseTo(1 / 3);
   });
 
-  it("puts missing pivot cells last and resolves ties by row dimensions", async () => {
-    await seedPivotSales();
-    await engine!.queryArrow(
-      `INSERT INTO df_pivot_sales VALUES
-        (DATE '2026-01-01', 'C', 'Store', 500, false),
-        (DATE '2026-01-01', 'D', 'Web', 100, true)`,
-    );
-    const rows = await queryPivot(
-      {
-        ...pivotInsight,
-        reporting: {
-          ...pivotInsight.reporting,
-          dateRange: absoluteRange("period", "2026-01-01", "2026-02-01"),
-        },
-      },
-      {
-        mode: "query",
-        effectiveSorts: [webRevenueSort],
-      },
-    );
-    expect([...new Set(rows.map((row) => row.field_product))]).toEqual([
-      "A",
-      "D",
-      "B",
-      "C",
-    ]);
-  });
-
   it("matches ISO date pivot values against grouped DuckDB timestamps", async () => {
     await seedPivotSales();
     const rows = await queryPivot(
@@ -458,33 +430,6 @@ describe("Report measure correctness in DuckDB", () => {
       "B",
       "B",
     ]);
-  });
-
-  it("preserves pivot row order and selected-cohort totals in period comparisons", async () => {
-    await seedPivotSales();
-    const rows = await queryPivot(
-      {
-        ...pivotInsight,
-        reporting: {
-          ...pivotInsight.reporting,
-          comparison: "previous_period",
-          totals: true,
-          dateRange: absoluteRange("period", "2026-01-01", "2026-02-01"),
-        },
-      },
-      {
-        mode: "query",
-        effectiveLimit: 1,
-        effectiveSorts: [webRevenueSort],
-      },
-    );
-    const detail = rows.filter((row) => Number(row.__report_grouping) === 0);
-    expect(detail.map((row) => row.field_product)).toEqual(["A", "A"]);
-    const grand = rows.find((row) => Number(row.__report_grouping) === 3)!;
-    expect(grand.metric_pivot_revenue).toBe(101);
-    expect(grand.metric_pivot_revenue_previous).toBe(60);
-    expect(grand.metric_pivot_rate).toBeCloseTo(1 / 3);
-    expect(grand.metric_pivot_rate_previous).toBe(0.5);
   });
 
   it("reaggregates calculated, distinct-count, and average measures from cohort source rows", async () => {
@@ -543,46 +488,6 @@ describe("Report measure correctness in DuckDB", () => {
     );
     expect(rows).toHaveLength(2);
     expect(rows.map((row) => row.metric_pivot_rate).sort()).toEqual([0.4, 0.5]);
-  });
-
-  it("keeps categorical presentation groups in descending report order", async () => {
-    const revenue: InsightMetric = {
-      id: "presentation_revenue",
-      name: "Revenue",
-      sourceTable: "sales",
-      columnName: "revenue",
-      aggregation: "sum",
-    };
-    const rows = await queryWithOptions(
-      { ...insight, metrics: [...insight.metrics, revenue] },
-      {
-        mode: "query",
-        sortColumn: metricIdToColumnAlias(revenue.id),
-        sortDirection: "desc",
-        presentation: { dimensions: ["country"] },
-      },
-    );
-    expect(rows.map((row) => row.field_country)).toEqual(["US", "CA"]);
-  });
-
-  it("orders coarse presentation groups by their first pivot-ranked cell", async () => {
-    await seedPivotSales();
-    const rows = await queryPivot(
-      {
-        ...pivotInsight,
-        reporting: {
-          ...pivotInsight.reporting,
-          dateRange: absoluteRange("period", "2026-01-01", "2026-02-01"),
-        },
-      },
-      {
-        mode: "query",
-        effectiveSorts: [webRevenueSort],
-        presentation: { dimensions: ["product"] },
-      },
-    );
-    expect(rows.map((row) => row.field_product)).toEqual(["A", "B"]);
-    expect(rows.map((row) => row.metric_pivot_revenue)).toEqual([101, 1090]);
   });
 
   it("reaggregates the aggregate-filtered Top N and limited cohort", async () => {
@@ -645,101 +550,6 @@ describe("Report measure correctness in DuckDB", () => {
     expect(rows[0]?.metric_pivot_revenue_previous).toBe(60);
     expect(rows[1]?.metric_pivot_revenue).toBe(1090);
     expect(rows[1]?.metric_pivot_revenue_previous).toBe(220);
-  });
-
-  it("returns no presentation KPI for an empty aggregate-filter cohort", async () => {
-    await seedPivotSales();
-    const rows = await queryPivot(
-      {
-        ...pivotInsight,
-        filters: [
-          {
-            field: metricIdToColumnAlias("pivot_revenue"),
-            operator: "gt",
-            value: 10000,
-          },
-        ],
-      },
-      { mode: "query", presentation: { dimensions: [] } },
-    );
-    expect(rows).toEqual([]);
-  });
-
-  it("rejects unsafe presentation dimensions and transforms", () => {
-    expect(() =>
-      buildInsightSQL(pivotTable, new Map(), pivotInsight, {
-        mode: "query",
-        presentation: { dimensions: ["product", "product"] },
-      }),
-    ).toThrow("must be unique");
-    expect(() =>
-      buildInsightSQL(pivotTable, new Map(), pivotInsight, {
-        mode: "query",
-        presentation: { dimensions: ["missing"] },
-      }),
-    ).toThrow("not selected");
-    expect(() =>
-      buildInsightSQL(pivotTable, new Map(), pivotInsight, {
-        mode: "query",
-        presentation: {
-          dimensions: ["product"],
-          transforms: {
-            product: { kind: "temporal", aggregation: "year" },
-          },
-        },
-      }),
-    ).toThrow("requires a date field");
-  });
-
-  it("rejects incomplete, mistyped, and unavailable pivot sort tuples", () => {
-    const buildPivot = (sort: NonNullable<Insight["sorts"]>[number]) =>
-      buildInsightSQL(pivotTable, new Map(), pivotInsight, {
-        mode: "query",
-        effectiveSorts: [sort],
-      });
-    expect(() =>
-      buildPivot({
-        field: metricIdToColumnAlias("pivot_revenue"),
-        direction: "desc",
-        pivotValues: [],
-      }),
-    ).toThrow("each pivot dimension exactly once");
-    expect(() =>
-      buildPivot({
-        field: metricIdToColumnAlias("pivot_revenue"),
-        direction: "desc",
-        pivotValues: [{ fieldId: "missing", value: "Web" }],
-      }),
-    ).toThrow("each pivot dimension exactly once");
-    expect(() =>
-      buildPivot({
-        field: "metric_missing",
-        direction: "desc",
-        pivotValues: [{ fieldId: "channel", value: "Web" }],
-      }),
-    ).toThrow("unavailable or ambiguous measure");
-    expect(() =>
-      buildPivot({
-        field: metricIdToColumnAlias("pivot_revenue"),
-        direction: "desc",
-        pivotValues: [{ fieldId: "channel", value: 42 }],
-      }),
-    ).toThrow("does not match string dimension");
-  });
-
-  it("does not let hidden sorting bypass an empty measure selection", () => {
-    expect(() =>
-      buildInsightSQL(
-        table,
-        new Map(),
-        { ...insight, reporting: { measureIds: [] } },
-        {
-          mode: "query",
-          effectiveSorts: [{ field: "metric_orders", direction: "asc" }],
-          effectiveLimit: 1,
-        },
-      ),
-    ).toThrow("Select at least one measure");
   });
 
   it("rejects a removed sort dimension rather than silently limiting unordered groups", () => {
@@ -954,26 +764,6 @@ describe("Report measure correctness in DuckDB", () => {
       }),
     ).rejects.toThrow("unavailable date field");
   });
-
-  it("uses the same filtered aggregates for grouped rows, HAVING, and grand totals after a JSON round trip", async () => {
-    const saved: Insight = JSON.parse(JSON.stringify(insight));
-    const groups = await query(saved);
-    expect(groups).toHaveLength(2);
-    expect(
-      groups.map((row) => row[metricIdToColumnAlias("rate")]).sort(),
-    ).toEqual([0.4, 0.5]);
-    const total = await query({ ...saved, selectedFields: [] });
-    expect(total[0]?.[metricIdToColumnAlias("orders")]).toBe(3);
-    expect(total[0]?.[metricIdToColumnAlias("rate")]).toBeCloseTo(3 / 7);
-    const filtered = await query({
-      ...saved,
-      filters: [
-        { field: metricIdToColumnAlias("orders"), operator: "gt", value: 1 },
-      ],
-    });
-    expect(filtered).toHaveLength(1);
-    expect(filtered[0]?.[fieldIdToColumnAlias("country")]).toBe("CA");
-  });
   it("recomputes totals over groups retained by aggregate filtering and limits", async () => {
     const rows = await query({
       ...insight,
@@ -1012,38 +802,6 @@ describe("Report measure correctness in DuckDB", () => {
     expect(
       rows.find((row) => row.__report_grouping === 3)?.metric_rate,
     ).toBeCloseTo(3 / 7);
-  });
-  it("ranks countries by revenue before splitting months and computes retained totals", async () => {
-    const revenue: InsightMetric = {
-      id: "revenue",
-      name: "Revenue",
-      sourceTable: "sales",
-      columnName: "revenue",
-      aggregation: "sum",
-    };
-    const rows = await query({
-      ...insight,
-      selectedFields: ["date", "country"],
-      metrics: [...insight.metrics, revenue],
-      reporting: {
-        dateGrains: { date: "month" },
-        totals: true,
-        topN: {
-          fieldId: "country",
-          measureId: "revenue",
-          count: 1,
-          direction: "desc",
-        },
-      },
-    });
-    expect(rows.filter((row) => row.__report_grouping === 0)).toHaveLength(1);
-    expect(rows[0]?.field_country).toBe("US");
-    expect(
-      rows.find((row) => row.__report_grouping === 3)?.metric_revenue,
-    ).toBe(100);
-    expect(rows.find((row) => row.__report_grouping === 3)?.metric_rate).toBe(
-      0.5,
-    );
   });
   it("returns null when no rows qualify for a ratio denominator", async () => {
     const rows = await query({

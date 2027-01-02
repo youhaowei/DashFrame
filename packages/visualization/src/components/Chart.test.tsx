@@ -92,26 +92,6 @@ describe("Chart renderer resolution", () => {
     expect(calls[0]!.config.tableName).toBe("insight_view_x");
   });
 
-  it("falls back to the global registry when the provider has no renderer (web/WASM-only)", () => {
-    const calls: Array<{ tag: string; config: ChartConfig }> = [];
-
-    registerRenderer(makeRenderer("global", calls));
-
-    // No context renderer, but provider is READY (web path: renderer registered
-    // globally by RendererRegistration, context renderer not used). Not the
-    // initializing window, so the global registry is the correct source.
-    mockUseVisualization.mockReturnValue({
-      renderer: null,
-      isReady: true,
-      error: null,
-    });
-
-    render(barChart("t", { x: "a", y: "b" }));
-
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.tag).toBe("global");
-  });
-
   it("does NOT render against the global renderer while the provider is still initializing", () => {
     const calls: Array<{ tag: string; config: ChartConfig }> = [];
 

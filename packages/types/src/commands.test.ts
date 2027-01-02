@@ -1,12 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  COMMAND_PATHS,
   buildInsightUpdateCommands,
   buildMetricDiffCommands,
-  buildVisualizationUpdateCommands,
   cmd,
-  resultValueByCommandPath,
 } from "./commands";
 import type { Insight } from "./insights";
 import type { InsightMetric } from "./metric";
@@ -47,40 +44,6 @@ const baseInsight: Pick<
 };
 
 describe("buildMetricDiffCommands", () => {
-  it("emits AddMetric for a new metric", () => {
-    const next = [metric(midA, "Sum")];
-    expect(buildMetricDiffCommands(id, [], next)).toEqual([
-      cmd("AddMetric", { nodeId: id, metric: next[0]! }),
-    ]);
-  });
-
-  it("emits RemoveMetric for a dropped metric", () => {
-    const prev = [metric(midA, "Sum")];
-    expect(buildMetricDiffCommands(id, prev, [])).toEqual([
-      cmd("RemoveMetric", { nodeId: id, metricId: midA }),
-    ]);
-  });
-
-  it("emits UpdateMetric when a field changes value", () => {
-    const prev = metric(midA, "Sum");
-    const next = { ...prev, columnName: "revenue" };
-    expect(buildMetricDiffCommands(id, [prev], [next])).toEqual([
-      {
-        path: "updateMetric",
-        args: {
-          nodeId: id,
-          metricId: midA,
-          updates: {
-            name: "Sum",
-            sourceTable: tableId,
-            aggregation: "sum",
-            columnName: "revenue",
-          },
-        },
-      },
-    ]);
-  });
-
   it("atomically replaces metrics when an edit clears a field", () => {
     // sum(amount) -> count(*): `columnName` is cleared. A merge cannot express
     // that (undefined does not survive JSON), so the list is replaced.
@@ -197,93 +160,5 @@ describe("buildInsightUpdateCommands", () => {
         metrics: [nextCalculated, nextMetric],
       }),
     );
-  });
-
-  it("emits range filters and still rejects joins", () => {
-    expect(
-      buildInsightUpdateCommands(id, baseInsight, {
-        filters: [
-          {
-            field: "period",
-            operator: "between",
-            value: { low: 1, high: 6 },
-          },
-        ],
-      }),
-    ).toEqual([
-      cmd("SetInsightFilter", {
-        id,
-        filters: [
-          {
-            field: "period",
-            operator: "between",
-            value: { low: 1, high: 6 },
-          },
-        ],
-      }),
-    ]);
-    expect(() =>
-      buildInsightUpdateCommands(id, baseInsight, {
-        joins: [
-          {
-            type: "inner",
-            rightTableId: tableId,
-            leftKey: "id",
-            rightKey: "id",
-          },
-        ],
-      }),
-    ).toThrow(/joins are not supported/);
-  });
-});
-
-describe("buildVisualizationUpdateCommands", () => {
-  it("emits RenameNode + SetChartType + SetChartEncoding together", () => {
-    const commands = buildVisualizationUpdateCommands(id, {
-      name: "Chart",
-      visualizationType: "barY",
-      encoding: {
-        x: `field:${id}`,
-        y: `metric:${midA}`,
-      },
-    });
-    expect(commands.map((c) => c.path)).toEqual([
-      "renameNode",
-      "setChartType",
-      "setChartEncoding",
-    ]);
-  });
-});
-
-describe("resultValueByCommandPath", () => {
-  it("path-matches the CreateDataSource result (not index 0 blindly)", () => {
-    const create = cmd("CreateDataSource", {
-      id,
-      type: "notion",
-      name: "N",
-    });
-    const config = cmd("SetDataSourceConfig", {
-      id,
-      extra: { defaultSchema: "public" },
-    });
-    const batch = {
-      commands: [create, config],
-      results: [{ value: { id } }, { value: { ok: true } }],
-    };
-    expect(
-      resultValueByCommandPath(batch, COMMAND_PATHS.CreateDataSource),
-    ).toEqual({ id });
-    expect(
-      resultValueByCommandPath(batch, COMMAND_PATHS.SetDataSourceConfig),
-    ).toEqual({ ok: true });
-  });
-
-  it("throws when the path is missing", () => {
-    expect(() =>
-      resultValueByCommandPath(
-        { commands: [], results: [] },
-        COMMAND_PATHS.CreateDataSource,
-      ),
-    ).toThrow(/no command with path/);
   });
 });

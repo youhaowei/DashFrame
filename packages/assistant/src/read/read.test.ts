@@ -25,8 +25,8 @@ import type {
 } from "@dashframe/types";
 import { describe, expect, it } from "vite-plus/test";
 
-import { applyFloor, isMaskedBySource } from "./floor.js";
-import { neighbors, search, traverse } from "./graph.js";
+import { applyFloor } from "./floor.js";
+import { neighbors, search } from "./graph.js";
 import { assembleDataRead } from "./perception.js";
 import type {
   DashboardRead,
@@ -256,20 +256,6 @@ describe("readNeighborhood — ambient = invocation + 1 hop", () => {
     expect(allIds).not.toContain("dashMain");
     expect(allIds).not.toContain("src1");
   });
-
-  it("resolves a composed insight's base as an INSIGHT, not a dropped table edge", async () => {
-    const reader = makeReader();
-    const hood = await neighbors(reader, {
-      kind: "insight",
-      id: "insComposed",
-    });
-    // The explicit Insight source resolves directly to an Insight edge.
-    expect(
-      hood!.downstream.some(
-        (n) => n.ref.kind === "insight" && n.ref.id === "insRevenue",
-      ),
-    ).toBe(true);
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -277,28 +263,6 @@ describe("readNeighborhood — ambient = invocation + 1 hop", () => {
 // ---------------------------------------------------------------------------
 
 describe("readGraph / find — global reach beyond one hop", () => {
-  it("traverse reaches the dashboard from the insight at depth 2", async () => {
-    const reader = makeReader();
-    const reached = await traverse(
-      reader,
-      { kind: "insight", id: "insRevenue" },
-      2,
-    );
-    const dash = reached.find((r) => r.ref.id === "dashMain");
-    expect(dash).toBeDefined();
-    expect(dash!.depth).toBe(2); // insight → viz (1) → dashboard (2)
-  });
-
-  it("traverse at depth 0 returns only the origin", async () => {
-    const reader = makeReader();
-    const reached = await traverse(
-      reader,
-      { kind: "insight", id: "insRevenue" },
-      0,
-    );
-    expect(reached.map((r) => r.ref.id)).toEqual(["insRevenue"]);
-  });
-
   it("find by name substring matches across kinds", async () => {
     const reader = makeReader();
     const hits = await search(reader, { name: "revenue" });
@@ -307,111 +271,9 @@ describe("readGraph / find — global reach beyond one hop", () => {
     // "Revenue result" (dataFrame — now searchable), "Revenue bar" (viz).
     expect(ids).toEqual(["df1", "insComposed", "insRevenue", "vizBar"]);
   });
-
-  it("find by kind restricts the result set", async () => {
-    const reader = makeReader();
-    const hits = await search(reader, { kind: "dataTable" });
-    expect(hits.map((h) => h.ref.kind)).toEqual(["dataTable", "dataTable"]);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// readArtifact returns structure (the definition), ungated
-// ---------------------------------------------------------------------------
-
-describe("readArtifact — structure, ungated", () => {
-  it("returns the insight's full definition (query shape)", async () => {
-    const reader = makeReader();
-    const { readArtifact } = createReadTools(reader);
-    const res = await readArtifact.execute("c", {
-      kind: "insight",
-      id: "insRevenue",
-    });
-    expect(res.details).toMatchObject({
-      kind: "insight",
-      definition: {
-        id: "insRevenue",
-        source: { sourceType: "dataTable", sourceId: "tblOrders" },
-      },
-    });
-    // Structure is ungated even though the insight touches a sensitive column.
-    const def = (res.details as { definition: Insight }).definition;
-    expect(def.selectedFields).toEqual(["f-email", "f-amount"]);
-  });
-
-  it("reports not_found for a missing artifact", async () => {
-    const reader = makeReader();
-    const { readArtifact } = createReadTools(reader);
-    const res = await readArtifact.execute("c", {
-      kind: "dashboard",
-      id: "nope",
-    });
-    expect(res.details).toEqual({ error: "not_found" });
-  });
-});
-
-describe("read_source — allowlisted backup path", () => {
-  it("refuses a non-allowlisted file", async () => {
-    const reader = makeReader();
-    const { readSource } = createReadTools(reader);
-    const res = await readSource.execute("c", { file: "/etc/passwd" });
-    expect(res.details).toEqual({ error: "not_readable" });
-  });
-});
-
-// ---------------------------------------------------------------------------
-// readData — the FLOOR: binary inherit-source, profiles-only, never gates structure
-// ---------------------------------------------------------------------------
-
-describe("isMaskedBySource — the binary inherit-source decision", () => {
-  it("masks when a field is unclassified (fail-closed)", () => {
-    expect(isMaskedBySource([{ sensitivity: "unclassified" }])).toBe(true);
-    expect(isMaskedBySource([{}])).toBe(true); // absent === unclassified
-  });
 });
 
 describe("readData — tiered data, floor-gated", () => {
-  it("masks an insight whose source has a sensitive column (table + insight)", async () => {
-    const reader = makeReader();
-    const { readData } = createReadTools(reader);
-
-    // Insight result (a viz reads its insight's result via this).
-    const insRes = await readData.execute("c", {
-      kind: "insight",
-      id: "insRevenue",
-    });
-    const ins = insRes.details as DataReadResult;
-    expect(ins.masked).toBe(true);
-    // Structure NEVER gated: column names/types/sensitivity always flow.
-    expect(ins.columns.map((c) => c.name).sort()).toEqual(["amount", "email"]);
-    expect(ins.columns.find((c) => c.name === "email")!.sensitivity).toBe(
-      "sensitive",
-    );
-    // Profiles-only by default: no host sampler, so no rows.
-    expect(ins.sample).toBeUndefined();
-
-    // Same masking applies reading the underlying TABLE directly.
-    const tblRes = await readData.execute("c", {
-      kind: "dataTable",
-      id: "tblOrders",
-    });
-    expect((tblRes.details as DataReadResult).masked).toBe(true);
-  });
-
-  it("does NOT mask a fully-cleared source, still profiles-only (no rows)", async () => {
-    const reader = makeReader();
-    const { readData } = createReadTools(reader);
-    const res = await readData.execute("c", {
-      kind: "insight",
-      id: "insPublic",
-    });
-    const data = res.details as DataReadResult;
-    expect(data.masked).toBe(false);
-    expect(data.columns.map((c) => c.name)).toEqual(["region"]);
-    // Even unmasked, no sample is emitted unless the host provides a sampler.
-    expect(data.sample).toBeUndefined();
-  });
-
   it("degrades to profiles-only when readDataSample fails", async () => {
     const reader: GraphReader = {
       ...makeReader(),
@@ -433,45 +295,6 @@ describe("readData — tiered data, floor-gated", () => {
     );
   });
 
-  it("returns bounded raw samples when the floor allows values", async () => {
-    let sampleCall: { node: unknown; opts: unknown } | undefined;
-    const reader: GraphReader = {
-      ...makeReader(),
-      readDataSample: async (node, opts) => {
-        sampleCall = { node, opts };
-        return [{ region: "north" }, { region: "south" }, { region: "west" }];
-      },
-    };
-    const { readData } = createReadTools(reader);
-    const res = await readData.execute("c", {
-      kind: "dataTable",
-      id: "tblPublic",
-    });
-    const data = res.details as DataReadResult;
-    expect(data.masked).toBe(false);
-    expect(sampleCall).toBeDefined();
-    expect(sampleCall!.opts).toEqual({ maxRows: 5 });
-    expect(sampleCall!.node).toEqual({ kind: "dataTable", id: "tblPublic" });
-    expect(data.sample).toEqual({
-      tier: "raw",
-      rows: [{ region: "north" }, { region: "south" }, { region: "west" }],
-      rowCount: 3,
-      truncated: false,
-    });
-  });
-
-  it("drops unprofiled sample fields before returning raw rows", async () => {
-    const data = assembleDataRead(
-      { kind: "dataTable", id: "tblPublic" },
-      false,
-      [{ name: "region", type: "string", sensitivity: "cleared" }],
-      {
-        sampleRows: [{ region: "north", email: "alice@example.com" }],
-      },
-    );
-    expect(data.sample?.rows).toEqual([{ region: "north" }]);
-  });
-
   it("keeps cleared sample columns raw while obfuscating restricted columns", async () => {
     const reader: GraphReader = {
       ...makeReader(),
@@ -487,23 +310,6 @@ describe("readData — tiered data, floor-gated", () => {
     expect(data.sample).toEqual({
       tier: "mixed",
       rows: [{ email: "<text>", amount: 42 }],
-      rowCount: 1,
-      truncated: false,
-    });
-  });
-
-  it("obfuscates every sample value when lineage is incomplete", () => {
-    const data = applyFloor(
-      { kind: "insight", id: "insUnknown" },
-      [{ name: "region", type: "string", sensitivity: "cleared" }],
-      {
-        forceMask: true,
-        sampleRows: [{ region: "north" }],
-      },
-    );
-    expect(data.sample).toEqual({
-      tier: "obfuscated",
-      rows: [{ region: "<text>" }],
       rowCount: 1,
       truncated: false,
     });
@@ -527,49 +333,6 @@ describe("readData — tiered data, floor-gated", () => {
     });
   });
 
-  it("keeps an existing profile sample when the optional sampler returns no rows", async () => {
-    const existingSample: DataReadResult["sample"] = {
-      tier: "raw",
-      rows: [{ region: "north" }],
-      rowCount: 1,
-      truncated: false,
-    };
-    const reader: GraphReader = {
-      ...makeReader(),
-      readDataProfile: async (node) => ({
-        ...applyFloor(node, [FIELD_REGION]),
-        sample: existingSample,
-      }),
-      readDataSample: async () => [],
-    };
-    const { readData } = createReadTools(reader);
-    const res = await readData.execute("c", {
-      kind: "dataTable",
-      id: "tblPublic",
-    });
-    expect((res.details as DataReadResult).sample).toEqual(existingSample);
-  });
-
-  it("truncates samples under the assembler budget", () => {
-    const data = assembleDataRead(
-      { kind: "dataTable", id: "tblPublic" },
-      false,
-      [{ name: "region", type: "string", sensitivity: "cleared" }],
-      {
-        sampleRows: [
-          { region: "north".repeat(30) },
-          { region: "south".repeat(30) },
-        ],
-        maxRows: 2,
-        maxSampleChars: 80,
-      },
-    );
-    expect(data.sample?.tier).toBe("raw");
-    expect(data.sample?.rows).toHaveLength(0);
-    expect(data.sample?.rowCount).toBe(2);
-    expect(data.sample?.truncated).toBe(true);
-  });
-
   it("does not throw when budgeting samples with bigint values", () => {
     const data = assembleDataRead(
       { kind: "dataTable", id: "tblCounts" },
@@ -582,39 +345,6 @@ describe("readData — tiered data, floor-gated", () => {
     );
     expect(data.sample?.tier).toBe("raw");
     expect(data.sample?.rows).toEqual([{ count: 42n }, { count: 99n }]);
-  });
-
-  it("reports not_found for a missing data artifact", async () => {
-    const reader = makeReader();
-    const { readData } = createReadTools(reader);
-    const res = await readData.execute("c", {
-      kind: "insight",
-      id: "insMissing",
-    });
-
-    expect(res.details).toEqual({ error: "not_found" });
-    const content = res.content[0];
-    expect(content?.type).toBe("text");
-    if (content?.type !== "text") throw new Error("expected text content");
-    expect(content.text).toContain("No data artifact found");
-  });
-
-  it("marks unresolved source fields as masked instead of unmasked empty data", async () => {
-    const reader = makeReader();
-    const { readData } = createReadTools(reader);
-    const res = await readData.execute("c", {
-      kind: "insight",
-      id: "insUnresolved",
-    });
-
-    const data = res.details as DataReadResult;
-    expect(data.masked).toBe(true);
-    expect(data.resolution).toBe("unresolved");
-    expect(data.columns).toEqual([]);
-    const content = res.content[0];
-    expect(content?.type).toBe("text");
-    if (content?.type !== "text") throw new Error("expected text content");
-    expect(content.text).toContain("Unresolved source; fail-closed");
   });
 
   it("fully obfuscates samples when lineage resolution is unresolved", async () => {

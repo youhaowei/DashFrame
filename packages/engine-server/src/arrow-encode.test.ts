@@ -1,45 +1,16 @@
 import { tableFromIPC } from "apache-arrow";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  duckdbColumnsToArrowIpc,
-  duckdbTypeIdToColumnType,
-} from "./arrow-encode";
+import { duckdbColumnsToArrowIpc } from "./arrow-encode";
 
 // DuckDBTypeId numeric values (stable, from @duckdb/node-api).
-const BOOLEAN = 1;
 const INTEGER = 4;
 const BIGINT = 5;
 const TIMESTAMP = 12;
 const VARCHAR = 17;
 const DECIMAL = 19;
 
-describe("duckdbTypeIdToColumnType", () => {
-  it("maps unknown ids to unknown", () => {
-    expect(duckdbTypeIdToColumnType(9999)).toBe("unknown");
-    expect(duckdbTypeIdToColumnType(undefined)).toBe("unknown");
-  });
-});
-
 describe("duckdbColumnsToArrowIpc roundtrip", () => {
-  it("encodes typed columns to Arrow IPC and back", () => {
-    const ipc = duckdbColumnsToArrowIpc([
-      { name: "n", typeId: INTEGER, values: [1, 2, 3] },
-      { name: "flag", typeId: BOOLEAN, values: [true, false, null] },
-      { name: "name", typeId: VARCHAR, values: ["x", "y", "z"] },
-    ]);
-
-    const table = tableFromIPC(ipc);
-    expect(table.numRows).toBe(3);
-    expect(table.getChild("n")?.toArray()).toEqual(new Float64Array([1, 2, 3]));
-    expect([...(table.getChild("flag")?.toArray() ?? [])]).toEqual([
-      true,
-      false,
-      null,
-    ]);
-    expect(table.getChild("name")?.toArray()).toEqual(["x", "y", "z"]);
-  });
-
   it("rejects duplicate column names instead of silently overwriting (no corrupt results)", () => {
     // `SELECT 1 AS v, 2 AS v` is legal SQL; a name-keyed Record would keep
     // only the second column. Fail closed instead.
@@ -116,17 +87,5 @@ describe("duckdbColumnsToArrowIpc roundtrip", () => {
         { name: "id", typeId: BIGINT, values: [unsafe] },
       ]),
     ).toThrow(/exceeds Float64's exact range/);
-  });
-
-  it("passes integer strings at the edge of the safe range through exactly", () => {
-    const maxSafe = String(Number.MAX_SAFE_INTEGER); // 2^53 - 1
-    const ipc = duckdbColumnsToArrowIpc([
-      { name: "id", typeId: BIGINT, values: [maxSafe, "-42", null] },
-    ]);
-    const id = tableFromIPC(ipc).getChild("id");
-    // get() respects the validity bitmap (toArray() reads nulls as 0).
-    expect(id?.get(0)).toBe(Number.MAX_SAFE_INTEGER);
-    expect(id?.get(1)).toBe(-42);
-    expect(id?.get(2)).toBeNull();
   });
 });

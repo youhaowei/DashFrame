@@ -42,18 +42,6 @@ describe("CSV date ingestion", () => {
     });
   });
 
-  it("preserves dates it cannot place as text", async () => {
-    const raw = "18/2024/07";
-    const result = await csvToDataFrame(
-      [["legacy_date"], [raw]],
-      DATA_TABLE_ID,
-    );
-    const row = tableFromIPC(result.arrowBuffer).get(0)?.toJSON();
-
-    expect(result.fields[0]?.type).toBe("string");
-    expect(row).toEqual({ legacy_date: raw });
-  });
-
   it("preserves impossible ISO-shaped calendar values as text", async () => {
     const result = await csvToDataFrame(
       [

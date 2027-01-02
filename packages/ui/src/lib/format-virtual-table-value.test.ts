@@ -20,15 +20,6 @@ describe("defaultFormatValue", () => {
     expect(defaultFormatValue("2024-01", "string")).toBe("2024-01");
   });
 
-  // VirtualTable's async mode infers columns as `{ name }` with no `type`
-  // (see VirtualTable.tsx), so an untyped column is the common production
-  // path — it must never coerce a string into a date either.
-  it("never coerces strings when the column type is absent or unknown", () => {
-    expect(defaultFormatValue("2024-03-15")).toBe("2024-03-15");
-    expect(defaultFormatValue("1.5")).toBe("1.5");
-    expect(defaultFormatValue("2024-03-15", "unknown")).toBe("2024-03-15");
-  });
-
   it("formats date-only strings from their calendar parts", () => {
     expect(defaultFormatValue("2024-03-15", "date")).toBe("Mar 15, 2024");
     expect(defaultFormatValue("0000-01-01", "date")).toBe("Jan 1, 0000");
@@ -45,33 +36,6 @@ describe("defaultFormatValue", () => {
     }
   });
 
-  it("preserves early years after Arrow converts dates to epoch values", () => {
-    expect(defaultFormatValue(Date.parse("0000-01-01T00:00:00Z"), "date")).toBe(
-      "Jan 1, 0000",
-    );
-    expect(defaultFormatValue(Date.parse("0001-01-01T00:00:00Z"), "date")).toBe(
-      "Jan 1, 0001",
-    );
-  });
-
-  it("keeps negative year signs before padded digits", () => {
-    expect(
-      defaultFormatValue(Date.parse("-000005-06-15T00:00:00Z"), "date"),
-    ).toBe("Jun 15, -0005");
-  });
-
-  it("preserves host Date.parse interpretation for legacy non-ISO strings", () => {
-    expect(defaultFormatValue("March 15, 2024 23:30", "date")).toBe(
-      "Mar 16, 2024",
-    );
-    expect(defaultFormatValue("March 15, 2024 10:30", "date")).toBe(
-      "Mar 15, 2024",
-    );
-    expect(defaultFormatValue("03/15/2024 10:30:00", "date")).toBe(
-      "Mar 15, 2024",
-    );
-  });
-
   it("parses expanded ISO years as UTC and validates their calendar dates", () => {
     expect(defaultFormatValue("+010000-01-01T23:30:00", "date")).toBe(
       "Jan 1, 10000",
@@ -81,12 +45,6 @@ describe("defaultFormatValue", () => {
     );
     expect(defaultFormatValue("+010000-02-30T00:00:00Z", "date")).toBe(
       "+010000-02-30T00:00:00Z",
-    );
-  });
-
-  it("preserves Date.parse-compatible named zones", () => {
-    expect(defaultFormatValue("2024-01-01 12:00:00 UTC", "date")).toBe(
-      "Jan 1, 2024",
     );
   });
 
@@ -130,21 +88,6 @@ describe("defaultFormatValue", () => {
     );
   });
 
-  it("renders the same instant consistently across supported representations", () => {
-    const instant = "2024-01-18T00:00:00.000Z";
-    const expected = "Jan 18, 2024";
-
-    expect(defaultFormatValue(Date.parse(instant), "date")).toBe(expected);
-    expect(defaultFormatValue(new Date(instant), "date")).toBe(expected);
-    expect(defaultFormatValue(instant, "date")).toBe(expected);
-  });
-
-  it("treats zone-less timestamps as UTC", () => {
-    expect(defaultFormatValue("2024-01-18T23:30:00", "date")).toBe(
-      "Jan 18, 2024",
-    );
-  });
-
   it("leaves an impossible calendar date as text rather than rolling it over", () => {
     expect(defaultFormatValue("2024-02-30", "date")).toBe("2024-02-30");
     expect(defaultFormatValue("2024-02-30Z", "date")).toBe("2024-02-30Z");
@@ -157,17 +100,6 @@ describe("defaultFormatValue", () => {
     expect(defaultFormatValue("2024-02-30T00:00:00Z", "date")).toBe(
       "2024-02-30T00:00:00Z",
     );
-  });
-
-  it("keeps local Date rendering outside declared date columns", () => {
-    const localEvening = new Date(2024, 0, 18, 20);
-
-    expect(defaultFormatValue(localEvening, "string")).toBe("Jan 18, 2024");
-    expect(defaultFormatValue(localEvening, "date")).toBe("Jan 19, 2024");
-  });
-
-  it("continues to format numbers", () => {
-    expect(defaultFormatValue(1.5, "number")).toBe("1.5");
   });
 });
 

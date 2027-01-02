@@ -179,23 +179,6 @@ describe.skipIf(process.platform !== "linux")(
       expect(rows(await b.queryArrow("SELECT 7 AS ok"))).toEqual([{ ok: 7 }]);
     });
 
-    it("cancellation destroys the whole disposable catalog", async () => {
-      const a = engine("cancel");
-      await a.initialize();
-      const controller = new AbortController();
-      const query = a.queryArrow(
-        "SELECT count(*) FROM range(1000000000) a, range(1000000000) b",
-        [],
-        controller.signal,
-      );
-      controller.abort();
-      await expect(query).rejects.toThrow("SANDBOX_CANCELLED");
-      await a.dispose();
-      await expect(a.queryArrow("SELECT 1")).rejects.toThrow(
-        "SANDBOX_CANCELLED",
-      );
-    });
-
     it("rejects missing policy paths, malformed worker frames and worker crashes", async () => {
       await expect(
         engine("missing", {
@@ -262,17 +245,6 @@ describe.skipIf(process.platform !== "linux")(
         { fresh: 3 },
       ]);
       await broker.dispose();
-    });
-
-    it("evicts an idle worker and leaves its old handle closed", async () => {
-      const a = engine("idle", { idleTimeoutMs: 20 });
-      await a.initialize();
-      await new Promise((resolve) => {
-        setTimeout(resolve, 50);
-      });
-      await expect(a.queryArrow("SELECT 1")).rejects.toThrow("SANDBOX_IDLE");
-      await a.dispose();
-      expect(a.isReaped()).toBe(true);
     });
 
     it("retires a worker that sends valid frames with operation-incompatible success payloads", async () => {

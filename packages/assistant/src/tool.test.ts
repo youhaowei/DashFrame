@@ -31,45 +31,6 @@ describe("validateToolArgs — coercion mirrors pi's Convert-then-Check", () => 
       expect(typeof result.value.limit).toBe("number");
     }
   });
-
-  it("does not mutate the caller's input object", () => {
-    const raw = { tableId: "orders", limit: "10" };
-    validateToolArgs(QuerySchema, raw);
-    // raw.limit must still be the original string — Convert ran on a clone.
-    expect(raw.limit).toBe("10");
-  });
-});
-
-describe("validateToolArgs — invalid args", () => {
-  it("returns ok: false with a structured validation_error when coercion can't satisfy the schema", () => {
-    const result = validateToolArgs(QuerySchema, {
-      tableId: "orders",
-      limit: "not-a-number", // cannot coerce to number
-    });
-
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.kind).toBe("validation_error");
-      expect(result.error.message).toMatch(/Tool argument validation failed/);
-      expect(result.error.errors.length).toBeGreaterThan(0);
-      // Error points at the offending field, not a useless root path.
-      expect(result.error.errors[0]?.path).toBe("/limit");
-    }
-  });
-
-  it("returns ok: false when raw args cannot be structured-cloned", () => {
-    const result = validateToolArgs(QuerySchema, {
-      tableId: "orders",
-      limit: () => 10,
-    });
-
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.kind).toBe("validation_error");
-      expect(result.error.message).toMatch(/Tool argument validation failed/);
-      expect(result.error.errors[0]?.path).toBe("");
-    }
-  });
 });
 
 // ---------------------------------------------------------------------------

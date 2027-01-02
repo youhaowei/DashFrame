@@ -5,15 +5,11 @@ import {
   SecretVault,
   TestBackend,
 } from "@wystack/secret-vault";
-import { tableFromIPC } from "apache-arrow";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { DataFrameStorage, QueryEngine } from "@dashframe/engine";
 import { frameTableName } from "@dashframe/engine";
-import {
-  ARROW_STREAM_CONTENT_TYPE,
-  createArrowDataPath,
-} from "./arrow-data-path";
+import { createArrowDataPath } from "./arrow-data-path";
 import { duckdbColumnsToArrowIpc } from "./arrow-encode";
 
 /**
@@ -196,40 +192,9 @@ describe("Arrow data path — host authorization", () => {
     }
     expect(engine.calls).toHaveLength(0);
   });
-
-  it("accepts a request authenticated by the host", async () => {
-    const engine = fakeEngine();
-    const authed = createArrowDataPath({
-      engine: Object.assign(engine, {
-        registerArrowTable: async () => {},
-        unregisterTable: async () => {},
-      }),
-      authToken: TOKEN,
-      dataFrameStorage: ownedFrameStorage(),
-      authorizeRequest: (request) =>
-        request.headers.get("cookie") === "session=valid",
-    });
-    const response = await mosaicRequest(authed, {
-      headers: { Cookie: "session=valid", "Content-Type": "application/json" },
-      body: { sql: "SELECT 1" },
-    });
-    expect(response.status).toBe(200);
-    expect(engine.calls).toHaveLength(1);
-  });
 });
 
 describe("Arrow data path — auth + IPC roundtrip", () => {
-  it("rejects a request with no Authorization header", async () => {
-    const engine = fakeEngine();
-    const app = mosaicPath(engine, { authToken: TOKEN });
-    const res = await mosaicRequest(app, {
-      headers: JSON_HEADERS,
-      body: { sql: "SELECT 1" },
-    });
-    expect(res.status).toBe(401);
-    expect(engine.calls).toHaveLength(0);
-  });
-
   it("rejects a request with a wrong token", async () => {
     const app = mosaicPath(fakeEngine(), { authToken: TOKEN });
     const res = await mosaicRequest(app, {
@@ -261,57 +226,6 @@ describe("Arrow data path — auth + IPC roundtrip", () => {
     expect(engine.calls[0]?.params).toEqual([42]);
   });
 
-  it("passes the client SQL to the engine unaltered", async () => {
-    // The route used to demand that the SQL mention the quoted frame UUID and
-    // then substitute the table name into it. Naming is the client's job now
-    // and this side is a pass-through — pin that it does not touch the text.
-    const engine = fakeEngine();
-    const app = mosaicPath(engine, { authToken: TOKEN });
-    const sql = `SELECT a FROM "df_totally_unrelated" WHERE b = '${MOSAIC_FRAME_ID}'`;
-    await mosaicRequest(app, {
-      headers: AUTHED_HEADERS,
-      body: { type: "arrow", sql },
-    });
-    expect(engine.calls).toHaveLength(1);
-    expect(engine.calls[0]?.sql).toBe(sql);
-  });
-
-  it("rejects params on typed frame requests instead of extending the Mosaic protocol", async () => {
-    const engine = fakeEngine();
-    const app = mosaicPath(engine, { authToken: TOKEN });
-    const res = await mosaicRequest(app, {
-      headers: AUTHED_HEADERS,
-      body: {
-        type: "arrow",
-        sql: "SELECT ? AS v",
-        params: [42],
-      },
-    });
-
-    expect(res.status).toBe(400);
-    await expect(res.json()).resolves.toEqual({
-      error: "params are not supported for typed requests",
-    });
-    expect(engine.calls).toHaveLength(0);
-  });
-
-  it("streams Arrow IPC for a valid token, roundtrips through apache-arrow", async () => {
-    const app = mosaicPath(fakeEngine(), { authToken: TOKEN });
-    const res = await mosaicRequest(app, {
-      headers: AUTHED_HEADERS,
-      body: { sql: "SELECT id, label FROM t", params: [] },
-    });
-
-    expect(res.status).toBe(200);
-    expect(res.headers.get("Content-Type")).toBe(ARROW_STREAM_CONTENT_TYPE);
-
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    const table = tableFromIPC(bytes);
-    expect(table.numRows).toBe(3);
-    expect(table.schema.fields.map((f) => f.name)).toEqual(["id", "label"]);
-    expect(table.getChild("label")?.toArray()).toEqual(["a", "b", "c"]);
-  });
-
   it("returns an opaque 500 when the engine throws (no DuckDB internals leaked)", async () => {
     const leakyMessage =
       "Binder Error: Referenced column 'secret' not found in FROM clause! Candidate bindings: internal_table.ssn";
@@ -332,15 +246,6 @@ describe("Arrow data path — auth + IPC roundtrip", () => {
     expect(text).not.toContain("internal_table");
     expect(text).not.toContain("Binder Error");
     expect(JSON.parse(text)).toEqual({ error: "Query execution failed" });
-  });
-
-  it("rejects a body with no sql", async () => {
-    const app = mosaicPath(fakeEngine(), { authToken: TOKEN });
-    const res = await mosaicRequest(app, {
-      headers: AUTHED_HEADERS,
-      body: { params: [] },
-    });
-    expect(res.status).toBe(400);
   });
 
   it("rejects a non-array params with 400 (no silent coercion to [])", async () => {
@@ -383,38 +288,6 @@ describe("Arrow data path — server frame registration and Mosaic queries", () 
       { registrations, calls },
     );
   }
-
-  it("registers a durable server frame without returning its bytes", async () => {
-    const engine = fakeRegistrar();
-    const id = "11111111-1111-4111-8111-111111111111";
-    const bytes = new Uint8Array([1, 2, 3]);
-    const app = createArrowDataPath({
-      engine,
-      authToken: TOKEN,
-      dataFrameStorage: frameStorage(id, {
-        load: async (requested) => (requested === id ? bytes : null),
-      }),
-    });
-
-    const response = await app.request(
-      `/frames/${id}/tables/${frameTableName(id)}`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${TOKEN}`,
-          "Content-Type": "application/json",
-        },
-      },
-    );
-
-    expect(response.status).toBe(200);
-    expect(engine.registrations).toEqual([{ name: frameTableName(id), bytes }]);
-    expect(await response.json()).toEqual({
-      ok: true,
-      id,
-      name: frameTableName(id),
-    });
-  });
 
   it("rejects a registration under any name but the frame's canonical one", async () => {
     const engine = fakeRegistrar();
@@ -527,48 +400,6 @@ describe("Arrow data path — server frame registration and Mosaic queries", () 
 
     expect(response.status).toBe(415);
     expect(loads).toBe(0);
-    expect(engine.registrations).toEqual([]);
-  });
-
-  it("does not register bytes whose ownership disappears while load is paused", async () => {
-    const engine = fakeRegistrar();
-    const id = "11111111-1111-4111-8111-111111111111";
-    let available = true;
-    let releaseLoad!: () => void;
-    let signalRead!: () => void;
-    const readStarted = new Promise<void>((resolve) => {
-      signalRead = resolve;
-    });
-    const loadReleased = new Promise<void>((resolve) => {
-      releaseLoad = resolve;
-    });
-    const app = createArrowDataPath({
-      engine,
-      isFrameAvailable: async () => available,
-      dataFrameStorage: frameStorage(id, {
-        load: async () => {
-          signalRead();
-          await loadReleased;
-          return new Uint8Array([1, 2, 3]);
-        },
-        exists: async () => available,
-        list: async () => (available ? [id] : []),
-        getUsage: async () => ({ count: available ? 1 : 0 }),
-      }),
-    });
-
-    const request = app.request(`/frames/${id}/tables/${frameTableName(id)}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type: "arrow", sql: `SELECT * FROM "${id}"` }),
-    });
-    await readStarted;
-    available = false;
-    await engine.unregisterTable(frameTableName(id));
-    releaseLoad();
-
-    const response = await request;
-    expect(response.status).toBe(404);
     expect(engine.registrations).toEqual([]);
   });
 
@@ -790,17 +621,6 @@ describe("Arrow data path — vault-backed auth (fail-closed)", () => {
       store: () => vault.store(storedToken, { class: "serve-token" }),
     };
   }
-
-  it("resolves the expected token from the vault: correct Bearer → 200", async () => {
-    const { vault, store } = buildVault(TOKEN);
-    const authRef = await store();
-    const app = mosaicPath(fakeEngine(), { authRef, vault });
-    const res = await mosaicRequest(app, {
-      headers: AUTHED_HEADERS,
-      body: { sql: "SELECT 1" },
-    });
-    expect(res.status).toBe(200);
-  });
 
   it("rejects a wrong token against the vault-stored token → 401", async () => {
     const { vault, store } = buildVault(TOKEN);

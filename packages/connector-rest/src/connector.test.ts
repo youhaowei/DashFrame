@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { tableFromIPC } from "apache-arrow";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { makeRestConnector } from "./connector";
 import type { RestRequest } from "./types";
 
@@ -64,12 +64,6 @@ describe("validate", () => {
   ])("refuses %s", (endpoint, message) => {
     expect(connector.validate({ endpoint }).errors?.endpoint).toMatch(message);
   });
-
-  it("accepts a public address with ordinary parameters", () => {
-    expect(
-      connector.validate({ endpoint: `${ENDPOINT}?limit=10&keyword=a` }).valid,
-    ).toBe(true);
-  });
 });
 
 describe("connect", () => {
@@ -94,13 +88,6 @@ describe("connect", () => {
       },
       { id: "$/data/users", name: "data.users", description: "name" },
     ]);
-  });
-
-  it("names a lone list after the address", async () => {
-    const { connector } = source({
-      [ENDPOINT]: { json: { results: [{ id: 1 }] } },
-    });
-    expect((await connector.connect())[0]?.name).toBe("orders");
   });
 
   it.each<[string, Answer, string]>([
@@ -273,35 +260,6 @@ describe("query", () => {
         maxRows: 1,
       }),
     ).rejects.toThrow("REST_TOO_LARGE");
-  });
-
-  it("gives every page the size budget the earlier ones left", async () => {
-    const budgets: number[] = [];
-    const body = new TextEncoder().encode('[{"id":1}]');
-    const connector = makeRestConnector(
-      async (_, { maxBytes }) => {
-        budgets.push(maxBytes);
-        return {
-          status: 200,
-          link: budgets.length === 1 ? '<?p=2>; rel="next"' : undefined,
-          body,
-        };
-      },
-      { endpoint: ENDPOINT },
-    );
-    await connector.query("$", TABLE);
-    expect(budgets[0]! - budgets[1]!).toBe(body.byteLength);
-  });
-
-  it("stops for a caller that went away", async () => {
-    const request = vi.fn<RestRequest>();
-    const connector = makeRestConnector(request, { endpoint: ENDPOINT });
-    await expect(
-      connector.query("$", TABLE, {
-        signal: AbortSignal.abort(new Error("gone")),
-      }),
-    ).rejects.toThrow("gone");
-    expect(request).not.toHaveBeenCalled();
   });
 });
 

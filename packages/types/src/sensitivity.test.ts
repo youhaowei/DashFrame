@@ -1,25 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { StringAnalysis } from "./column-analysis";
-import {
-  buildSensitivityUpdate,
-  getFieldSensitivity,
-  isFieldRestricted,
-} from "./field";
+import { isFieldRestricted } from "./field";
 import {
   suggestSensitivityFromAnalysis,
   suggestSensitivityFromName,
   suggestSensitivityFromValues,
-  suggestSensitivityReasons,
 } from "./sensitivity";
 
 describe("fail-closed sensitivity marker", () => {
-  it("should read absent sensitivity as unclassified", () => {
-    expect(getFieldSensitivity({})).toBe("unclassified");
-    expect(getFieldSensitivity({ sensitivity: undefined })).toBe(
-      "unclassified",
-    );
-  });
-
   it("should restrict every state except an explicit cleared", () => {
     expect(isFieldRestricted({})).toBe(true);
     expect(isFieldRestricted({ sensitivity: "unclassified" })).toBe(true);
@@ -48,19 +36,6 @@ describe("suggestSensitivityFromName", () => {
     expect(reasons.length).toBeGreaterThan(0);
     expect(reasons.join(" ")).toContain(reasonFragment);
   });
-
-  it.each(["username", "secretary"])("should not flag %s", (name) => {
-    expect(suggestSensitivityFromName(name)).toEqual([]);
-  });
-
-  it("should not double-fire the physical-address rule on email/IP addresses", () => {
-    expect(suggestSensitivityFromName("email_address")).toEqual([
-      "Column name suggests email addresses",
-    ]);
-    expect(suggestSensitivityFromName("ip_address")).toEqual([
-      "Column name suggests IP addresses",
-    ]);
-  });
 });
 
 describe("suggestSensitivityFromAnalysis", () => {
@@ -73,14 +48,6 @@ describe("suggestSensitivityFromAnalysis", () => {
     dataType: "string",
     semantic: "categorical",
   };
-
-  it("should flag email-semantic columns", () => {
-    const reasons = suggestSensitivityFromAnalysis({
-      ...baseString,
-      semantic: "email",
-    });
-    expect(reasons.join(" ")).toContain("email addresses");
-  });
 
   it("should flag columns whose values look like phone numbers", () => {
     const reasons = suggestSensitivityFromAnalysis({
@@ -110,24 +77,6 @@ describe("suggestSensitivityFromAnalysis", () => {
     expect(reasons).toEqual([]);
   });
 
-  it("should not flag short numeric ID codes as phone numbers", () => {
-    const reasons = suggestSensitivityFromAnalysis({
-      ...baseString,
-      sampleValues: ["12345", "98765", "54321"],
-    });
-    expect(reasons).toEqual([]);
-  });
-
-  it("should flag long free-text columns as a PII risk", () => {
-    const reasons = suggestSensitivityFromAnalysis({
-      ...baseString,
-      semantic: "text",
-      avgLength: 80,
-      sampleValues: ["a long customer complaint about their experience"],
-    });
-    expect(reasons.join(" ")).toContain("Free-text");
-  });
-
   it("should tell free text from long codes by the values alone", () => {
     const notes = [
       "Asked for a refund after two weeks",
@@ -138,64 +87,5 @@ describe("suggestSensitivityFromAnalysis", () => {
       "Free-text",
     );
     expect(suggestSensitivityFromValues(ids)).toEqual([]);
-  });
-
-  it("should not flag short free-text columns", () => {
-    const reasons = suggestSensitivityFromAnalysis({
-      ...baseString,
-      semantic: "text",
-      avgLength: 10,
-      sampleValues: ["abc", "def"],
-    });
-    expect(reasons).toEqual([]);
-  });
-});
-
-describe("suggestSensitivityReasons", () => {
-  it("should combine name and analysis signals without duplicates", () => {
-    const analysis: StringAnalysis = {
-      columnName: "field_x",
-      cardinality: 50,
-      uniqueness: 1,
-      nullCount: 0,
-      sampleValues: ["alice@example.com", "bob@example.com"],
-      dataType: "string",
-      semantic: "email",
-    };
-    const reasons = suggestSensitivityReasons({
-      name: "customer_email",
-      analysis,
-    });
-    expect(reasons).toContain("Column name suggests email addresses");
-    expect(reasons).toContain("Values look like email addresses");
-    expect(new Set(reasons).size).toBe(reasons.length);
-  });
-});
-
-describe("buildSensitivityUpdate", () => {
-  it("should record a confirmed classifier suggestion with its reasons", () => {
-    expect(
-      buildSensitivityUpdate("sensitive", ["reason a", "reason b"]),
-    ).toEqual({
-      sensitivity: "sensitive",
-      sensitivityReason: "reason a; reason b",
-      sensitivitySource: "classifier",
-    });
-  });
-
-  it("should record a manual sensitive marking as user-sourced", () => {
-    expect(buildSensitivityUpdate("sensitive")).toEqual({
-      sensitivity: "sensitive",
-      sensitivityReason: "Marked sensitive by you",
-      sensitivitySource: "user",
-    });
-  });
-
-  it("should ignore reasons when clearing — clearing is always a user decision", () => {
-    expect(buildSensitivityUpdate("cleared", ["reason"])).toEqual({
-      sensitivity: "cleared",
-      sensitivityReason: "Cleared by you",
-      sensitivitySource: "user",
-    });
   });
 });

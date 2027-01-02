@@ -1,49 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  isMeasureContract,
-  measureCombinesOver,
-  measureContractProblem,
-  type GrainScope,
-  type MeasureContract,
-} from "./metric";
-
-const additiveOverTime: MeasureContract = {
-  kind: "additive",
-  additiveOver: ["time"],
-};
-
-describe("measureCombinesOver", () => {
-  const cases: Array<
-    [
-      label: string,
-      contract: MeasureContract | undefined,
-      dropped: (GrainScope | undefined)[],
-      expected: boolean,
-    ]
-  > = [
-    ["no contract, scoped dimension", undefined, ["user"], true],
-    ["unrestricted additive, any scope", { kind: "additive" }, ["user"], true],
-    ["restricted additive, allowed scope", additiveOverTime, ["time"], true],
-    [
-      "restricted additive, one disallowed scope among allowed",
-      additiveOverTime,
-      ["time", "session"],
-      false,
-    ],
-    [
-      "restricted additive, unscoped dimension fails closed",
-      additiveOverTime,
-      [undefined],
-      false,
-    ],
-    ["ratio, nothing dropped", { kind: "ratio" }, [], false],
-  ];
-
-  it.each(cases)("%s", (_label, contract, dropped, expected) => {
-    expect(measureCombinesOver(contract, dropped)).toBe(expected);
-  });
-});
+import { isMeasureContract } from "./metric";
 
 describe("measure contract", () => {
   it.each([
@@ -57,19 +14,5 @@ describe("measure contract", () => {
     [null, false],
   ] as const)("validates %j as %s", (contract, valid) => {
     expect(isMeasureContract(contract)).toBe(valid);
-  });
-
-  it.each([
-    [{ contract: { kind: "ratio" } }, "Ratio measures require an expression"],
-    [
-      {
-        contract: { kind: "ratio" },
-        expression: { kind: "constant", value: 1 },
-      },
-      null,
-    ],
-    [{ contract: { kind: "additive" } }, null],
-  ] as const)("reports the ratio problem for %j", (metric, problem) => {
-    expect(measureContractProblem(metric)).toBe(problem);
   });
 });

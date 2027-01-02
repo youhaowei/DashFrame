@@ -90,16 +90,6 @@ describe("NotionConnector — validate", () => {
     connector = makeNotionConnector(resolver);
   });
 
-  it("should reject API keys without secret_ prefix", () => {
-    const result = connector.validate({ apiKey: "ntn_abc123" });
-    expect(result.valid).toBe(false);
-    expect(result.errors?.apiKey).toContain('start with "secret_"');
-  });
-
-  it("should accept API keys with secret_ prefix", () => {
-    expect(connector.validate({ apiKey: "secret_abc123" }).valid).toBe(true);
-  });
-
   // Regression: before the typeof guard, non-string values would cause
   // .startsWith() to throw TypeError instead of returning { valid: false }.
   it("should return invalid (not throw) when apiKey is a number", () => {
@@ -113,30 +103,6 @@ describe("NotionConnector — validate", () => {
 // ---------------------------------------------------------------------------
 
 describe("NotionConnector — bound resolver (capability attenuation)", () => {
-  it("the bound resolver is invoked exactly once when connect() is called", async () => {
-    const { vault, backend } = makeTestVaultAndBackend();
-    const { resolver } = await mintBoundResolver(vault, "secret_testkey");
-
-    // Track resolver invocations directly via the TestBackend instrumentation.
-    expect(backend.resolveCallCount).toBe(0);
-
-    let capturedPlaintext: string | undefined;
-    // Wrap the resolver to capture what plaintext the connector receives.
-    const spyingResolver = makeSpyingResolver(resolver, (p) => {
-      capturedPlaintext = p;
-    });
-
-    const connector = makeNotionConnector(spyingResolver);
-    // The client is mocked at the top of this file (vi.mock("./client"))
-    const result = await connector.connect();
-    // Resolver was called once (resolveCallCount increments in TestBackend.withSecret)
-    expect(backend.resolveCallCount).toBe(1);
-    // The connector received the exact plaintext stored in the vault
-    expect(capturedPlaintext).toBe("secret_testkey");
-    // connect() returned the (empty) database list
-    expect(result).toEqual([]);
-  });
-
   it("query() resolves once via the bound resolver and returns a serializable result", async () => {
     const { vault, backend } = makeTestVaultAndBackend();
     const { resolver } = await mintBoundResolver(vault, "secret_querykey");

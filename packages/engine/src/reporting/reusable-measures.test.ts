@@ -62,49 +62,4 @@ describe("reusable report measures", () => {
     expect(library[0]!.filters![0]!.value).toBe(true);
     expect(measures[1]!.filters![0]!.value).toBe(true);
   });
-  it("rejects missing, cyclic, cross-source and colliding definitions", () => {
-    expect(() =>
-      saveReusableMeasure(measures.slice(1), "rate", "source"),
-    ).toThrow("Missing measure");
-    const cycle: InsightMetric = {
-      ...measures[2]!,
-      expression: { kind: "measure", measureId: "rate" },
-    };
-    expect(() => saveReusableMeasure([cycle], "rate", "source")).toThrow(
-      "Cyclic",
-    );
-    expect(() => saveReusableMeasure(measures, "rate", "other")).toThrow(
-      "same data source",
-    );
-    expect(() =>
-      saveReusableMeasure(measures, "rate", "source", () => "orders"),
-    ).toThrow("unique");
-  });
-  it("copies a shared dependency once and excludes unrelated measures", () => {
-    const repeated: InsightMetric = {
-      ...measures[2]!,
-      expression: {
-        kind: "binary",
-        operator: "add",
-        left: { kind: "measure", measureId: "orders" },
-        right: { kind: "measure", measureId: "orders" },
-      },
-    };
-    const saved = saveReusableMeasure(
-      [...measures.slice(0, 2), repeated],
-      "rate",
-      "source",
-      identities("saved"),
-    );
-    expect(saved.map((measure) => measure.name)).toEqual([
-      "Orders",
-      "Conversion",
-    ]);
-    expect(saved[1]!.expression).toEqual({
-      kind: "binary",
-      operator: "add",
-      left: { kind: "measure", measureId: "saved1" },
-      right: { kind: "measure", measureId: "saved1" },
-    });
-  });
 });

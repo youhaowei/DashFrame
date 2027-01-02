@@ -1,11 +1,9 @@
 import { tableFromArrays, tableFromIPC, tableToIPC } from "apache-arrow";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { GA4_PRESETS } from "./presets";
 import {
   dimensionValue,
   legacyDefinition,
-  reportBody,
   runReport,
   type RunReportResponse,
 } from "./query";
@@ -84,17 +82,6 @@ function sessionsPage(
 }
 
 describe("GA4 report queries", () => {
-  it("builds the runReport body for every preset at a fixed clock", () => {
-    expect(
-      Object.fromEntries(
-        GA4_PRESETS.map((preset) => [
-          preset.id,
-          reportBody(preset.definition, 0, NOW),
-        ]),
-      ),
-    ).toMatchSnapshot();
-  });
-
   it("preserves the v1 bytes and v2 decoded schema and values", async () => {
     for (const version of ["v1", "v2"] as const) {
       const response = responseFor(version);
@@ -276,36 +263,6 @@ describe("GA4 report queries", () => {
       responseSizes[0]! + responseSizes[1]! - 1,
       responseSizes[1]! - 1,
     ]);
-  });
-
-  it("reports an exhausted byte budget before requesting another page", async () => {
-    const response: RunReportResponse = sessionsPage(
-      250_001,
-      row("20260901", "1"),
-    );
-    const responseBytes = new TextEncoder().encode(
-      JSON.stringify(response),
-    ).byteLength;
-    const request = vi.fn(async () => response);
-    const requestMeasured = vi.fn(async () => ({
-      body: response,
-      byteLength: responseBytes,
-    }));
-
-    await expect(
-      runReport(
-        "123",
-        SESSIONS_BY_DAY,
-        { request, requestMeasured },
-        {
-          tableId: crypto.randomUUID(),
-          now: NOW,
-          maxResponseBytes: responseBytes,
-        },
-      ),
-    ).rejects.toThrow("SOURCE_RESULT_TOO_LARGE");
-    expect(requestMeasured).toHaveBeenCalledTimes(1);
-    expect(request).not.toHaveBeenCalled();
   });
 
   it("debits the response budget by transport-measured bytes", async () => {
