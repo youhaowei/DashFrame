@@ -74,7 +74,7 @@ export class NotionConnector extends RemoteApiConnector {
 
   validate(formData: Record<string, unknown>): ValidationResult {
     // Guard the sink: validate type at point of use, not by provenance.
-    if (typeof formData.apiKey !== "string" || !formData.apiKey) {
+    if (typeof formData.apiKey !== "string" || !formData.apiKey.trim()) {
       return { valid: false, errors: { apiKey: "API key is required" } };
     }
 
