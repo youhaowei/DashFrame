@@ -239,7 +239,7 @@ DashFrame supports importing data directly from Notion databases:
    - Visit [notion.so/my-integrations](https://www.notion.so/my-integrations)
    - Click "+ New integration"
    - Give it a name (e.g., "DashFrame")
-   - Copy the "Internal Integration Token" (starts with `secret_`)
+   - Copy the "Internal Integration Token"
 
 2. **Share a Database with Your Integration**:
    - Open the Notion database you want to import

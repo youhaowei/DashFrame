@@ -65,7 +65,7 @@ export class NotionConnector extends RemoteApiConnector {
         name: "apiKey",
         label: "API Key",
         type: "password",
-        placeholder: "secret_...",
+        placeholder: "Paste your Notion API key",
         hint: "Stored securely in the vault.",
         required: true,
       },
@@ -78,15 +78,8 @@ export class NotionConnector extends RemoteApiConnector {
       return { valid: false, errors: { apiKey: "API key is required" } };
     }
 
-    const apiKey = formData.apiKey;
-
-    if (!apiKey.startsWith("secret_")) {
-      return {
-        valid: false,
-        errors: { apiKey: 'API key should start with "secret_"' },
-      };
-    }
-
+    // No format check: Notion says to treat keys as opaque and has already
+    // changed their prefix once. A wrong key fails when connecting.
     return { valid: true };
   }
 
