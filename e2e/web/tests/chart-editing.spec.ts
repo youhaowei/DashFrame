@@ -107,27 +107,6 @@ test.describe("Chart Editing", () => {
       .toBe(true);
   });
 
-  test("can switch between chart types", async ({ page, waitForChart }) => {
-    await waitForChart();
-
-    // The chart is category + metric, so only chart types compatible with
-    // that result are offered. Switching bar orientation exercises the
-    // persisted type and encoding swap in both directions.
-    for (const chartType of ["Horizontal bar", "Bar"]) {
-      const tile = page.getByRole("button", { name: chartType, exact: true });
-      await tile.click();
-      await expect(tile).toHaveAttribute("aria-pressed", "true");
-      await waitForChart();
-    }
-
-    // Editing in place kept one saved chart.
-    await expect
-      .poll(
-        async () => (await queryAll<unknown>("listVisualizations", {})).length,
-      )
-      .toBe(1);
-  });
-
   test("deleting the chart takes its tile off the report and its unused insight with it", async ({
     page,
     waitForChart,
@@ -165,6 +144,7 @@ test.describe("Chart Editing", () => {
     });
     await horizontal.click();
     await expect(horizontal).toHaveAttribute("aria-pressed", "true");
+    await waitForChart();
 
     // The report's tab and the chart's tab both survive a reload; the URL
     // names the one that is active.
@@ -181,5 +161,7 @@ test.describe("Chart Editing", () => {
       page.getByRole("button", { name: "Horizontal bar", exact: true }),
     ).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
     await waitForChart();
+    // Editing in place kept one saved chart.
+    expect(await queryAll<unknown>("listVisualizations", {})).toHaveLength(1);
   });
 });

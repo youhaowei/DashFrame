@@ -168,6 +168,8 @@ export const test = base.extend<DashFrameFixtures & DashFrameAutoFixtures>({
       async (name: string, content: string, mimeType = "text/plain") => {
         await openLocalFilesConnector(page);
         const fileInput = page.locator('input[type="file"]');
+        // A failed import shows its error just before it unlocks the picker.
+        await expect(fileInput).toBeEnabled();
         await fileInput.setInputFiles({
           name,
           mimeType,

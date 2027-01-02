@@ -115,40 +115,6 @@ test.describe("compound-insight field/metric editing", () => {
   }
 
   // ---------------------------------------------------------------------------
-  // addField + removeField: definition.selectedFields grows then shrinks back
-  // ---------------------------------------------------------------------------
-  test("addField then removeField: Product can be added and removed", async ({
-    page,
-  }) => {
-    // ── addField ─────────────────────────────────────────────────────────
-    await addField(page, "Product");
-
-    // Reload the page to get fresh server state — confirms server persisted correctly
-    await page.reload();
-    await openSection(page, "Fields");
-
-    // Observable: the "Product" chip appears in the Fields section, confirming
-    // definition.selectedFields includes <productFieldId>.
-    await expect(
-      page.getByRole("button", { name: "Remove Product" }),
-    ).toBeVisible({ timeout: 20_000 });
-
-    // ── removeField ──────────────────────────────────────────────────────
-    await removeItem(page, "Product");
-    await expectFieldSaved("Product", false);
-
-    // Reload to verify removal was persisted — back to the empty state
-    await page.reload();
-    await openSection(page, "Fields");
-    await expect(
-      page.getByRole("button", { name: "Add field", exact: true }),
-    ).toBeVisible({ timeout: 20_000 });
-    await expect(
-      page.getByRole("button", { name: "Remove Product" }),
-    ).not.toBeVisible({ timeout: 5_000 });
-  });
-
-  // ---------------------------------------------------------------------------
   // Full compound path: all five mutations in sequence
   // Proves the atomic metadata update chain is correct at runtime,
   // not just at typecheck. Each step asserts an observable state change.
@@ -212,6 +178,9 @@ test.describe("compound-insight field/metric editing", () => {
 
     await page.reload();
     await openSection(page, "Fields");
+    await expect(
+      page.getByRole("button", { name: "Add field", exact: true }),
+    ).toBeVisible({ timeout: 20_000 });
     await expect(
       page.getByRole("button", { name: "Remove Product" }),
     ).not.toBeVisible({ timeout: 5_000 });
