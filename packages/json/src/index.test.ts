@@ -24,9 +24,17 @@ it("types a column from all its values and keeps the ones that disagree", async 
         due: "2026-01-02",
         code: 7,
         fee: 1.5,
+        at: "",
         none: null,
       },
-      { amount: "N/A", paid: "maybe", due: "pending", code: "A7", fee: "" },
+      {
+        amount: "N/A",
+        paid: "maybe",
+        due: "pending",
+        code: "A7",
+        fee: "",
+        at: " 2026-01-02T00:00:00Z ",
+      },
       { amount: "1,200", paid: false, due: "2026-01-04", code: 8, fee: null },
     ],
     crypto.randomUUID(),
@@ -45,6 +53,7 @@ it("types a column from all its values and keeps the ones that disagree", async 
     due: ["string", "2026-01-02", "pending", "2026-01-04"],
     code: ["string", "7", "A7", "8"],
     fee: ["number", 1.5, null, null],
+    at: ["date", null, Date.UTC(2026, 0, 2), null],
     none: ["unknown", null, null, null],
   });
 });

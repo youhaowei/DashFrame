@@ -151,7 +151,8 @@ function parsePrimitiveDate(raw: PrimitiveValue): Date | null {
     return Number.isNaN(date.getTime()) ? null : date;
   }
   if (typeof raw === "string") {
-    const date = new Date(raw);
+    // isDateString ignores the padding; Date drops or shifts padded ISO dates.
+    const date = new Date(raw.trim());
     return Number.isNaN(date.getTime()) ? null : date;
   }
   return null;
