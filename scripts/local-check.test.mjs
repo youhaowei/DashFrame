@@ -1,167 +1,62 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CONTEXT, main } from "./local-check.mjs";
+import { main } from "./local-check.mjs";
 
-const stubProc = { on() {}, off() {} };
-
-test("refuses dirty working trees (including submodules) without touching GitHub", () => {
-  const warnings = [];
-  const calls = [];
+/** Runs the check with every command passing, except what `answer` overrides. */
+function certify(answer) {
+  const posted = [];
   const code = main([], {
-    proc: stubProc,
-    run: (cmd, args) => {
-      calls.push([cmd, args]);
-      return { status: 0, stdout: " M libs/wystack", stderr: "" };
-    },
-    warn: (m) => warnings.push(m),
-  });
-  assert.equal(code, 2);
-  assert.equal(calls.length, 1);
-  assert.deepEqual(calls[0], [
-    "git",
-    ["status", "--porcelain", "--ignore-submodules=none"],
-  ]);
-  assert.match(warnings[0], /working tree has changes/);
-});
-
-test("posts pending and success statuses on a clean pushed commit", () => {
-  const statuses = [];
-  const logs = [];
-  let tick = 1000;
-  const code = main([], {
-    proc: stubProc,
-    now: () => {
-      tick += 5000;
-      return tick;
-    },
-    log: (m) => logs.push(m),
-    warn: () => {},
-    run: (cmd, args) => {
-      if (cmd === "git" && args[0] === "status") {
-        return { status: 0, stdout: "", stderr: "" };
-      }
-      if (cmd === "git" && args[0] === "rev-parse") {
-        return { status: 0, stdout: "abc1234567890", stderr: "" };
-      }
-      if (cmd === "git" && args[0] === "rev-list") {
-        return { status: 0, stdout: "0", stderr: "" };
-      }
-      if (cmd === "gh" && args[0] === "repo") {
-        return { status: 0, stdout: "youhaowei/DashFrame", stderr: "" };
-      }
-      if (cmd === "gh" && args[0] === "api") {
-        statuses.push(args.join(" "));
-        return { status: 0, stdout: "", stderr: "" };
-      }
-      return { status: 0, stdout: "", stderr: "" };
+    proc: { on() {}, off() {} },
+    log() {},
+    warn() {},
+    run(cmd, args) {
+      const call = [cmd, ...args].join(" ");
+      const state = /state=(\w+)/u.exec(call)?.[1];
+      if (state) posted.push(state);
+      const stdout = { "rev-parse": "abc1234567890", repo: "owner/repo" };
+      return {
+        status: 0,
+        stdout: stdout[args[0]] ?? "",
+        stderr: "",
+        ...answer(call, posted),
+      };
     },
   });
-  assert.equal(code, 0);
-  assert.equal(statuses.length, 2);
-  assert.match(statuses[0], new RegExp(`context=${CONTEXT}`));
-  assert.match(statuses[0], /state=pending/);
-  assert.match(statuses[1], /state=success/);
-  assert.match(logs[0], /local\/check: success on abc123456/);
-});
+  return { code, posted };
+}
 
-test("posts error and fails when final git status fails", () => {
-  const statuses = [];
-  let statusCalls = 0;
-  const code = main([], {
-    proc: stubProc,
-    now: () => 1000,
-    log: () => {},
-    warn: () => {},
-    run: (cmd, args) => {
-      if (cmd === "git" && args[0] === "status") {
-        statusCalls += 1;
-        return statusCalls === 1
-          ? { status: 0, stdout: "", stderr: "" }
-          : { status: 128, stdout: "", stderr: "git error" };
-      }
-      if (cmd === "git" && args[0] === "rev-parse") {
-        return { status: 0, stdout: "abc1234567890", stderr: "" };
-      }
-      if (cmd === "git" && args[0] === "rev-list") {
-        return { status: 0, stdout: "0", stderr: "" };
-      }
-      if (cmd === "gh" && args[0] === "repo") {
-        return { status: 0, stdout: "youhaowei/DashFrame", stderr: "" };
-      }
-      if (cmd === "gh" && args[0] === "api") {
-        statuses.push(args.join(" "));
-        return { status: 0, stdout: "", stderr: "" };
-      }
-      return { status: 0, stdout: "", stderr: "" };
-    },
-  });
-  assert.equal(code, 1);
-  assert.match(statuses[1], /state=error/);
-});
+test("certifies a commit only when the whole run held", () => {
+  assert.deepEqual(
+    certify(() => undefined),
+    { code: 0, posted: ["pending", "success"] },
+  );
 
-test("returns nonzero when final GitHub status post fails", () => {
-  let apiCalls = 0;
-  const code = main([], {
-    proc: stubProc,
-    now: () => 1000,
-    log: () => {},
-    warn: () => {},
-    run: (cmd, args) => {
-      if (cmd === "git" && args[0] === "status") {
-        return { status: 0, stdout: "", stderr: "" };
-      }
-      if (cmd === "git" && args[0] === "rev-parse") {
-        return { status: 0, stdout: "abc1234567890", stderr: "" };
-      }
-      if (cmd === "git" && args[0] === "rev-list") {
-        return { status: 0, stdout: "0", stderr: "" };
-      }
-      if (cmd === "gh" && args[0] === "repo") {
-        return { status: 0, stdout: "youhaowei/DashFrame", stderr: "" };
-      }
-      if (cmd === "gh" && args[0] === "api") {
-        apiCalls += 1;
-        return apiCalls === 1
-          ? { status: 0, stdout: "", stderr: "" }
-          : { status: 1, stdout: "", stderr: "network error" };
-      }
-      return { status: 0, stdout: "", stderr: "" };
-    },
-  });
-  assert.equal(code, 1);
-});
+  // Both submodules set `ignore = dirty`, so a plain `git status` hides them.
+  const dirtySubmodule = certify(
+    (call) =>
+      call.startsWith("git status") &&
+      call.includes("--ignore-submodules=none") && {
+        stdout: " M libs/wystack",
+      },
+  );
+  assert.deepEqual(dirtySubmodule, { code: 2, posted: [] });
 
-test("posts error status if bun run check is interrupted by SIGINT", () => {
-  const statuses = [];
-  const code = main([], {
-    proc: stubProc,
-    now: () => 1000,
-    log: () => {},
-    warn: () => {},
-    run: (cmd, args) => {
-      if (cmd === "git" && args[0] === "status") {
-        return { status: 0, stdout: "", stderr: "" };
-      }
-      if (cmd === "git" && args[0] === "rev-parse") {
-        return { status: 0, stdout: "abc1234567890", stderr: "" };
-      }
-      if (cmd === "git" && args[0] === "rev-list") {
-        return { status: 0, stdout: "0", stderr: "" };
-      }
-      if (cmd === "gh" && args[0] === "repo") {
-        return { status: 0, stdout: "youhaowei/DashFrame", stderr: "" };
-      }
-      if (cmd === "gh" && args[0] === "api") {
-        statuses.push(args.join(" "));
-        return { status: 0, stdout: "", stderr: "" };
-      }
-      if (cmd === "bun") {
-        return { status: 1, signal: "SIGINT", stdout: "", stderr: "" };
-      }
-      return { status: 0, stdout: "", stderr: "" };
-    },
+  const finalStatusFailed = certify(
+    (call, posted) =>
+      call.startsWith("git status") && posted.length > 0 && { status: 128 },
+  );
+  assert.deepEqual(finalStatusFailed, {
+    code: 1,
+    posted: ["pending", "error"],
   });
-  assert.equal(code, 130);
-  assert.match(statuses[1], /state=error/);
-  assert.match(statuses[1], /interrupted/);
+
+  const resultNotRecorded = certify(
+    (call) => call.includes("state=success") && { status: 1 },
+  );
+  assert.equal(resultNotRecorded.code, 1);
+
+  const interrupted = certify(
+    (call) => call === "bun run check" && { status: 1, signal: "SIGINT" },
+  );
+  assert.deepEqual(interrupted, { code: 130, posted: ["pending", "error"] });
 });

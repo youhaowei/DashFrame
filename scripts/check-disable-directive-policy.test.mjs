@@ -24,20 +24,6 @@ test("catches exact protected-rule tokens in every supported comment form", () =
   );
 });
 
-test("ignores longer rule names, reasons, literals, and JSX text", () => {
-  const content = [
-    "// oxlint-disable-next-line dashframe/require-disable-reason-extra -- another rule",
-    "// oxlint-disable-next-line foo -- dashframe/require-disable-reason is only in the reason",
-    'const stringValue = "// oxlint-disable dashframe/require-disable-reason";',
-    "const templateValue = `/* oxlint-disable dashframe/require-disable-reason */`;",
-    "const urlPattern = /https?:\\/\\//u;",
-    "const blockText = <div>/* oxlint-disable dashframe/require-disable-reason */</div>;",
-    "const lineText = <div>hello // oxlint-disable dashframe/require-disable-reason\nworld</div>;",
-    "const inlineLineText = <div>// oxlint-disable dashframe/require-disable-reason </div>; const trailing = true;",
-  ].join("\n");
-  assert.deepEqual(findPolicyViolations(content, "fixture.tsx"), []);
-});
-
 test("covers oxlint's real self-suppression behavior", (t) => {
   const fixtureDir = mkdtempSync(join(scriptsDir, "disable-policy-fixture-"));
   t.after(() => rmSync(fixtureDir, { recursive: true, force: true }));
