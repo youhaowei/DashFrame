@@ -30,11 +30,7 @@ export type {
   QueryEngine,
 } from "./interfaces";
 
-export {
-  defineColumnTypeMap,
-  inferPrimitiveColumnType,
-  type ColumnTypeMap,
-} from "./column-type-map";
+export { defineColumnTypeMap, type ColumnTypeMap } from "./column-type-map";
 
 // ============================================================================
 // Connector Pattern
@@ -55,6 +51,7 @@ export {
   parsePrimitiveBoolean,
   parsePrimitiveValueByType,
   parseStringValueByType,
+  widenPrimitiveType,
 } from "./connector";
 
 export type {

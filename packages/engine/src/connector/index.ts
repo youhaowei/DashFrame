@@ -39,6 +39,7 @@ export {
   parsePrimitiveBoolean,
   parsePrimitiveValueByType,
   parseStringValueByType,
+  widenPrimitiveType,
 } from "./utils";
 
 export type { ConnectorColumn, SystemFieldInput } from "./utils";

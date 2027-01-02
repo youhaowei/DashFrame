@@ -1,8 +1,7 @@
 /** Finds lists of records in a JSON response and shapes them into a table. */
 import {
-  isDateString,
-  isIsoMonth,
   parsePrimitiveValueByType,
+  widenPrimitiveType,
   type ColumnType,
 } from "@dashframe/engine";
 import {
@@ -138,35 +137,25 @@ export interface RecordTable {
   rows: Record<string, unknown>[];
 }
 
-function typeOf(value: Exclude<Primitive, null>): ColumnType {
-  if (typeof value === "number") return "number";
-  if (typeof value === "boolean") return "boolean";
-  return isDateString(value) || isIsoMonth(value) ? "date" : "string";
-}
-
-/** An empty string says "nothing here", whatever the column holds. */
-const isBlank = (value: Primitive): value is null | "" =>
-  value === null || value === "";
+/** Each column's type; undefined while it has held no value. */
+type FoundTypes = Map<string, ColumnType | undefined>;
 
 /** `{ address: null }` next to `{ address: { city } }` is not a column. */
-function dropEmptyParents(types: Map<string, Set<ColumnType>>): void {
+function dropEmptyParents(types: FoundTypes): void {
   const parents = new Set<string>();
   for (const name of types.keys())
     for (let dot = name.indexOf("."); dot > 0; dot = name.indexOf(".", dot + 1))
       parents.add(name.slice(0, dot));
   for (const parent of parents)
-    if (types.get(parent)?.size === 0) types.delete(parent);
+    if (types.get(parent) === undefined) types.delete(parent);
 }
 
-/** Column names in order of appearance, with the types their values share. */
-function inferColumns(rows: Map<string, Primitive>[]) {
-  const types = new Map<string, Set<ColumnType>>();
+/** Column names in order of appearance, with the type their values share. */
+function inferColumns(rows: Map<string, Primitive>[]): FoundTypes {
+  const types: FoundTypes = new Map();
   for (const row of rows) {
-    for (const [name, value] of row) {
-      const seen = types.get(name) ?? new Set();
-      types.set(name, seen);
-      if (!isBlank(value)) seen.add(typeOf(value));
-    }
+    for (const [name, value] of row)
+      types.set(name, widenPrimitiveType(types.get(name), value));
     if (types.size > MAX_COLUMNS || types.size * rows.length > MAX_CELLS)
       throw restFailure("REST_TOO_LARGE");
   }
@@ -187,28 +176,19 @@ export function toTable(
   const found = inferColumns(flat);
   const columns =
     saved ??
-    [...found].map(([name, seen]) => ({
-      name,
-      // Values that disagree are kept as text instead of dropping some.
-      type: seen.size === 1 ? [...seen][0]! : ("string" as const),
-    }));
+    [...found].map(([name, type]) => ({ name, type: type ?? "string" }));
   if (saved && records.length > 0)
     for (const { name, type } of saved) {
-      const seen = found.get(name);
-      if (!seen || (type !== "string" && [...seen].some((t) => t !== type)))
+      const now = found.get(name) ?? type;
+      if (!found.has(name) || (type !== "string" && now !== type))
         throw new Error("SOURCE_SCHEMA_CHANGED");
     }
   const rows = flat.map((row) =>
     Object.fromEntries(
-      columns.map(({ name, type }) => {
-        const value = row.get(name) ?? null;
-        return [
-          name,
-          type !== "string" && isBlank(value)
-            ? null
-            : parsePrimitiveValueByType(value, type),
-        ];
-      }),
+      columns.map(({ name, type }) => [
+        name,
+        parsePrimitiveValueByType(row.get(name) ?? null, type),
+      ]),
     ),
   );
   return { columns, rows };

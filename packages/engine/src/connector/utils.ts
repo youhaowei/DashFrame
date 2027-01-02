@@ -151,17 +151,40 @@ function parsePrimitiveDate(raw: PrimitiveValue): Date | null {
     return Number.isNaN(date.getTime()) ? null : date;
   }
   if (typeof raw === "string") {
-    const date = new Date(raw);
+    // isDateString ignores the padding; Date drops or shifts padded ISO dates.
+    const date = new Date(raw.trim());
     return Number.isNaN(date.getTime()) ? null : date;
   }
   return null;
+}
+
+/**
+ * The type of a JSON column once it also holds `value`; start from undefined
+ * and pass every value. Values that disagree make the column text, because
+ * reading them as any other type would drop some. Null and "" say nothing, so
+ * a column of only those stays undefined.
+ */
+export function widenPrimitiveType(
+  type: ColumnType | undefined,
+  value: PrimitiveValue | null,
+): ColumnType | undefined {
+  if (type === "string" || value === null || value === "") return type;
+  const own = primitiveType(value);
+  return type === undefined || type === own ? own : "string";
+}
+
+function primitiveType(value: PrimitiveValue): ColumnType {
+  if (typeof value === "number") return "number";
+  if (typeof value === "boolean") return "boolean";
+  return isDateString(value) || isIsoMonth(value) ? "date" : "string";
 }
 
 export function parsePrimitiveValueByType(
   raw: boolean | number | string | null,
   type: ColumnType,
 ): unknown {
-  if (raw === null) {
+  // Only text can hold an empty string; `Number("")` would make it 0.
+  if (raw === null || (raw === "" && type !== "string")) {
     return null;
   }
 
