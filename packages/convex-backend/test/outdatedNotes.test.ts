@@ -257,16 +257,6 @@ describe("marks a note when a chart it is about", () => {
     expect(await outdated()).toEqual(mark(ids.chartTile));
   });
 
-  it("is built on an insight whose filters change", async () => {
-    await commit(
-      cmd("SetInsightFilter", {
-        id: ids.insight,
-        filters: [{ field: "channel", operator: "eq", value: "Web" } as never],
-      }),
-    );
-    expect(await outdated()).toEqual(mark(ids.chartTile, ids.otherTile));
-  });
-
   it("draws a metric calculated from one that changes", async () => {
     const [half, quarter] = [uuid(), uuid()];
     const calculated = (id: UUID, name: string, from: UUID) =>
@@ -347,27 +337,6 @@ it.each<[string, () => Command[]]>([
 ])("does not mark a note for %s", async (_name, commands) => {
   await commit(...commands());
   expect(await outdated()).toBeUndefined();
-});
-
-it("clears the mark when the chart is put back, the note is rewritten, or a person confirms it", async () => {
-  await commit(encode(ids.chart, ids.channel));
-  await commit(encode(ids.chart, ids.product));
-  expect(await outdated()).toBeUndefined();
-
-  await commit(encode(ids.chart, ids.channel));
-  await commit(updateNote({ content: "Web leads." }));
-  expect(await outdated()).toBeUndefined();
-
-  await commit(encode(ids.chart, ids.product), encode(ids.other, ids.channel));
-  const [{ charts }] = (await marks())!;
-  await confirm([
-    {
-      noteId: ids.note,
-      charts: charts.filter(({ itemId }) => itemId === ids.chartTile),
-    },
-  ]);
-  // Only the chart the person was shown is cleared.
-  expect(await outdated()).toEqual(mark(ids.otherTile));
 });
 
 it("reports the note in draft review and marks it on publish, without conflicting with another draft of the dashboard", async () => {

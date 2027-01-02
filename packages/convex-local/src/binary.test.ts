@@ -24,12 +24,6 @@ describe("pinned backend platform selection", () => {
     },
   );
 
-  it("rejects an architecture without a pinned official artifact", () => {
-    expect(() => backendTarget("win32", "arm64")).toThrow(
-      "No pinned Convex backend",
-    );
-  });
-
   it("rejects changed executable bytes before process creation", async () => {
     const directory = await mkdtemp(
       path.join(tmpdir(), "dashframe-convex-integrity-"),

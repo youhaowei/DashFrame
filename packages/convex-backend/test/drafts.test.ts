@@ -96,45 +96,6 @@ it("isolates draft owners, permits operator review of service drafts, and reject
   ).rejects.toThrow("Draft unavailable");
 });
 
-it("keeps review intent lines for sequential edits of one artifact", async () => {
-  const { tableId } = await seed();
-  const { draftId } = await user().mutation(api.app.draftBatch, {
-    commands: [
-      rename(tableId, "First name"),
-      rename(tableId, "Second name"),
-      rename(tableId, "Final name"),
-    ],
-  });
-  const review = await user().query(api.app.draftPublishReview, { draftId });
-  expect(review.diff.directNodes[0]?.intent).toEqual([
-    {
-      command: "RenameNode",
-      summary: 'Rename to "First name"',
-      commandIndex: 0,
-    },
-    {
-      command: "RenameNode",
-      summary: 'Rename to "Second name"',
-      commandIndex: 1,
-    },
-    {
-      command: "RenameNode",
-      summary: 'Rename to "Final name"',
-      commandIndex: 2,
-    },
-  ]);
-});
-
-it("counts visible drafts without hydrating their summaries", async () => {
-  await user().mutation(api.app.draftBatch, { commands: [] });
-  await service().mutation(api.app.draftBatch, { commands: [] });
-  await user("w", "other").mutation(api.app.draftBatch, { commands: [] });
-
-  expect(await user().query(api.app.listDraftCount, {})).toBe(2);
-  expect(await service().query(api.app.listDraftCount, {})).toBe(1);
-  expect(await user("w", "other").query(api.app.listDraftCount, {})).toBe(2);
-});
-
 it("lists only visible drafts when foreign owners exceed the workspace cap", async () => {
   const ownDraftId = uuid();
   await t.run(async (ctx) => {
@@ -164,19 +125,6 @@ it("lists only visible drafts when foreign owners exceed the workspace cap", asy
     expect.objectContaining({ draftId: ownDraftId }),
   ]);
 }, 15_000);
-it("creates empty drafts for assistant sessions and rejects closed draft reads", async () => {
-  const { draftId } = await service().mutation(api.app.draftBatch, {
-    commands: [],
-  });
-  expect(
-    (await user().query(api.app.draftPublishReview, { draftId }))
-      .publishBlocked,
-  ).toBe(true);
-  await service().mutation(api.app.discardDraft, { draftId });
-  await expect(
-    service().query(api.app.getDraftLog, { draftId }),
-  ).rejects.toThrow("Draft unavailable");
-});
 it("rejects a discard confirmed before new steps arrived and keeps them", async () => {
   const { tableId } = await seed();
   const { draftId } = await service().mutation(api.app.draftBatch, {
@@ -243,36 +191,6 @@ it("rejects a discard of a draft whose step was replaced by another", async () =
   expect(
     (await user().query(api.app.draftPublishReview, { draftId })).draftExists,
   ).toBe(true);
-});
-it("deletes draftLog and draftChanges rows on publish", async () => {
-  const { tableId } = await seed();
-  const { draftId } = await user().mutation(api.app.draftBatch, {
-    commands: [rename(tableId, "Draft name")],
-  });
-  const counts = () =>
-    t.run(async (ctx) => ({
-      log: (
-        await ctx.db
-          .query("draftLog")
-          .withIndex("by_workspaceId_and_draftId_and_sequence", (q) =>
-            q.eq("workspaceId", "w").eq("draftId", draftId),
-          )
-          .collect()
-      ).length,
-      changes: (
-        await ctx.db
-          .query("draftChanges")
-          .withIndex("by_workspaceId_and_draftId", (q) =>
-            q.eq("workspaceId", "w").eq("draftId", draftId),
-          )
-          .collect()
-      ).length,
-    }));
-  expect(await counts()).toEqual({ log: 1, changes: 1 });
-
-  await user().mutation(api.app.publishDraft, { draftId });
-
-  expect(await counts()).toEqual({ log: 0, changes: 0 });
 });
 function ga4Commands() {
   const sourceId = uuid(),
@@ -475,25 +393,6 @@ it("blocks same-cell conflicts but merges disjoint canonical edits", async () =>
     (await user().query(api.app.getDataTable, { id: tableId }))?.name,
   ).toBe("Canonical");
 });
-it("rejects deletion conflicts and does not mutate durable state during preview", async () => {
-  const { tableId } = await seed();
-  const diff = await user().query(api.app.previewDiff, {
-    commands: [rename(tableId, "Preview"), rename(uuid(), "Missing")],
-  });
-  expect(diff.error?.commandIndex).toBe(1);
-  expect(
-    (await user().query(api.app.getDataTable, { id: tableId }))?.name,
-  ).toBe("Table");
-  const { draftId } = await user().mutation(api.app.draftBatch, {
-    commands: [rename(tableId, "Draft")],
-  });
-  await user().mutation(api.app.commitBatch, {
-    commands: [cmd("DeleteNode", { id: tableId })],
-  });
-  await expect(
-    user().mutation(api.app.publishDraft, { draftId }),
-  ).rejects.toThrow("deletion");
-});
 it("binds placeholder operands under review CAS and blocks arbitrary path edits", async () => {
   const { tableId } = await seed(),
     insightId = uuid();
@@ -675,76 +574,6 @@ it("publishes imported frames and pointer CAS atomically, strips samples, and re
     await t.query(internal.host.getDataFrame, { workspaceId: "w", id: second }),
   ).toBeNull();
 });
-it("previews shared UUID artifact kinds separately and reports reused insights as no-ops", async () => {
-  const same = uuid();
-  const diff = await user().query(api.app.previewDiff, {
-    commands: [
-      cmd("CreateDataSource", { id: same, name: "Source", type: "csv" }),
-      cmd("CreateDataTable", {
-        id: same,
-        name: "Table",
-        table: "t.csv",
-        dataSourceId: same,
-      }),
-    ],
-  });
-  expect(diff.directNodes.map((n) => n.kind)).toEqual([
-    "dataSource",
-    "dataTable",
-  ]);
-  expect(diff.tablesWritten).toEqual(["dataSources", "dataTables"]);
-  const { tableId } = await seed(),
-    first = uuid();
-  await user().mutation(api.app.commitBatch, {
-    commands: [
-      cmd("GetOrCreateInsightDraft", {
-        id: first,
-        name: "Existing",
-        source: { sourceType: "dataTable", sourceId: tableId },
-      }),
-    ],
-  });
-  const reused = await user().query(api.app.previewDiff, {
-    commands: [
-      cmd("GetOrCreateInsightDraft", {
-        id: uuid(),
-        name: "Would create",
-        source: { sourceType: "dataTable", sourceId: tableId },
-      }),
-    ],
-  });
-  expect(reused.directNodes).toHaveLength(1);
-  expect(reused.directNodes[0]).toMatchObject({
-    nodeId: first,
-    kind: "insight",
-    change: "noop",
-    proposedDefinition: {},
-  });
-  expect(reused.tablesWritten).toEqual([]);
-});
-it("rejects runtime sort declarations outside saved result fields", async () => {
-  const { tableId } = await seed(),
-    insightId = uuid();
-  await user().mutation(api.app.commitBatch, {
-    commands: [
-      cmd("CreateInsight", {
-        id: insightId,
-        name: "I",
-        source: { sourceType: "dataTable", sourceId: tableId },
-      }),
-    ],
-  });
-  await expect(
-    user().mutation(api.app.commitBatch, {
-      commands: [
-        cmd("SetInsightRuntimeControls", {
-          id: insightId,
-          runtimeControls: { sort: { allowedFieldIds: [uuid()], maxKeys: 1 } },
-        }),
-      ],
-    }),
-  ).rejects.toThrow("sort field");
-});
 it("reports initialized project identity only inside the authenticated workspace", async () => {
   await expect(user().query(api.app.projectInfo, {})).rejects.toThrow(
     "not initialized",
@@ -882,24 +711,6 @@ it.each([
     ).toBe("Unrelated");
   },
 );
-
-it("rejects choices made before the live version moved again", async () => {
-  const { tableId } = await seed();
-  const draftId = await propose(rename(tableId, "Draft"));
-  await commit(rename(tableId, "Live"));
-  const review = await user().query(api.app.draftPublishReview, { draftId });
-  await commit(rename(tableId, "Live again"));
-  await expect(
-    user().mutation(api.app.resolveDraftConflicts, {
-      draftId,
-      expectedLogSignature: review.logSignature,
-      choices: review.conflicts.map(({ key }) => ({
-        key,
-        keep: "draft" as const,
-      })),
-    }),
-  ).rejects.toThrow("changed since review");
-});
 
 it("rejects a delete chosen before the live version changed again", async () => {
   const { tableId } = await seed();

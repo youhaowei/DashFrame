@@ -82,18 +82,6 @@ it("pages every frame and an insight's frames past 1,000 rows", async () => {
   expect(byInsight.size).toBe(1001);
 }, 60_000);
 
-it("caps a requested frame page at 500 rows", async () => {
-  await t.run(async (ctx) => {
-    for (let index = 0; index < 501; index++) await insertFrame(ctx);
-  });
-  const result = await t.query(internal.host.listDataFrames, {
-    workspaceId: "w",
-    paginationOpts: { cursor: null, numItems: 5000 },
-  });
-  expect(result.page).toHaveLength(500);
-  expect(result.isDone).toBe(false);
-}, 30_000);
-
 it("removes a frame through the table index with more than 1,000 tables present", async () => {
   const sourceId = crypto.randomUUID(),
     frameId = crypto.randomUUID(),

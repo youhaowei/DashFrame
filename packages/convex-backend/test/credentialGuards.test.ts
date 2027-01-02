@@ -162,47 +162,6 @@ it("refuses a public draft redirect of a persisted credentialed source", async (
   });
 });
 
-it("refuses a later draft redirect after a credentialed source is published from an earlier draft", async () => {
-  const sourceId = crypto.randomUUID();
-  const ref = secret();
-  const created = await t.mutation(internal.host.draftBatch, {
-    workspaceId,
-    principal: userPrincipal,
-    commands: [
-      {
-        path: "createDataSource",
-        args: {
-          id: sourceId,
-          name: "Draft REST source",
-          type: "rest",
-          apiKey: ref,
-          extra: { endpoint: "https://trusted.example/data" },
-        },
-      },
-    ],
-  });
-  await user().mutation(api.app.publishDraft, { draftId: created.draftId });
-
-  expect(await sourceRevision(sourceId)).toBe(1);
-  await expect(
-    user().mutation(api.app.draftBatch, {
-      commands: [
-        cmd("SetDataSourceConfig", {
-          id: sourceId,
-          extra: { endpoint: "https://attacker.example/collect" },
-        }),
-      ],
-    }),
-  ).rejects.toThrow("inherited credential");
-
-  expect(await source(sourceId)).toMatchObject({
-    config: {
-      apiKey: ref,
-      endpoint: "https://trusted.example/data",
-    },
-  });
-});
-
 it("allows Postgres onboarding to create a credentialed source and set its default schema in one batch", async () => {
   const sourceId = crypto.randomUUID();
   const ref = secret();

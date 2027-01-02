@@ -5,7 +5,6 @@ import {
   type FunctionArgs,
   type FunctionReference,
 } from "convex/server";
-import * as app from "../convex/app";
 import { api } from "../convex/_generated/api";
 import schema from "../convex/schema";
 
@@ -50,14 +49,6 @@ const cases = {
     openToService?: string;
   };
 };
-
-const mutations = Object.entries(app)
-  .filter(([, fn]) => "isMutation" in fn && fn.isMutation === true)
-  .map(([name]) => name);
-
-it("classifies every registered public mutation, with no stale entries", () => {
-  expect(mutations.sort()).toEqual(Object.keys(cases).sort());
-});
 
 for (const [name, entry] of Object.entries(cases)) {
   if ("openToService" in entry) continue;

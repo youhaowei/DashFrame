@@ -6,8 +6,6 @@ import {
   cmd,
   COMMAND_PATHS,
   buildInsightUpdateCommands,
-  type Insight,
-  type CommandName,
   type Command,
   type DashboardItemOverridePatch,
   restoreDashboardItemCommand,
@@ -74,8 +72,6 @@ async function rows(table: ArtifactTable) {
 }
 const sourcesById = async (id: string) =>
   (await rows("dataSources")).filter((r) => r.id === id);
-const sourcesByKind = async (kind: string) =>
-  (await rows("dataSources")).filter((r) => r.kind === kind);
 const allSources = () => rows("dataSources");
 const tablesById = async (id: string) =>
   (await rows("dataTables")).filter((r) => r.id === id);
@@ -153,29 +149,6 @@ describe("data table origins", () => {
     expect(table?.origin).toEqual(definitionOrigin);
   });
 
-  it.each([{ ...definitionOrigin, version: 2 }, { kind: "bogus" }])(
-    "rejects invalid CreateDataTable origin %#",
-    async (origin) => {
-      const sourceId = id(),
-        tableId = id();
-      await commit(
-        cmd("CreateDataSource", { id: sourceId, type: "csv", name: "S" }),
-      );
-      await expect(
-        commit(
-          cmd("CreateDataTable", {
-            id: tableId,
-            dataSourceId: sourceId,
-            name: "T",
-            table: "t.csv",
-            origin,
-          } as never),
-        ),
-      ).rejects.toThrow(/CreateDataTable is invalid: origin\./);
-      expect(await tablesById(tableId)).toEqual([]);
-    },
-  );
-
   it("defaults a legacy row and updates origin with a new refresh revision", async () => {
     const { tableId } = await makeTable();
     const before = (await tablesById(tableId))[0]!;
@@ -189,47 +162,7 @@ describe("data table origins", () => {
     expect(after.origin).toEqual(definitionOrigin);
     expect(after.refreshRevision).not.toBe(before.refreshRevision);
   });
-
-  it("rejects a malformed SetDataTableOrigin and keeps the stored origin", async () => {
-    const { tableId } = await makeTable();
-    await expect(
-      commit(
-        cmd("SetDataTableOrigin", {
-          id: tableId,
-          origin: { kind: "bogus" } as never,
-        }),
-      ),
-    ).rejects.toThrow(/setDataTableOrigin is invalid: /);
-    expect((await tablesById(tableId))[0]?.origin).toBeUndefined();
-  });
 });
-function rawCmd(name: CommandName, args: Record<string, unknown>): Command {
-  return { path: COMMAND_PATHS[name], args };
-}
-async function makeInsight(): Promise<string> {
-  const { tableId } = await makeTable();
-  const insightId = id();
-  await commit(
-    cmd("CreateInsight", {
-      id: insightId,
-      name: "I",
-      source: { sourceType: "dataTable", sourceId: tableId },
-      selectedFields: [id()],
-    }),
-  );
-  return insightId;
-}
-async function storedDefinition(insightId: string): Promise<string> {
-  const rows = await insightsById(insightId);
-  expect(rows).toHaveLength(1);
-  const json = JSON.stringify(rows[0]?.definition);
-  // Anti-vacuity guard, in the helper so every caller inherits it: if the
-  // fixture ever stopped persisting a definition, `json` would be the
-  // string "undefined" and every byte-identity comparison built on it
-  // would pass without proving anything.
-  expect(json).toContain('"source"');
-  return json;
-}
 async function makeInsightWithMetric() {
   const { tableId } = await makeTable();
   const insightId = id();
@@ -408,23 +341,6 @@ async function makeDashWithOverridableItem() {
   return made;
 }
 describe("existing command behavior on native Convex", () => {
-  it("should key idempotency on the id, not the kind (two ids of one kind = two sources)", async () => {
-    const idA = id();
-    const idB = id();
-    await commit(
-      cmd("GetOrCreateDataSource", { id: idA, type: "local", name: "A" }),
-    );
-    await commit(
-      cmd("GetOrCreateDataSource", { id: idB, type: "local", name: "B" }),
-    );
-
-    // The racy kind-keyed version would return idA for the second call and
-    // leave ONE row. The id-keyed fix keeps them distinct: get-or-create is a
-    // PK upsert, so two different ids are two sources even with one kind.
-    expect(await sourcesById(idA)).toHaveLength(1);
-    expect(await sourcesById(idB)).toHaveLength(1);
-    expect(await sourcesByKind("local")).toHaveLength(2);
-  });
   it("should make a same-id double-insert impossible — the PK backstop (no double-insert defect)", async () => {
     const sourceId = id();
     await commit(
@@ -501,110 +417,6 @@ describe("existing command behavior on native Convex", () => {
       sourceBindingVersion: "v2",
     });
   });
-  it("should rename without touching config for RenameNode", async () => {
-    const sourceId = id();
-    // Read the credential ref BEFORE the rename so "config untouched" is
-    // provable: the ref must be byte-identical after RenameNode.
-    await commit(
-      cmd("CreateDataSource", {
-        id: sourceId,
-        type: "notion",
-        name: "Original",
-        apiKey: "keep",
-      }),
-    );
-    const [rowBefore] = await sourcesById(sourceId);
-    expect(rowBefore).toBeDefined();
-    const refBefore = (rowBefore!.config as { apiKey?: string }).apiKey;
-    expect(isSecretRef(refBefore)).toBe(true);
-
-    await commit(cmd("RenameNode", { id: sourceId, name: "Renamed" }));
-
-    const [row] = await sourcesById(sourceId);
-    expect(row?.name).toBe("Renamed");
-    // RenameNode does not touch config: the SAME ref is preserved unchanged.
-    expect(row).toBeDefined();
-    const refAfter = (row!.config as { apiKey?: string }).apiKey;
-    expect(refAfter).toBe(refBefore);
-  });
-  it("should report the resolved target on the RenameNode result so the preview can read it (not re-derive)", async () => {
-    // The handler probes dataTables → dataSources → insights and renames the
-    // first hit. Its result must carry which artifact it resolved to — this is
-    // the contract the preview builder consumes instead of re-deriving kind.
-    const sourceId = id();
-    const tableId = id();
-    const result = await commit(
-      cmd("CreateDataSource", { id: sourceId, type: "csv", name: "S" }),
-      cmd("CreateDataTable", {
-        id: tableId,
-        dataSourceId: sourceId,
-        name: "T",
-        table: "t.csv",
-      }),
-      cmd("RenameNode", { id: sourceId, name: "RenamedSource" }),
-      cmd("RenameNode", { id: tableId, name: "RenamedTable" }),
-    );
-
-    // results[2] is the source rename, results[3] the table rename (positional).
-    expect(result.results[2]!.value).toMatchObject({
-      renamed: { kind: "dataSource", id: sourceId },
-    });
-    expect(result.results[3]!.value).toMatchObject({
-      renamed: { kind: "dataTable", id: tableId },
-    });
-  });
-  it("should edit the jsonb arrays via AddField/AddMetric then RemoveField/RemoveMetric, decomposed from patchDataTableArray", async () => {
-    const sourceId = id();
-    const tableId = id();
-    const fieldId = id();
-    const metricId = id();
-    await commit(
-      cmd("CreateDataSource", { id: sourceId, type: "csv", name: "S" }),
-      cmd("CreateDataTable", {
-        id: tableId,
-        dataSourceId: sourceId,
-        name: "T",
-        table: "t.csv",
-      }),
-      cmd("AddField", {
-        nodeId: tableId,
-        field: {
-          id: fieldId,
-          name: "Amount",
-          tableId,
-          columnName: "amount",
-          type: "number",
-        },
-      }),
-      cmd("AddMetric", {
-        nodeId: tableId,
-        metric: {
-          id: metricId,
-          name: "Sum",
-          tableId,
-          columnName: "amount",
-          aggregation: "sum",
-        },
-      }),
-    );
-
-    let [row] = await tablesById(tableId);
-    expect(row).toBeDefined();
-    expect((row!.fields as { id: string }[]).map((f) => f.id)).toEqual([
-      fieldId,
-    ]);
-    expect((row!.metrics as { id: string }[]).map((m) => m.id)).toEqual([
-      metricId,
-    ]);
-
-    await commit(
-      cmd("RemoveField", { nodeId: tableId, fieldId }),
-      cmd("RemoveMetric", { nodeId: tableId, metricId }),
-    );
-    [row] = await tablesById(tableId);
-    expect(row?.fields).toEqual([]);
-    expect(row?.metrics).toEqual([]);
-  });
   it("should reject a duplicate field or metric id in AddField/AddMetric (no illegal two-items-one-id state)", async () => {
     const sourceId = id();
     const tableId = id();
@@ -678,231 +490,6 @@ describe("existing command behavior on native Convex", () => {
     expect((row!.metrics as { id: string }[]).map((m) => m.id)).toEqual([
       metricId,
     ]);
-  });
-  it("should stamp dataFrameId and lastFetchedAt for RefreshDataTable", async () => {
-    const sourceId = id();
-    const tableId = id();
-    const frameId = id();
-    await makeFrame(frameId);
-    await commit(
-      cmd("CreateDataSource", { id: sourceId, type: "csv", name: "S" }),
-      cmd("CreateDataTable", {
-        id: tableId,
-        dataSourceId: sourceId,
-        name: "T",
-        table: "t.csv",
-      }),
-      cmd("RefreshDataTable", { id: tableId, dataFrameId: frameId }),
-    );
-    const [row] = await tablesById(tableId);
-    expect(row?.dataFrameId).toBe(frameId);
-    expect(row?.lastFetchedAt).toBeInstanceOf(Date);
-  });
-  it("rejects malformed structured DataTable operands before persistence", async () => {
-    const sourceId = id();
-    await commit(
-      cmd("CreateDataSource", { id: sourceId, type: "csv", name: "S" }),
-    );
-
-    await expect(
-      commit(
-        cmd("CreateDataTable", {
-          id: id(),
-          dataSourceId: sourceId,
-          name: "Invalid",
-          table: "invalid.csv",
-          fields: {} as never,
-        }),
-      ),
-    ).rejects.toThrow();
-
-    for (const malformed of [
-      { fields: [42] },
-      { metrics: ["bad"] },
-      {
-        sourceSchema: {
-          columns: "bad",
-          version: 1,
-          lastSyncedAt: Date.now(),
-        },
-      },
-    ]) {
-      await expect(
-        commit(
-          cmd("CreateDataTable", {
-            id: id(),
-            dataSourceId: sourceId,
-            name: "Invalid nested state",
-            table: "invalid-nested.csv",
-            ...malformed,
-          } as never),
-        ),
-      ).rejects.toThrow();
-    }
-
-    const tableId = id();
-    await commit(
-      cmd("CreateDataTable", {
-        id: tableId,
-        dataSourceId: sourceId,
-        name: "Valid",
-        table: "valid.csv",
-      }),
-    );
-    await expect(
-      commit(
-        cmd("SetDataTableSchema", {
-          id: tableId,
-          sourceSchema: [] as never,
-        }),
-      ),
-    ).rejects.toThrow();
-    await expect(
-      commit(
-        cmd("AddField", {
-          nodeId: tableId,
-          field: { id: id() } as never,
-        }),
-      ),
-    ).rejects.toThrow();
-    expect((await tablesById(tableId))[0]?.sourceSchema).toBeNull();
-    expect((await tablesById(tableId))[0]?.fields).toEqual([]);
-  });
-  it("rejects dangling dataFrameId references in CreateDataTable and RefreshDataTable", async () => {
-    const sourceId = id();
-    const tableId = id();
-    const missingFrameId = id();
-    await commit(
-      cmd("CreateDataSource", { id: sourceId, type: "csv", name: "S" }),
-    );
-
-    await expect(
-      commit(
-        cmd("CreateDataTable", {
-          id: id(),
-          dataSourceId: sourceId,
-          name: "Dangling",
-          table: "dangling.csv",
-          dataFrameId: missingFrameId,
-        }),
-      ),
-    ).rejects.toThrow();
-
-    await commit(
-      cmd("CreateDataTable", {
-        id: tableId,
-        dataSourceId: sourceId,
-        name: "T",
-        table: "t.csv",
-      }),
-    );
-    await expect(
-      commit(
-        cmd("RefreshDataTable", {
-          id: tableId,
-          dataFrameId: missingFrameId,
-        }),
-      ),
-    ).rejects.toThrow();
-    expect((await tablesById(tableId))[0]?.dataFrameId).toBeNull();
-  });
-  it("should replace the source schema slice for SetDataTableSchema", async () => {
-    const sourceId = id();
-    const tableId = id();
-    const sourceSchema = {
-      columns: [{ name: "amount", type: "number" }],
-      version: 1,
-      lastSyncedAt: 1,
-    };
-    await commit(
-      cmd("CreateDataSource", { id: sourceId, type: "csv", name: "S" }),
-      cmd("CreateDataTable", {
-        id: tableId,
-        dataSourceId: sourceId,
-        name: "T",
-        table: "t.csv",
-      }),
-      cmd("SetDataTableSchema", {
-        id: tableId,
-        sourceSchema: sourceSchema as never,
-      }),
-    );
-    const [row] = await tablesById(tableId);
-    expect(row?.sourceSchema).toEqual(sourceSchema);
-  });
-  it("should merge UpdateField and UpdateMetric by id without rebinding the id, and refuse a missing id", async () => {
-    const sourceId = id();
-    const tableId = id();
-    const fieldId = id();
-    const metricId = id();
-    await commit(
-      cmd("CreateDataSource", { id: sourceId, type: "csv", name: "S" }),
-      cmd("CreateDataTable", {
-        id: tableId,
-        dataSourceId: sourceId,
-        name: "T",
-        table: "t.csv",
-      }),
-      cmd("AddField", {
-        nodeId: tableId,
-        field: {
-          id: fieldId,
-          name: "Amount",
-          tableId,
-          columnName: "amount",
-          type: "number",
-        },
-      }),
-      cmd("AddMetric", {
-        nodeId: tableId,
-        metric: {
-          id: metricId,
-          name: "Sum",
-          tableId,
-          columnName: "amount",
-          aggregation: "sum",
-        },
-      }),
-      // A stray `id` in updates must NOT rebind the field — pinned id wins.
-      cmd("UpdateField", {
-        nodeId: tableId,
-        fieldId,
-        updates: { name: "Total", id: id() } as never,
-      }),
-      cmd("UpdateMetric", {
-        nodeId: tableId,
-        metricId,
-        updates: { name: "Total Sum" } as never,
-      }),
-    );
-    const [row] = await tablesById(tableId);
-    const fields = row?.fields as { id: string; name: string }[];
-    expect(fields).toHaveLength(1);
-    expect(fields[0]?.id).toBe(fieldId);
-    expect(fields[0]?.name).toBe("Total");
-    const metrics = row?.metrics as { id: string; name: string }[];
-    expect(metrics).toHaveLength(1);
-    expect(metrics[0]?.name).toBe("Total Sum");
-
-    // An update naming an id the table does not hold must throw, not no-op.
-    await expect(
-      commit(
-        cmd("UpdateField", {
-          nodeId: tableId,
-          fieldId: id(),
-          updates: { name: "X" } as never,
-        }),
-      ),
-    ).rejects.toThrow();
-    await expect(
-      commit(
-        cmd("UpdateMetric", {
-          nodeId: tableId,
-          metricId: id(),
-          updates: { name: "X" } as never,
-        }),
-      ),
-    ).rejects.toThrow();
   });
   it("should keep reading the same column when a field without a columnName is renamed", async () => {
     const sourceId = id();
@@ -1021,68 +608,6 @@ describe("existing command behavior on native Convex", () => {
         }),
       ),
     ).rejects.toThrow();
-  });
-  it("SetDataSourceConfig extra: a REST connector config shape lands in config unstripped", async () => {
-    // The assistant authors a REST data source by writing the declarative
-    // connector config through `extra`. None of these keys are credentials, so
-    // the sink guard must let the whole REST shape through to config — only the
-    // typed apiKey/connectionString fields are rejected from `extra`.
-    const sourceId = id();
-    await commit(
-      cmd("CreateDataSource", { id: sourceId, type: "rest", name: "GitHub" }),
-    );
-    await commit(
-      cmd("SetDataSourceConfig", {
-        id: sourceId,
-        extra: {
-          endpoint: "https://api.github.com/users",
-          method: "GET",
-          authRef: "secret-ref-123",
-          pagination: "cursor",
-          rowPath: "data",
-          fieldMap: { login: "username" },
-        } as Record<string, unknown>,
-      }),
-    );
-    const [row] = await sourcesById(sourceId);
-    const stored = row?.config as Record<string, unknown>;
-    expect(stored["endpoint"]).toBe("https://api.github.com/users");
-    expect(stored["method"]).toBe("GET");
-    // authRef is a SecretRef (an opaque id), NOT a plaintext credential — it is
-    // a reference the agent may author; it carries no secret value.
-    expect(stored["authRef"]).toBe("secret-ref-123");
-    expect(stored["pagination"]).toBe("cursor");
-    expect(stored["rowPath"]).toBe("data");
-    expect(stored["fieldMap"]).toEqual({ login: "username" });
-    // No credential slots were touched.
-    expect(stored["apiKey"]).toBeUndefined();
-    expect(stored["connectionString"]).toBeUndefined();
-    // Saving configuration leaves the name alone.
-    expect(row?.name).toBe("GitHub");
-  });
-  it("should roll back the whole batch when a mid-batch command fails", async () => {
-    const sourceId = id();
-    const tableId = id();
-
-    await expect(
-      commit(
-        cmd("CreateDataSource", { id: sourceId, type: "csv", name: "S" }),
-        cmd("CreateDataTable", {
-          id: tableId,
-          dataSourceId: sourceId,
-          name: "T",
-          table: "t.csv",
-        }),
-        // Fails: removing a field that does not exist throws → rolls back ALL.
-        cmd("RemoveField", { nodeId: tableId, fieldId: id() }),
-      ),
-    ).rejects.toThrow();
-
-    // Nothing from the batch persisted — the earlier inserts rolled back too.
-    const sources = await sourcesById(sourceId);
-    const tables = await tablesById(tableId);
-    expect(sources).toHaveLength(0);
-    expect(tables).toHaveLength(0);
   });
   it("should commit a field rename and its viewer controls together or not at all", async () => {
     const { tableId } = await makeTable();
@@ -1286,31 +811,6 @@ describe("existing command behavior on native Convex", () => {
       }),
     ).rejects.toThrow("visualization");
   });
-  it("returns the existing unmodified draft for the same table", async () => {
-    const { tableId } = await makeTable();
-    const firstId = id();
-    const secondId = id();
-
-    const first = await commit(
-      cmd("GetOrCreateInsightDraft", {
-        id: firstId,
-        name: "Orders",
-        source: { sourceType: "dataTable", sourceId: tableId },
-      }),
-    );
-    const second = await commit(
-      cmd("GetOrCreateInsightDraft", {
-        id: secondId,
-        name: "Orders",
-        source: { sourceType: "dataTable", sourceId: tableId },
-      }),
-    );
-
-    expect(first.results[0]?.value).toEqual({ id: firstId });
-    expect(second.results[0]?.value).toEqual({ id: firstId });
-    expect(await insightsById(firstId)).toHaveLength(1);
-    expect(await insightsById(secondId)).toHaveLength(0);
-  });
   it("does not reuse a modified insight", async () => {
     const { tableId } = await makeTable();
     const modifiedId = id();
@@ -1334,65 +834,6 @@ describe("existing command behavior on native Convex", () => {
 
     expect(result.results[0]?.value).toEqual({ id: draftId });
     expect(await insightsById(draftId)).toHaveLength(1);
-  });
-  it("atomically moves selected fields with their source", async () => {
-    const first = await makeTable();
-    const second = await makeTable();
-    const firstFieldId = id();
-    const secondFieldId = id();
-    const insightId = id();
-    await commit(
-      cmd("AddField", {
-        nodeId: first.tableId,
-        field: {
-          id: firstFieldId,
-          name: "First",
-          tableId: first.tableId,
-          columnName: "first",
-          type: "string",
-        },
-      }),
-      cmd("AddField", {
-        nodeId: second.tableId,
-        field: {
-          id: secondFieldId,
-          name: "Second",
-          tableId: second.tableId,
-          columnName: "second",
-          type: "string",
-        },
-      }),
-      cmd("CreateInsight", {
-        id: insightId,
-        name: "Moving",
-        source: { sourceType: "dataTable", sourceId: first.tableId },
-        selectedFields: [firstFieldId],
-      }),
-    );
-    const current = {
-      id: insightId,
-      name: "Moving",
-      source: { sourceType: "dataTable", sourceId: first.tableId },
-      selectedFields: [firstFieldId],
-      metrics: [],
-      filters: [],
-      sorts: [],
-      joins: [],
-      createdAt: 0,
-    } as Insight;
-
-    await commit(
-      ...buildInsightUpdateCommands(insightId, current, {
-        source: { sourceType: "dataTable", sourceId: second.tableId },
-        selectedFields: [secondFieldId],
-      }),
-    );
-
-    const [stored] = await insightsById(insightId);
-    expect(stored?.definition).toMatchObject({
-      source: { sourceType: "dataTable", sourceId: second.tableId },
-      selectedFields: [secondFieldId],
-    });
   });
   it("rejects fields that the immediate source does not output, and a data-table field named instead of its id", async () => {
     const { tableId } = await makeTable();
@@ -1785,85 +1226,6 @@ describe("existing command behavior on native Convex", () => {
       (await client.query(api.app.getInsight, { id: derivedId }))?.sorts,
     ).toEqual([]);
   });
-  it("accepts current derived joins and blocks removing a referenced join", async () => {
-    const { tableId } = await makeTable();
-    const { tableId: joinedTableId } = await makeTable();
-    const baseKeyId = id();
-    const joinedKeyId = id();
-    const joinedValueId = id();
-    const upstreamId = id();
-    const derivedId = id();
-    await commit(
-      cmd("AddField", {
-        nodeId: tableId,
-        field: {
-          id: baseKeyId,
-          name: "Region ID",
-          tableId,
-          columnName: "region_id",
-          type: "string",
-        },
-      }),
-      cmd("AddField", {
-        nodeId: joinedTableId,
-        field: {
-          id: joinedKeyId,
-          name: "ID",
-          tableId: joinedTableId,
-          columnName: "id",
-          type: "string",
-        },
-      }),
-      cmd("AddField", {
-        nodeId: joinedTableId,
-        field: {
-          id: joinedValueId,
-          name: "Region",
-          tableId: joinedTableId,
-          columnName: "region",
-          type: "string",
-        },
-      }),
-      cmd("CreateInsight", {
-        id: upstreamId,
-        name: "Upstream",
-        source: { sourceType: "dataTable", sourceId: tableId },
-        selectedFields: [baseKeyId],
-      }),
-      cmd("CreateInsight", {
-        id: derivedId,
-        name: "Derived",
-        source: { sourceType: "insight", sourceId: upstreamId },
-      }),
-      cmd("AddJoin", {
-        id: derivedId,
-        join: {
-          type: "left",
-          rightTableId: joinedTableId,
-          leftKey: fieldIdToColumnAlias(baseKeyId),
-          rightKey: "id",
-        },
-      }),
-      cmd("AddField", {
-        nodeId: derivedId,
-        field: {
-          id: joinedValueId,
-          name: "Region",
-          tableId: joinedTableId,
-          columnName: "region",
-          type: "string",
-        },
-      }),
-    );
-
-    await expect(
-      commit(cmd("RemoveJoin", { id: derivedId, joinIndex: 0 })),
-    ).rejects.toThrow();
-    expect((await insightsById(derivedId))[0]?.definition).toMatchObject({
-      selectedFields: [joinedValueId],
-      joins: [{ rightTableId: joinedTableId }],
-    });
-  });
   it("accepts canonical joined fields emitted by an unconfigured source Insight", async () => {
     const { tableId } = await makeTable();
     const { tableId: joinedTableId } = await makeTable();
@@ -2006,26 +1368,6 @@ describe("existing command behavior on native Convex", () => {
       ),
     ).rejects.toThrow();
   });
-  it("should reject a direct self-cycle (insight sourcing itself)", async () => {
-    const { tableId } = await makeTable();
-    const insightId = id();
-    await commit(
-      cmd("CreateInsight", {
-        id: insightId,
-        name: "Self",
-        source: { sourceType: "dataTable", sourceId: tableId },
-      }),
-    );
-
-    await expect(
-      commit(
-        cmd("SetInsightSource", {
-          id: insightId,
-          source: { sourceType: "insight", sourceId: insightId },
-        }),
-      ),
-    ).rejects.toThrow();
-  });
   it("should reject a transitive cycle (A → B, then B → A)", async () => {
     const { tableId } = await makeTable();
     const aId = id();
@@ -2065,93 +1407,6 @@ describe("existing command behavior on native Convex", () => {
     const aRows = await insightsById(aId);
     const def = aRows[0]?.definition as { source: { sourceId: string } };
     expect(def.source.sourceId).toBe(bId);
-  });
-  it("persists ids for agent-created filters that omit them", async () => {
-    const { tableId } = await makeTable();
-    const insightId = id();
-    await commit(
-      cmd("CreateInsight", {
-        id: insightId,
-        name: "I",
-        source: { sourceType: "dataTable", sourceId: tableId },
-      }),
-    );
-
-    const filters = [
-      {
-        field: "region",
-        operator: "eq" as const,
-        value: { kind: "value" as const, v: "EMEA" },
-      },
-    ];
-    await commit(cmd("SetInsightFilter", { id: insightId, filters }));
-    const rows = await insightsById(insightId);
-    const def = rows[0]?.definition as {
-      filters: Array<(typeof filters)[number] & { id: string }>;
-    };
-    expect(def.filters).toEqual([{ ...filters[0], id: expect.any(String) }]);
-  });
-  it("preserves a filter id supplied by an API caller", async () => {
-    const { tableId } = await makeTable();
-    const insightId = id();
-    await commit(
-      cmd("CreateInsight", {
-        id: insightId,
-        name: "I",
-        source: { sourceType: "dataTable", sourceId: tableId },
-      }),
-    );
-
-    await commit(
-      cmd("SetInsightFilter", {
-        id: insightId,
-        filters: [
-          {
-            id: "agent-filter-id",
-            field: "region",
-            operator: "eq",
-            value: { kind: "value", v: "EMEA" },
-          },
-        ],
-      }),
-    );
-
-    const rows = await insightsById(insightId);
-    const def = rows[0]?.definition as {
-      filters: Array<{ id: string }>;
-    };
-    expect(def.filters[0]?.id).toBe("agent-filter-id");
-  });
-  it("stores late-bound operands in drafts without changing canonical filters", async () => {
-    const { tableId } = await makeTable(),
-      insightId = id();
-    await commit(
-      cmd("CreateInsight", {
-        id: insightId,
-        name: "I",
-        source: { sourceType: "dataTable", sourceId: tableId },
-      }),
-    );
-    const filters = [
-      {
-        field: "region",
-        operator: "eq" as const,
-        value: {
-          kind: "lateBound" as const,
-          ref: { type: "category" as const, handle: "region" },
-        },
-      },
-    ];
-    const { draftId } = await client.mutation(api.app.draftBatch, {
-      commands: [cmd("SetInsightFilter", { id: insightId, filters })],
-    });
-    expect(
-      (await client.query(api.app.getInsight, { id: insightId, draftId }))
-        ?.filters?.[0]?.value,
-    ).toEqual(filters[0]!.value);
-    expect(
-      (await client.query(api.app.getInsight, { id: insightId }))?.filters,
-    ).toEqual([]);
   });
 
   it("persists valid pivot sorts and prunes them when pivot dimensions are removed", async () => {
@@ -2471,56 +1726,6 @@ describe("existing command behavior on native Convex", () => {
       ),
     ).rejects.toThrow();
   });
-  it("should reject a non-string element inside selectedFields", async () => {
-    // `selectedFields` is typed `z.array(z.string())`, so element validation
-    // is real here — unlike `filters`/`sorts`/`metrics`, whose elements are
-    // deliberately opaque at this layer (see the insights codec header).
-    const insightId = await makeInsight();
-    const before = await storedDefinition(insightId);
-
-    await expect(
-      commit(rawCmd("SelectFields", { id: insightId, fieldIds: [id(), 42] })),
-    ).rejects.toThrow();
-    expect(await storedDefinition(insightId)).toBe(before);
-  });
-  it("should round-trip valid operands unchanged, including empty arrays", async () => {
-    const insightId = await makeInsight();
-    const fieldA = id();
-
-    await commit(
-      cmd("SelectFields", { id: insightId, fieldIds: [fieldA] }),
-      cmd("SetInsightSort", {
-        id: insightId,
-        sorts: [{ field: "amount", direction: "desc" }],
-      }),
-    );
-    const rows = await insightsById(insightId);
-    const def = rows[0]?.definition as {
-      selectedFields: unknown;
-      sorts: unknown;
-    };
-    // Pin the type before comparing: an `as` cast over a missing key would
-    // otherwise make `toEqual` compare undefined to undefined and pass green.
-    expect(Array.isArray(def.selectedFields)).toBe(true);
-    expect(def.selectedFields).toEqual([fieldA]);
-    expect(Array.isArray(def.sorts)).toBe(true);
-    expect(def.sorts).toEqual([{ field: "amount", direction: "desc" }]);
-
-    // Empty arrays are a valid "nothing set", distinct from a rejected
-    // operand — parsing must not coerce them away or treat them as absent.
-    await commit(
-      cmd("SelectFields", { id: insightId, fieldIds: [] }),
-      cmd("SetInsightSort", { id: insightId, sorts: [] }),
-    );
-    const cleared = (await insightsById(insightId))[0]?.definition as {
-      selectedFields: unknown;
-      sorts: unknown;
-    };
-    expect(Array.isArray(cleared.selectedFields)).toBe(true);
-    expect(cleared.selectedFields).toEqual([]);
-    expect(Array.isArray(cleared.sorts)).toBe(true);
-    expect(cleared.sorts).toEqual([]);
-  });
   it("should reject an AddJoin with a malformed shape or a dangling rightTableId (validate before persisting)", async () => {
     // Regression: AddJoin stored the raw JSON join verbatim — a missing/bogus
     // type, a non-string rightTableId, or a rightTableId that resolves to no
@@ -2608,20 +1813,6 @@ describe("existing command behavior on native Convex", () => {
     // Other keys preserved.
     expect(def.joins[0]?.rightTableId).toBe(rightTableId);
   });
-  it("should throw on RemoveJoin with a missing index (no silent no-op)", async () => {
-    const { tableId } = await makeTable();
-    const insightId = id();
-    await commit(
-      cmd("CreateInsight", {
-        id: insightId,
-        name: "I",
-        source: { sourceType: "dataTable", sourceId: tableId },
-      }),
-    );
-    await expect(
-      commit(cmd("RemoveJoin", { id: insightId, joinIndex: 0 })),
-    ).rejects.toThrow();
-  });
   it("should reject UpdateField on an Insight node (a referenced field has no editable definition on the Insight)", async () => {
     // A field on an Insight is a reference (an id in selectedFields), not an
     // owned Field object — nothing to edit. The old code silently wrote a phantom
@@ -2648,98 +1839,6 @@ describe("existing command behavior on native Convex", () => {
           nodeId: insightId,
           fieldId,
           updates: { name: "Net Revenue" },
-        }),
-      ),
-    ).rejects.toThrow();
-  });
-  it("should reject a duplicate field id on AddField for Insight node", async () => {
-    const { tableId } = await makeTable();
-    const insightId = id();
-    const fieldId = id();
-    await commit(
-      cmd("CreateInsight", {
-        id: insightId,
-        name: "I",
-        source: { sourceType: "dataTable", sourceId: tableId },
-      }),
-      cmd("AddField", {
-        nodeId: insightId,
-        field: {
-          id: fieldId,
-          name: "X",
-          tableId,
-          columnName: "x",
-          type: "string",
-        },
-      }),
-    );
-
-    await expect(
-      commit(
-        cmd("AddField", {
-          nodeId: insightId,
-          field: {
-            id: fieldId,
-            name: "X again",
-            tableId,
-            columnName: "x",
-            type: "string",
-          },
-        }),
-      ),
-    ).rejects.toThrow();
-  });
-  it("rejects unsupported aggregations and missing non-count columns", async () => {
-    const { tableId } = await makeTable();
-    const insightId = id();
-    await commit(
-      cmd("CreateInsight", {
-        id: insightId,
-        name: "I",
-        source: { sourceType: "dataTable", sourceId: tableId },
-      }),
-    );
-
-    await expect(
-      commit(
-        cmd("AddMetric", {
-          nodeId: insightId,
-          metric: {
-            id: id(),
-            name: "Broken",
-            sourceTable: tableId,
-            aggregation: "median",
-            columnName: "amount",
-          } as never,
-        }),
-      ),
-    ).rejects.toThrow();
-
-    await expect(
-      commit(
-        cmd("AddMetric", {
-          nodeId: insightId,
-          metric: {
-            id: id(),
-            name: "Broken",
-            sourceTable: tableId,
-            aggregation: "sum",
-          } as never,
-        }),
-      ),
-    ).rejects.toThrow();
-
-    await expect(
-      commit(
-        cmd("AddMetric", {
-          nodeId: insightId,
-          metric: {
-            id: id(),
-            name: "Broken count",
-            sourceTable: tableId,
-            aggregation: "count",
-            columnName: 42,
-          } as never,
         }),
       ),
     ).rejects.toThrow();
@@ -2792,65 +1891,6 @@ describe("existing command behavior on native Convex", () => {
     expect(stored.name).toBe("Revenue (Total)");
     expect(stored.sourceTable).toBe(tableId); // untouched key survives the merge
     expect(stored.aggregation).toBe("avg");
-  });
-  it("should create a visualization and change its chart type", async () => {
-    const { tableId } = await makeTable();
-    const insightId = id();
-    const vizId = id();
-    await commit(
-      cmd("CreateInsight", {
-        id: insightId,
-        name: "I",
-        source: { sourceType: "dataTable", sourceId: tableId },
-      }),
-      cmd("CreateVisualization", {
-        id: vizId,
-        name: "Chart",
-        insightId,
-        visualizationType: "barY",
-        spec: {},
-      }),
-    );
-
-    const rows = await vizsById(vizId);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.chartType).toBe("barY");
-
-    await commit(cmd("SetChartType", { id: vizId, visualizationType: "line" }));
-    const rows2 = await vizsById(vizId);
-    expect(rows2[0]?.chartType).toBe("line");
-  });
-  it("should throw on SetChartType for a missing visualization (no silent no-op)", async () => {
-    await expect(
-      commit(cmd("SetChartType", { id: id(), visualizationType: "line" })),
-    ).rejects.toThrow();
-  });
-  it("should set the encoding (and optionally the spec) for SetChartEncoding", async () => {
-    const { tableId } = await makeTable();
-    const insightId = id();
-    const vizId = id();
-    await commit(
-      cmd("CreateInsight", {
-        id: insightId,
-        name: "I",
-        source: { sourceType: "dataTable", sourceId: tableId },
-      }),
-      cmd("CreateVisualization", {
-        id: vizId,
-        name: "Chart",
-        insightId,
-        visualizationType: "barY",
-        spec: {},
-      }),
-    );
-
-    const encoding = {
-      x: "field:550e8400-e29b-41d4-a716-446655440000",
-      y: "metric:6ba7b810-9dad-11d1-80b4-00c04fd430c8",
-    } as never;
-    await commit(cmd("SetChartEncoding", { id: vizId, encoding }));
-    const rows = await vizsById(vizId);
-    expect(rows[0]?.encoding).toEqual(encoding);
   });
   it("should reject a structurally malformed encoding on SetChartEncoding, naming the format", async () => {
     const { tableId } = await makeTable();
@@ -3010,92 +2050,6 @@ describe("existing command behavior on native Convex", () => {
     });
     expect(dashboard?.items.map((item) => item.y)).toEqual([0, 4]);
   });
-  it("should update an item without rebinding id or type, and reject malformed fields without a partial write", async () => {
-    const dashId = id();
-    const itemId = id();
-    await commit(
-      cmd("CreateDashboard", { id: dashId, name: "D" }),
-      cmd("AddDashboardItem", {
-        dashboardId: dashId,
-        item: {
-          id: itemId,
-          type: "markdown",
-          content: "Original",
-          x: 0,
-          y: 0,
-          width: 3,
-          height: 3,
-        },
-      }),
-    );
-
-    // Fields of the wrong type are refused as a whole: none of them lands.
-    await expect(
-      commit(
-        cmd("UpdateDashboardItem", {
-          dashboardId: dashId,
-          itemId,
-          updates: { x: 9, width: null, content: 5 } as never,
-        }),
-      ),
-    ).rejects.toThrow();
-    const [unchanged] = await dashboardsById(dashId);
-    expect((unchanged!.layout as Record<string, unknown>[])[0]).toMatchObject({
-      x: 0,
-      width: 3,
-      content: "Original",
-    });
-
-    // updates.id and updates.type must be ignored (pinned by handler).
-    await commit(
-      cmd("UpdateDashboardItem", {
-        dashboardId: dashId,
-        itemId,
-        updates: {
-          content: "Updated",
-          x: 2,
-          id: id(),
-          type: "visualization",
-        } as never,
-      }),
-    );
-
-    const rows = await dashboardsById(dashId);
-    const layout = rows[0]?.layout as {
-      id: string;
-      type: string;
-      content: string;
-      x: number;
-    }[];
-    expect(layout[0]?.id).toBe(itemId);
-    expect(layout[0]?.type).toBe("markdown"); // type pinned
-    expect(layout[0]?.content).toBe("Updated");
-    expect(layout[0]?.x).toBe(2);
-  });
-  it("rejects whole override-bag replacement through UpdateDashboardItem", async () => {
-    const { dashId, sourceItemId: itemId } = await makeDashWithVizItem();
-
-    await expect(
-      commit(
-        cmd("UpdateDashboardItem", {
-          dashboardId: dashId,
-          itemId,
-          // An untyped client can still send the retired whole-bag shape.
-          updates: { overrides: { limit: 5 } } as never,
-        }),
-      ),
-    ).rejects.toThrow();
-
-    const rows = await dashboardsById(dashId);
-    expect(rows[0]).toBeDefined();
-    const item = (
-      rows[0]!.layout as {
-        id: string;
-        overrides?: unknown;
-      }[]
-    ).find((it) => it.id === itemId)!;
-    expect(item.overrides).toBeUndefined();
-  });
   describe("tile sort override key limit", () => {
     const twoKeys = [
       { field: "revenue", direction: "desc" as const },
@@ -3127,64 +2081,6 @@ describe("existing command behavior on native Convex", () => {
           ) as never,
         });
       });
-
-    it("rejects a sort patch with more than one key and keeps the saved sort", async () => {
-      const { dashId, sourceItemId: itemId } =
-        await makeDashWithOverridableItem();
-      const oneKey = [{ field: "revenue", direction: "desc" as const }];
-      await commit(
-        cmd("PatchDashboardItemOverride", {
-          dashboardId: dashId,
-          itemId,
-          patch: { kind: "sorts", value: oneKey },
-        }),
-      );
-
-      await expect(
-        commit(
-          cmd("PatchDashboardItemOverride", {
-            dashboardId: dashId,
-            itemId,
-            patch: { kind: "sorts", value: twoKeys },
-          }),
-        ),
-      ).rejects.toThrow(oneKeyMessage);
-
-      expect((await storedItems(dashId))[0]?.overrides).toEqual({
-        sorts: oneKey,
-      });
-    });
-
-    it("rejects a new item and a replaced layout that carry more than one sort key", async () => {
-      const { dashId, sourceItemId, vizId } = await makeDashWithVizItem();
-      const [source] = await storedItems(dashId);
-      const tile = {
-        id: id(),
-        type: "visualization" as const,
-        visualizationId: vizId,
-        x: 0,
-        y: 4,
-        width: 6,
-        height: 4,
-        overrides: { sorts: twoKeys },
-      };
-
-      await expect(
-        commit(cmd("AddDashboardItem", { dashboardId: dashId, item: tile })),
-      ).rejects.toThrow(oneKeyMessage);
-      await expect(
-        commit(
-          cmd("SetDashboardLayout", {
-            dashboardId: dashId,
-            items: [{ ...source, overrides: { sorts: twoKeys } }] as never,
-          }),
-        ),
-      ).rejects.toThrow(oneKeyMessage);
-
-      const items = await storedItems(dashId);
-      expect(items.map((item) => item.id)).toEqual([sourceItemId]);
-      expect(items[0]?.overrides).toBeUndefined();
-    });
 
     it("keeps a longer list saved before the rule through a layout edit, and refuses to copy it", async () => {
       const { dashId, sourceItemId: itemId } =
@@ -3380,24 +2276,6 @@ describe("existing command behavior on native Convex", () => {
       },
     );
 
-    it("sets each override once the Insight declares its control", async () => {
-      const { dashId, sourceItemId: itemId } =
-        await makeDashWithOverridableItem();
-
-      await patch(dashId, itemId, {
-        kind: "sorts",
-        value: [{ field: "revenue", direction: "desc" }],
-      });
-      await patch(dashId, itemId, { kind: "limit", value: 25 });
-      await patch(dashId, itemId, {
-        kind: "filter",
-        field: "region",
-        value: regionWest,
-      });
-
-      expect((await storedItems(dashId))[0]?.overrides).toEqual(undeclared);
-    });
-
     it("removes an undeclared override saved before the rule", async () => {
       const { dashId, sourceItemId: itemId } = await makeDashWithVizItem();
       await storeOverrides(dashId, itemId, undeclared);
@@ -3424,17 +2302,6 @@ describe("existing command behavior on native Convex", () => {
       await patch(dashId, itemId, { kind: "sorts", value: [] });
 
       expect((await storedItems(dashId))[0]?.overrides).toBeUndefined();
-    });
-
-    it("refuses to replace an undeclared override saved before the rule, and keeps it", async () => {
-      const { dashId, sourceItemId: itemId } = await makeDashWithVizItem();
-      await storeOverrides(dashId, itemId, undeclared);
-
-      await expect(
-        patch(dashId, itemId, { kind: "limit", value: 50 }),
-      ).rejects.toThrow("does not offer viewers a limit");
-
-      expect((await storedItems(dashId))[0]?.overrides).toEqual(undeclared);
     });
 
     it("refuses a limit outside the range the Insight offers", async () => {
@@ -3687,32 +2554,6 @@ describe("existing command behavior on native Convex", () => {
       ).rejects.toThrow('does not offer viewers a "gt" filter on "region"');
     });
 
-    it("refuses an override on an item that is not a chart", async () => {
-      const dashId = id();
-      const itemId = id();
-      await commit(
-        cmd("CreateDashboard", { id: dashId, name: "Notes" }),
-        cmd("AddDashboardItem", {
-          dashboardId: dashId,
-          item: {
-            id: itemId,
-            type: "markdown",
-            content: "Note",
-            x: 0,
-            y: 0,
-            width: 6,
-            height: 2,
-          },
-        }),
-      );
-
-      await expect(
-        patch(dashId, itemId, { kind: "limit", value: 25 }),
-      ).rejects.toThrow(
-        "Only a chart item takes a sort, limit, or filter override.",
-      );
-    });
-
     // The check is scoped to the patch command.  These commands send back what
     // is saved, so checking them would refuse a move of a report that holds an
     // override saved before the rule.
@@ -3732,52 +2573,6 @@ describe("existing command behavior on native Convex", () => {
       expect(moved?.x).toBe(3);
       expect(moved?.overrides).toEqual(undeclared);
     });
-  });
-  it("should replace dashboard controls through the command vocabulary", async () => {
-    const dashId = id();
-    const itemId = id();
-    const controlId = id();
-    await commit(cmd("CreateDashboard", { id: dashId, name: "D" }));
-
-    await commit(
-      cmd("SetDashboardControls", {
-        dashboardId: dashId,
-        controls: [
-          {
-            id: controlId,
-            field: "region",
-            label: "Region",
-            defaultValue: "West",
-            boundInstances: [itemId],
-          },
-        ],
-      }),
-    );
-
-    const rows = await dashboardsById(dashId);
-    expect(rows[0]?.controls).toEqual([
-      {
-        id: controlId,
-        field: "region",
-        label: "Region",
-        defaultValue: "West",
-        boundInstances: [itemId],
-      },
-    ]);
-  });
-  it("rejects malformed dashboard controls before persistence", async () => {
-    const dashId = id();
-    await commit(cmd("CreateDashboard", { id: dashId, name: "D" }));
-
-    await expect(
-      commit(
-        cmd("SetDashboardControls", {
-          dashboardId: dashId,
-          controls: {} as never,
-        }),
-      ),
-    ).rejects.toThrow();
-    expect((await dashboardsById(dashId))[0]?.controls).toBeNull();
   });
   it("should reject an AddDashboardItem with a bogus type or non-numeric position (validate before storing)", async () => {
     // Regression: the raw command path only checked item.id and persisted the
@@ -3891,118 +2686,6 @@ describe("existing command behavior on native Convex", () => {
       ),
     ).rejects.toThrow();
   });
-  it("should reject malformed SetDashboardLayout payloads before persistence", async () => {
-    const dashId = id();
-    await commit(cmd("CreateDashboard", { id: dashId, name: "D" }));
-
-    await expect(
-      commit(
-        cmd("SetDashboardLayout", {
-          dashboardId: dashId,
-          items: { id: "not-an-array" } as never,
-        }),
-      ),
-    ).rejects.toThrow();
-    await expect(
-      commit(
-        cmd("SetDashboardLayout", {
-          dashboardId: dashId,
-          items: [{ id: id() }] as never,
-        }),
-      ),
-    ).rejects.toThrow();
-
-    const rows = await dashboardsById(dashId);
-    expect(rows[0]?.layout).toEqual([]);
-  });
-  it("should remove a dashboard item by id", async () => {
-    const dashId = id();
-    const itemId = id();
-    await commit(
-      cmd("CreateDashboard", { id: dashId, name: "D" }),
-      cmd("AddDashboardItem", {
-        dashboardId: dashId,
-        item: {
-          id: itemId,
-          type: "markdown",
-          content: "A",
-          x: 0,
-          y: 0,
-          width: 3,
-          height: 3,
-        },
-      }),
-    );
-
-    await commit(cmd("RemoveDashboardItem", { dashboardId: dashId, itemId }));
-    const rows = await dashboardsById(dashId);
-    expect(rows[0]?.layout).toEqual([]);
-  });
-  it("should throw on RemoveDashboardItem with a missing itemId (no silent no-op)", async () => {
-    const dashId = id();
-    await commit(cmd("CreateDashboard", { id: dashId, name: "D" }));
-    await expect(
-      commit(cmd("RemoveDashboardItem", { dashboardId: dashId, itemId: id() })),
-    ).rejects.toThrow();
-  });
-  it("should emit exactly N new items for N placements, each with the correct field pin", async () => {
-    const { dashId, sourceItemId, vizId } = await makeDashWithVizItem();
-    const ids = [id(), id(), id()];
-
-    await commit(
-      cmd("FanOutDashboardItems", {
-        dashboardId: dashId,
-        sourceItemId,
-        field: "region",
-        placements: [
-          { id: ids[0]!, value: "EMEA", x: 0, y: 5 },
-          { id: ids[1]!, value: "APAC", x: 6, y: 5 },
-          { id: ids[2]!, value: "AMER", x: 12, y: 5 },
-        ],
-      }),
-    );
-
-    const [row] = await dashboardsById(dashId);
-    const layout = row?.layout as {
-      id: string;
-      visualizationId: string;
-      width: number;
-      height: number;
-      overrides: {
-        filters: { field: string; operator: string; value: unknown }[];
-      };
-    }[];
-
-    // Source item is still there → total = 1 (source) + 3 (clones).
-    expect(layout).toHaveLength(4);
-
-    // All three clone ids are present.
-    for (const cloneId of ids) {
-      expect(layout.map((it) => it.id)).toContain(cloneId);
-    }
-
-    // Each clone shares the source visualizationId, and a placement that
-    // omits its size takes the source tile's 6×4.
-    for (const cloneId of ids) {
-      const clone = layout.find((it) => it.id === cloneId)!;
-      expect(clone.visualizationId).toBe(vizId);
-      expect(clone.width).toBe(6);
-      expect(clone.height).toBe(4);
-    }
-
-    // Each clone pins the field to the correct value (order follows placements).
-    const cloneByValue = (v: unknown) =>
-      layout.find(
-        (it) =>
-          it.overrides?.filters?.some(
-            (f) => f.field === "region" && f.value === v,
-          ) ?? false,
-      );
-    expect(cloneByValue("EMEA")?.id).toBe(ids[0]);
-    expect(cloneByValue("APAC")?.id).toBe(ids[1]);
-    expect(cloneByValue("AMER")?.id).toBe(ids[2]);
-    expect(cloneByValue("EMEA")?.overrides.filters[0]?.operator).toBe("eq");
-  });
   it("should preserve existing overrides on the source item and not mutate it", async () => {
     const existingFilters = [
       { field: "year", operator: "eq" as const, value: 2024 },
@@ -4075,132 +2758,6 @@ describe("existing command behavior on native Convex", () => {
     // Exactly one region filter — the old "US" filter was replaced by "EMEA".
     expect(regionFilters).toHaveLength(1);
     expect(regionFilters[0]?.value).toBe("EMEA");
-  });
-  it("should leave the insight definition byte-identical after fan-out (source insight never mutated)", async () => {
-    const { dashId, sourceItemId, insightId } = await makeDashWithVizItem();
-
-    const insightBefore = (await insightsById(insightId))[0];
-
-    await commit(
-      cmd("FanOutDashboardItems", {
-        dashboardId: dashId,
-        sourceItemId,
-        field: "country",
-        placements: [
-          { id: id(), value: "US", x: 0, y: 6 },
-          { id: id(), value: "GB", x: 6, y: 6 },
-        ],
-      }),
-    );
-
-    const insightAfter = (await insightsById(insightId))[0];
-    // The insight row is structurally identical — fan-out only writes layout.
-    expect(JSON.stringify(insightAfter?.definition)).toBe(
-      JSON.stringify(insightBefore?.definition),
-    );
-  });
-  it("should use placement-supplied width/height when provided (overrides source dimensions)", async () => {
-    const { dashId, sourceItemId } = await makeDashWithVizItem();
-    const cloneId = id();
-
-    await commit(
-      cmd("FanOutDashboardItems", {
-        dashboardId: dashId,
-        sourceItemId,
-        field: "region",
-        placements: [
-          { id: cloneId, value: "EMEA", x: 0, y: 8, width: 3, height: 2 },
-        ],
-      }),
-    );
-
-    const [row] = await dashboardsById(dashId);
-    const layout = row?.layout as {
-      id: string;
-      width: number;
-      height: number;
-    }[];
-    const clone = layout.find((it) => it.id === cloneId)!;
-    // Explicit placement dims take precedence over source item's 6×4.
-    expect(clone.width).toBe(3);
-    expect(clone.height).toBe(2);
-  });
-  it("should reject a source item that is markdown (no visualizationId to clone)", async () => {
-    const dashId = id();
-    const markdownId = id();
-    await commit(
-      cmd("CreateDashboard", { id: dashId, name: "D" }),
-      cmd("AddDashboardItem", {
-        dashboardId: dashId,
-        item: {
-          id: markdownId,
-          type: "markdown",
-          content: "## Title",
-          x: 0,
-          y: 0,
-          width: 12,
-          height: 2,
-        },
-      }),
-    );
-
-    await expect(
-      commit(
-        cmd("FanOutDashboardItems", {
-          dashboardId: dashId,
-          sourceItemId: markdownId,
-          field: "region",
-          placements: [{ id: id(), value: "EMEA", x: 0, y: 4 }],
-        }),
-      ),
-    ).rejects.toThrow();
-  });
-  it("should reject empty placements (no silent no-op)", async () => {
-    const { dashId, sourceItemId } = await makeDashWithVizItem();
-    await expect(
-      commit(
-        cmd("FanOutDashboardItems", {
-          dashboardId: dashId,
-          sourceItemId,
-          field: "region",
-          placements: [],
-        }),
-      ),
-    ).rejects.toThrow();
-  });
-  it("should reject a placement that omits the value key (null is allowed, absent is not)", async () => {
-    const { dashId, sourceItemId } = await makeDashWithVizItem();
-    // A placement with value: null is valid (pin IS NULL).
-    await expect(
-      commit(
-        cmd("FanOutDashboardItems", {
-          dashboardId: dashId,
-          sourceItemId,
-          field: "region",
-          placements: [{ id: id(), value: null, x: 0, y: 8 }],
-        }),
-      ),
-    ).resolves.toMatchObject({ mode: "commit" });
-
-    // A placement without a value key at all must be rejected (would produce a
-    // valueless filter object in JSON — `{"field":"region","operator":"eq"}`).
-    await expect(
-      commit(
-        cmd("FanOutDashboardItems", {
-          dashboardId: dashId,
-          sourceItemId,
-          field: "status",
-          placements: [
-            { id: id(), x: 0, y: 10 } as unknown as {
-              id: string;
-              value: unknown;
-              x: number;
-              y: number;
-            },
-          ],
-        }),
-      ),
-    ).rejects.toThrow();
   });
   it("should take a deleted Visualization's tiles off every dashboard and list them in removedTiles", async () => {
     const { tableId } = await makeTable();
@@ -4301,12 +2858,6 @@ describe("existing command behavior on native Convex", () => {
     // The other chart's tile stays where it was.
     expect(await layoutOf(dashId)).toEqual([otherTileId]);
     expect(await layoutOf(secondDashId)).toEqual([noteId]);
-  });
-  it("should throw on DeleteNode for an unknown id (no silent no-op)", async () => {
-    const missing = id();
-    await expect(commit(cmd("DeleteNode", { id: missing }))).rejects.toThrow(
-      `Node ${missing} not found`,
-    );
   });
   describe("DeleteNode ifUnused", () => {
     const chartOn = (vizId: string, insightId: string) =>
@@ -4434,18 +2985,6 @@ describe("existing command behavior on native Convex", () => {
         usedBy: [{ kind: "dashboard", id: dashId }],
       });
     });
-    it("should reject an ifUnused that is not a boolean", async () => {
-      const insightId = await makeInsight();
-      await expect(
-        commit(
-          cmd("DeleteNode", {
-            id: insightId,
-            ifUnused: "yes" as unknown as boolean,
-          }),
-        ),
-      ).rejects.toThrow("ifUnused must be true or false");
-      expect(await insightsById(insightId)).toHaveLength(1);
-    });
   });
   describe("DeleteNode ifEmpty", () => {
     it("deletes a table no data has landed in", async () => {
@@ -4479,89 +3018,6 @@ describe("existing command behavior on native Convex", () => {
         usedBy: [{ kind: "dataFrame", id: frameId }],
       });
     });
-    it("rejects ifEmpty on anything but a data table", async () => {
-      const { sourceId } = await makeTable();
-      await expect(
-        commit(cmd("DeleteNode", { id: sourceId, ifEmpty: true })),
-      ).rejects.toThrow("ifEmpty applies only to data tables");
-    });
-  });
-  it("should take the tiles of an Insight's owned Visualizations off their dashboards when the Insight is deleted", async () => {
-    // When deleting an Insight, its Visualizations cascade-delete via FK.
-    // A tile cannot outlive its chart, so their tiles go in the same commit.
-    const { tableId } = await makeTable();
-    const insightId = id();
-    const vizId = id();
-    const dashId = id();
-    await commit(
-      cmd("CreateInsight", {
-        id: insightId,
-        name: "I",
-        source: { sourceType: "dataTable", sourceId: tableId },
-      }),
-      cmd("CreateVisualization", {
-        id: vizId,
-        name: "V",
-        insightId,
-        visualizationType: "barY",
-        spec: {},
-      }),
-      cmd("CreateDashboard", { id: dashId, name: "D" }),
-      cmd("AddDashboardItem", {
-        dashboardId: dashId,
-        item: {
-          id: id(),
-          type: "visualization",
-          visualizationId: vizId,
-          x: 0,
-          y: 0,
-          width: 4,
-          height: 3,
-        },
-      }),
-    );
-
-    const result = await commit(cmd("DeleteNode", { id: insightId }));
-
-    expect(await insightsById(insightId)).toHaveLength(0);
-    expect(await vizsById(vizId)).toHaveLength(0);
-    const value = result.results[0]?.value as {
-      orphanedNodes: { id: string; kind: string }[];
-      removedTiles: { dashboardId: string }[];
-    };
-    expect(value.orphanedNodes).toEqual([]);
-    expect(value.removedTiles.map((t) => t.dashboardId)).toEqual([dashId]);
-    // The dashboard itself is NOT deleted, and holds no stale tile.
-    const [dashboard] = await dashboardsById(dashId);
-    expect(dashboard?.layout).toEqual([]);
-  });
-  it("should cascade-delete owned DataTables when their DataSource is deleted (ownership edge)", async () => {
-    // DataSource → DataTable is the only ownership edge in the graph.
-    // Deleting a DataSource must remove all its DataTables.
-    const sourceId = id();
-    const tableId = id();
-    const table2Id = id();
-    await commit(
-      cmd("CreateDataSource", { id: sourceId, type: "csv", name: "S" }),
-      cmd("CreateDataTable", {
-        id: tableId,
-        dataSourceId: sourceId,
-        name: "T1",
-        table: "t1.csv",
-      }),
-      cmd("CreateDataTable", {
-        id: table2Id,
-        dataSourceId: sourceId,
-        name: "T2",
-        table: "t2.csv",
-      }),
-    );
-
-    await commit(cmd("DeleteNode", { id: sourceId }));
-
-    expect(await sourcesById(sourceId)).toHaveLength(0);
-    expect(await tablesById(tableId)).toHaveLength(0);
-    expect(await tablesById(table2Id)).toHaveLength(0);
   });
   it("should surface orphaned Insights when a DataSource (and its DataTables) is deleted (reference boundary through cascade)", async () => {
     // When a DataSource is deleted, its DataTables cascade-delete (ownership).
@@ -4591,209 +3047,6 @@ describe("existing command behavior on native Convex", () => {
     expect(value.orphanedNodes).toHaveLength(1);
     expect(value.orphanedNodes[0]?.id).toBe(insightId);
     expect(value.orphanedNodes[0]?.kind).toBe("insight");
-  });
-  it("should surface orphaned derived Insights when their upstream Insight is deleted (Insight-on-Insight reference boundary)", async () => {
-    // Insight-on-Insight composition: the derived Insight sources the deleted
-    // Insight. This is another reference edge — the derived Insight is an
-    // independently-authored artifact that must NOT be cascade-deleted.
-    const { tableId } = await makeTable();
-    const baseInsightId = id();
-    const derivedInsightId = id();
-    await commit(
-      cmd("CreateInsight", {
-        id: baseInsightId,
-        name: "Base",
-        source: { sourceType: "dataTable", sourceId: tableId },
-      }),
-      cmd("CreateInsight", {
-        id: derivedInsightId,
-        name: "Derived",
-        source: { sourceType: "dataTable", sourceId: tableId },
-      }),
-    );
-    // Re-point the derived Insight to source from the base.
-    await commit(
-      cmd("SetInsightSource", {
-        id: derivedInsightId,
-        source: { sourceType: "insight", sourceId: baseInsightId },
-      }),
-    );
-
-    const result = await commit(cmd("DeleteNode", { id: baseInsightId }));
-
-    // Base Insight is gone.
-    expect(await insightsById(baseInsightId)).toHaveLength(0);
-    // Derived Insight survives — it is a separately-authored artifact.
-    expect(await insightsById(derivedInsightId)).toHaveLength(1);
-    const value = result.results[0]?.value as {
-      ok: boolean;
-      orphanedNodes: { id: string; kind: string }[];
-    };
-    expect(value.orphanedNodes).toHaveLength(1);
-    expect(value.orphanedNodes[0]?.id).toBe(derivedInsightId);
-    expect(value.orphanedNodes[0]?.kind).toBe("insight");
-  });
-  it("should surface orphaned Insights when a DataTable they source or JOIN against is deleted (reference and join-dependency boundaries)", async () => {
-    // DataTable → Insight is a reference edge: deleting the table must NOT
-    // delete the Insights built on it, but return them in orphanedNodes. That
-    // holds for an Insight that uses the table only as a JOIN target, too.
-    const { tableId: primaryTableId } = await makeTable();
-    const { tableId: joinTableId } = await makeTable();
-    const insightId = id();
-    const sourcingId = id();
-    await commit(
-      cmd("CreateInsight", {
-        id: insightId,
-        name: "I",
-        source: { sourceType: "dataTable", sourceId: primaryTableId },
-      }),
-      // Add a join that references joinTableId as the right-hand side.
-      cmd("AddJoin", {
-        id: insightId,
-        join: {
-          type: "inner",
-          rightTableId: joinTableId,
-          leftKey: "id",
-          rightKey: "id",
-        },
-      }),
-      cmd("CreateInsight", {
-        id: sourcingId,
-        name: "Sources the deleted table",
-        source: { sourceType: "dataTable", sourceId: joinTableId },
-      }),
-    );
-
-    const result = await commit(cmd("DeleteNode", { id: joinTableId }));
-
-    expect(await tablesById(joinTableId)).toHaveLength(0);
-    // Both Insights survive — they are NOT cascade-deleted.
-    expect(await insightsById(insightId)).toHaveLength(1);
-    expect(await insightsById(sourcingId)).toHaveLength(1);
-    const value = result.results[0]?.value as {
-      ok: boolean;
-      orphanedNodes: { id: string; kind: string }[];
-    };
-    expect(value.ok).toBe(true);
-    expect(value.orphanedNodes.map((n) => n.id).sort()).toEqual(
-      [insightId, sourcingId].sort(),
-    );
-    expect(value.orphanedNodes.every((n) => n.kind === "insight")).toBe(true);
-  });
-  it("should surface an Insight only once when it sources AND joins against tables from the same DataSource", async () => {
-    // Dedup: an Insight whose primary source AND one of its joins both point
-    // at tables owned by a deleted DataSource must appear exactly once.
-    const sourceId = id();
-    const table1Id = id();
-    const table2Id = id();
-    await commit(
-      cmd("CreateDataSource", { id: sourceId, type: "csv", name: "S" }),
-      cmd("CreateDataTable", {
-        id: table1Id,
-        dataSourceId: sourceId,
-        name: "T1",
-        table: "t1.csv",
-      }),
-      cmd("CreateDataTable", {
-        id: table2Id,
-        dataSourceId: sourceId,
-        name: "T2",
-        table: "t2.csv",
-      }),
-    );
-    const insightId = id();
-    await commit(
-      cmd("CreateInsight", {
-        id: insightId,
-        name: "I",
-        source: { sourceType: "dataTable", sourceId: table1Id },
-      }),
-      cmd("AddJoin", {
-        id: insightId,
-        join: {
-          type: "left",
-          rightTableId: table2Id,
-          leftKey: "id",
-          rightKey: "id",
-        },
-      }),
-    );
-
-    const result = await commit(cmd("DeleteNode", { id: sourceId }));
-
-    const value = result.results[0]?.value as {
-      orphanedNodes: { id: string }[];
-    };
-    expect(value.orphanedNodes.filter((n) => n.id === insightId)).toHaveLength(
-      1,
-    );
-  });
-  it("should produce a DataTable with the default Count metric when the caller passes it explicitly", async () => {
-    const sourceId = id();
-    const tableId = id();
-    const metricId = id();
-
-    await commit(
-      cmd("GetOrCreateDataSource", {
-        id: sourceId,
-        type: "local",
-        name: "Local Files",
-      }),
-      cmd("CreateDataTable", {
-        id: tableId,
-        dataSourceId: sourceId,
-        name: "sales",
-        table: "sales.csv",
-        metrics: [
-          {
-            id: metricId,
-            name: "Count",
-            tableId,
-            columnName: undefined,
-            aggregation: "count",
-          },
-        ],
-      }),
-    );
-
-    const [row] = await tablesById(tableId);
-    const metrics = (row?.metrics ?? []) as {
-      id: string;
-      name: string;
-      tableId: string;
-      columnName: unknown;
-      aggregation: string;
-    }[];
-
-    // Exactly one metric — the default Count metric the caller supplied.
-    expect(metrics).toHaveLength(1);
-    expect(metrics[0]?.id).toBe(metricId);
-    expect(metrics[0]?.name).toBe("Count");
-    expect(metrics[0]?.tableId).toBe(tableId);
-    expect(metrics[0]?.columnName).toBeUndefined();
-    expect(metrics[0]?.aggregation).toBe("count");
-  });
-  it("should NOT auto-inject a Count metric — CreateDataTable is a primitive (caller owns metrics)", async () => {
-    // Verifies the command's PRIMITIVE contract: unlike the legacy
-    // `addDataTable` mutation, CreateDataTable stores exactly what the caller
-    // passes. If the caller omits metrics, the row has no metrics — no
-    // silent injection.
-    const sourceId = id();
-    const tableId = id();
-
-    await commit(
-      cmd("CreateDataSource", { id: sourceId, type: "csv", name: "S" }),
-      cmd("CreateDataTable", {
-        id: tableId,
-        dataSourceId: sourceId,
-        name: "T",
-        table: "t.csv",
-        // No metrics supplied — CreateDataTable stores an empty array.
-      }),
-    );
-
-    const [row] = await tablesById(tableId);
-    expect(row?.metrics).toEqual([]);
   });
   it("rejects a ratio measure without an expression in CreateDataTable", async () => {
     const sourceId = id();

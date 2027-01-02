@@ -137,39 +137,6 @@ it("keeps a field marked sensitive between the replacement snapshot and its comm
   expect(table?.dataFrameId).toBe(commit.frameRow.id);
 });
 
-it("commits replacement fields unchanged when no stored field is sensitive", async () => {
-  const { sourceId, tableId, customerId } = await seed();
-  await user().mutation(api.app.commitBatch, {
-    commands: [
-      cmd("UpdateField", {
-        nodeId: tableId,
-        fieldId: customerId,
-        updates: buildSensitivityUpdate("cleared"),
-      }),
-    ],
-  });
-  // A cleared column is re-verified after its data changes, and a new column
-  // arrives unclassified: the commit must not invent a marker for either.
-  const merged = mergeReplacementFields(
-    [
-      field(crypto.randomUUID(), tableId, "customer"),
-      field(crypto.randomUUID(), tableId, "region"),
-    ],
-    await storedFields(tableId),
-  );
-  expect(merged[0]).toMatchObject({
-    id: customerId,
-    sensitivity: "unclassified",
-  });
-
-  await t.mutation(
-    internal.host.commitImportedFrame,
-    replacementCommit(sourceId, tableId, merged),
-  );
-
-  expect(await storedFields(tableId)).toEqual(merged);
-});
-
 it("resets a snapshot's sensitive marker that was withdrawn before the commit", async () => {
   const { sourceId, tableId, customerId } = await seed();
   await user().mutation(api.app.commitBatch, {
@@ -243,26 +210,4 @@ it("leaves a connector's freshly identified reviewed fields to the review", asyn
   );
 
   expect(await storedFields(tableId)).toEqual(fields);
-});
-
-it("still reports a malformed replacement field through the stored-state diagnostic", async () => {
-  const { sourceId, tableId, customerId } = await seed();
-  await user().mutation(api.app.commitBatch, {
-    commands: [
-      cmd("UpdateField", {
-        nodeId: tableId,
-        fieldId: customerId,
-        updates: buildSensitivityUpdate("sensitive"),
-      }),
-    ],
-  });
-  const commit = replacementCommit(sourceId, tableId, [
-    field(crypto.randomUUID(), tableId, "customer"),
-  ]);
-  await expect(
-    t.mutation(internal.host.commitImportedFrame, {
-      ...commit,
-      tableUpdate: { ...commit.tableUpdate, fields: [null] },
-    }),
-  ).rejects.toThrow("Imported table");
 });

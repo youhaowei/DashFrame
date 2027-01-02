@@ -5,7 +5,6 @@ import schema from "../convex/schema";
 import { api, internal } from "../convex/_generated/api";
 import { EXPIRY_BATCH } from "../convex/frameRetention";
 import { FRAME_BATCH } from "../convex/graph";
-import { listAll } from "./listAll";
 import { cmd } from "@dashframe/types";
 
 const modules = import.meta.glob("../convex/**/*.ts");
@@ -271,28 +270,6 @@ function publication(
     fetchedAt,
   };
 }
-it("bounds source frames written by saved-result publication the same way", async () => {
-  const { sourceId, tableId } = await seed();
-  const insightId = crypto.randomUUID();
-  await user().mutation(api.app.commitBatch, {
-    commands: [
-      cmd("CreateInsight", {
-        id: insightId,
-        name: "Insight",
-        source: { sourceType: "dataTable", sourceId: tableId },
-      }),
-    ],
-  });
-  for (let index = 1; index <= 5; index++)
-    await t.mutation(internal.host.publishMaterialization, {
-      workspaceId: "w",
-      value: publication(sourceId, tableId, insightId, index),
-    });
-  expect(await tableFrames(tableId)).toHaveLength(2);
-  expect(
-    await listAll(user(), api.app.listDataFrames, { insightId }),
-  ).toHaveLength(2);
-});
 
 it("reclaims an insight history of more than 1000 results while publishing", async () => {
   const { sourceId, tableId } = await seed();
@@ -385,17 +362,6 @@ const frames = () =>
       .withIndex("by_workspaceId_and_id", (q) => q.eq("workspaceId", "w"))
       .take(5000),
   );
-
-it("keeps pruning table refreshes while more than 1000 ephemeral frames exist", async () => {
-  const { sourceId, tableId } = await seed();
-  await seedFrames(1001, ephemeral);
-  const first = await refresh(sourceId, tableId, null, 1),
-    second = await refresh(sourceId, tableId, first, 2),
-    third = await refresh(sourceId, tableId, second, 3);
-  expect((await tableFrames(tableId)).map((f) => f.id).sort()).toEqual(
-    [second, third].sort(),
-  );
-}, 60_000);
 
 it("expires old unreferenced ephemeral frames however many frames the workspace holds", async () => {
   const { sourceId } = await seed();

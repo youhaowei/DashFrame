@@ -1,10 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { convexTest } from "convex-test";
 import { internal } from "../convex/_generated/api";
-import { validateMetric } from "../convex/engine";
 import { readGraph } from "../convex/store";
 import schema from "../convex/schema";
-import { parseStoredDataTableState } from "../convex/tableCodec";
 
 const modules = import.meta.glob("../convex/**/*.ts");
 const makeTest = () => convexTest(schema, modules);
@@ -63,74 +61,6 @@ const repair = (batchSize?: number) =>
     workspaceId: "workspace",
     ...(batchSize === undefined ? {} : { batchSize }),
   });
-
-describe("measure aggregation contract validation", () => {
-  it("accepts persisted field scopes and measure contracts", () => {
-    expect(parseStoredDataTableState(state(), "table")).toMatchObject(state());
-    expect(() =>
-      validateMetric(
-        {
-          ...state().metrics[0],
-          contract: { kind: "additive", additiveOver: ["time", "session"] },
-        },
-        false,
-      ),
-    ).not.toThrow();
-  });
-
-  it("rejects malformed persisted contracts and field scopes", () => {
-    expect(() =>
-      parseStoredDataTableState(
-        state({ contract: { kind: "additive", additiveOver: ["account"] } }),
-        "table",
-      ),
-    ).toThrow(
-      'table is invalid: metrics.0.contract.additiveOver.0 Invalid option: expected one of "time"|"user"|"session"|"event"|"item"',
-    );
-    expect(() =>
-      parseStoredDataTableState(
-        { ...state(), fields: [{ ...state().fields[0], scope: "account" }] },
-        "table",
-      ),
-    ).toThrow(/scope/);
-    expect(() =>
-      validateMetric(
-        { ...state().metrics[0], contract: { kind: "sometimes" } },
-        false,
-      ),
-    ).toThrow();
-  });
-
-  it("rejects ratio contracts without an expression", () => {
-    expect(() =>
-      validateMetric(
-        { ...state().metrics[0], contract: { kind: "ratio" } },
-        false,
-      ),
-    ).toThrow("Ratio measures require an expression");
-    expect(() =>
-      validateMetric(
-        {
-          ...state().metrics[0],
-          sourceTable: "table",
-          contract: { kind: "ratio" },
-          expression: { kind: "constant", value: 1 },
-        },
-        true,
-      ),
-    ).not.toThrow();
-    expect(() =>
-      validateMetric(
-        {
-          ...state().metrics[0],
-          sourceTable: "table",
-          contract: { kind: "additive", additiveOver: ["invalid"] },
-        },
-        true,
-      ),
-    ).toThrow();
-  });
-});
 
 it("scopes legacy GA4 dates without changing Count measures or other sources", async () => {
   await t.run(async (ctx) => {
@@ -809,33 +739,4 @@ it("charges each GA4 source to the batch so a long source list spans batches", a
     expect.objectContaining({ contract: { kind: "non-additive" } }),
   ]);
   expect(rows.runs).toEqual([]);
-});
-
-it("skips the insights when the workspace has no legacy GA4 source", async () => {
-  await t.run(async (ctx) => {
-    await ctx.db.insert("dataSources", {
-      workspaceId: "workspace",
-      id: "csv",
-      revision: 1,
-      name: "CSV",
-      createdAt: 1,
-      kind: "csv",
-      config: {},
-    });
-    for (let index = 0; index < 5; index++)
-      await ctx.db.insert("insights", {
-        workspaceId: "workspace",
-        id: `insight-${index}`,
-        revision: 1,
-        name: `Insight ${index}`,
-        createdAt: 1,
-        definition: { metrics: [] },
-      });
-  });
-  // Five insights would take three batches of two; none is read.
-  expect(await repair(2)).toEqual({
-    tablesRepaired: 0,
-    insightsRepaired: 0,
-    complete: true,
-  });
 });

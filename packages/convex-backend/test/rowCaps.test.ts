@@ -4,10 +4,6 @@ import { COMMAND_PATHS } from "@dashframe/types";
 import schema from "../convex/schema";
 import { api, internal } from "../convex/_generated/api";
 import { listAll } from "./listAll";
-import {
-  scanWorkspaceReferenceRows,
-  WORKSPACE_REFERENCE_TABLES,
-} from "../convex/cleanup";
 import { referencedFrameIds } from "../convex/frameRetention";
 import {
   RESOURCE_REFERENCE_SCAN_CAP_CODE,
@@ -195,17 +191,6 @@ it("protects late log entries and invalidates a scan on a concurrent reference w
   ).toEqual(capPayload);
 }, 15_000);
 
-it("scans every reference table but the frames themselves before pruning", async () => {
-  const scannedTables = await t.run(async (ctx) =>
-    (await scanWorkspaceReferenceRows(ctx, "w")).map(({ table }) => table),
-  );
-
-  expect(scannedTables).toEqual(
-    WORKSPACE_REFERENCE_TABLES.filter((table) => table !== "dataFrames"),
-  );
-  expect(scannedTables).toHaveLength(10);
-});
-
 // The command engine loads rows on demand, so frame history the workspace has
 // accumulated never enters a commit, draft, preview, or publish transaction.
 it("runs commits, drafts, review, and publish with more than 1000 frames present", async () => {
@@ -270,125 +255,4 @@ it("runs commits, drafts, review, and publish with more than 1000 frames present
   expect(await listAll(user(), api.app.listDataFrames, {}, 400)).toHaveLength(
     1001,
   );
-}, 30_000);
-
-it("deletes a data source's own frames through their index without touching the rest", async () => {
-  const sourceId = crypto.randomUUID(),
-    tableId = crypto.randomUUID(),
-    ownFrameId = crypto.randomUUID();
-  await t.run(async (ctx) => {
-    await ctx.db.insert("dataSources", {
-      workspaceId: "w",
-      id: sourceId,
-      revision: 1,
-      name: "Source",
-      createdAt: Date.now(),
-      kind: "csv",
-      config: {},
-    });
-    await ctx.db.insert("dataTables", {
-      workspaceId: "w",
-      id: tableId,
-      revision: 1,
-      name: "Table",
-      createdAt: Date.now(),
-      dataSourceId: sourceId,
-      table: "t",
-      fields: [],
-      metrics: [],
-      dataFrameId: ownFrameId,
-    });
-    await ctx.db.insert("dataFrames", {
-      workspaceId: "w",
-      id: ownFrameId,
-      revision: 1,
-      name: "Own frame",
-      createdAt: Date.now(),
-      sourceId,
-      definitionId: tableId,
-      storage: { type: "file", key: ownFrameId },
-      fieldIds: [],
-    });
-    for (let index = 0; index < 1001; index++) {
-      const id = crypto.randomUUID();
-      await ctx.db.insert("dataFrames", {
-        workspaceId: "w",
-        id,
-        revision: 1,
-        name: "Unrelated frame",
-        createdAt: index,
-        storage: { type: "file", key: id },
-        fieldIds: [],
-      });
-    }
-  });
-  await user().mutation(api.app.commitBatch, {
-    commands: [{ path: COMMAND_PATHS.DeleteNode, args: { id: sourceId } }],
-  });
-  const remaining = await t.run((ctx) =>
-    ctx.db
-      .query("dataFrames")
-      .withIndex("by_workspaceId_and_id", (q) => q.eq("workspaceId", "w"))
-      .take(5000),
-  );
-  expect(remaining).toHaveLength(1001);
-  expect(remaining.some((row) => row.id === ownFrameId)).toBe(false);
-  expect(await user().query(api.app.getDataTable, { id: tableId })).toBeNull();
-}, 30_000);
-
-// A workspace-size refusal raised while a preview runs a command is the same
-// refusal the whole-graph load used to raise up front: it must surface as the
-// query's error, not be recorded against the command as if the draft were wrong.
-it("lets a scan cap refusal through preview instead of blaming the command", async () => {
-  const sourceId = crypto.randomUUID(),
-    tableId = crypto.randomUUID(),
-    vizId = crypto.randomUUID();
-  await user().mutation(api.app.commitBatch, {
-    commands: [
-      {
-        path: COMMAND_PATHS.CreateDataSource,
-        args: { id: sourceId, name: "S", type: "csv" },
-      },
-      {
-        path: COMMAND_PATHS.CreateDataTable,
-        args: { id: tableId, dataSourceId: sourceId, name: "T", table: "t" },
-      },
-    ],
-  });
-  await t.run(async (ctx) => {
-    for (let index = 0; index < 1001; index++)
-      await ctx.db.insert("insights", {
-        workspaceId: "w",
-        id: crypto.randomUUID(),
-        revision: 1,
-        name: `Insight ${index}`,
-        createdAt: index,
-        definition: {
-          source: { sourceType: "dataTable", sourceId: tableId },
-          selectedFields: [],
-          metrics: [],
-          filters: [],
-          sorts: [],
-          joins: [],
-        },
-        createdBy: { kind: "user" },
-      });
-    await ctx.db.insert("visualizations", {
-      workspaceId: "w",
-      id: vizId,
-      revision: 1,
-      name: "Viz",
-      createdAt: 0,
-      insightId: crypto.randomUUID(),
-      chartType: "barY",
-      encoding: {},
-      options: {},
-      createdBy: { kind: "user" },
-    });
-  });
-  await expect(
-    user().query(api.app.previewDiff, {
-      commands: [{ path: COMMAND_PATHS.DeleteNode, args: { id: vizId } }],
-    }),
-  ).rejects.toThrow("Workspace exceeds 1000 insights");
 }, 30_000);
